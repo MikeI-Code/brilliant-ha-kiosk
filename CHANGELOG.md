@@ -46,6 +46,11 @@ These changes will be part of the next stable release.
   panels, and documents token rotation and revocation. `publish_layout.py` creates the Panel Layout
   dashboard readable by non-admins (`--require-admin` keeps the old behaviour).
 
+- **Ring cameras: fresh pictures and live video.** With the ring-mqtt add-on (the Brilliant
+  Kiosk integration offers to install and sign it in), camera tiles and the doorbell screen use its
+  fresh stills and the doorbell screen plays its live stream. Without it, an old Ring picture now
+  shows its age ("From yesterday 4:31 PM") instead of passing for live.
+
 ### Fixed
 - Sensor tiles no longer round text states that start with a number: "10:09 PM Today" showed
   as "10" (#22). Only a state that is wholly a number is rounded.

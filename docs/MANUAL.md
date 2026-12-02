@@ -654,6 +654,26 @@ actions:
         {{ trigger.to_state.attributes.firmware }})
 ```
 
+#### Ring cameras: fresh pictures and live video
+
+Home Assistant's Ring integration shows a frame of the camera's last recorded event, which can be
+hours old. The panel marks such a picture with its age (for example **From yesterday 4:31 PM**).
+
+For fresh pictures and live video, the **Brilliant Kiosk** integration offers to set up the
+community **ring-mqtt** add-on (Settings → Repairs → *Set up Ring live video for your panels*,
+Home Assistant OS or Supervised only). It asks first, installs and starts the add-on, signs it in
+to Ring (with your 2-step code) and has each camera take a fresh still every 5 minutes and on
+motion or a ring. The panels then find it on their own: camera tiles and the doorbell screen use
+its pictures, and the doorbell screen plays its live stream (`CAMERA_LIVE_ON=0` turns live video
+off).
+
+- **Battery cameras:** live video runs only while the doorbell screen is open, but like the Ring
+  app it drains the battery; fresh stills cost a little too.
+- The add-on opens port 8554 (RTSP) on the Home Assistant host, protected by a generated
+  username and password.
+- Without add-ons (Container or Core installs), install ring-mqtt yourself; the panels use it the
+  same way when its entities are named `<Camera> Snapshot` and `<Camera> Info`.
+
 ### 2.13 Multi-unit and rental properties (lite groups)
 
 For a duplex, a building with a few units, or a rental with an owner's suite, you can put panels
