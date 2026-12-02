@@ -399,7 +399,7 @@
           },
           "no_snapshots": {
             "title": "Ring-MQTT is installed and signed in",
-            "description": "The Ring cameras did not show up in Home Assistant within 90 seconds, so their snapshot settings were not changed and Ring-MQTT's defaults apply. When the cameras appear (Settings, Devices & services, MQTT) set Snapshot mode and Snapshot interval on each one yourself. Select Submit to finish."
+            "description": "The Ring cameras have not shown up in Home Assistant yet; Ring-MQTT can take a few minutes to find them after its first sign-in. Their snapshot settings (a fresh still every 5 minutes and on motion or a ring) are applied automatically when they appear, for up to 15 minutes. Select Submit to finish."
           }
         },
         "progress": {

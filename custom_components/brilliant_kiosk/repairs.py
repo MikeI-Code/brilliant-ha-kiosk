@@ -47,6 +47,7 @@ from .ring_live import (
     AccountResult,
     RingLiveError,
     async_configure_snapshots,
+    async_configure_snapshots_later,
     async_ensure_addon,
     async_submit_account,
     async_submit_code,
@@ -402,8 +403,13 @@ class RingLiveFlow(RepairsFlow):
     async def async_step_no_snapshots(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
-        """Finish with a note: no camera entity appeared, so stills keep ring-mqtt's defaults."""
+        """Finish with a note: no camera entity appeared yet; they are set when they do."""
         if user_input is not None:
+            self.hass.async_create_background_task(
+                async_configure_snapshots_later(self.hass),
+                f"{DOMAIN} ring-mqtt snapshot settings",
+                eager_start=False,
+            )
             return self.async_create_entry(data={})
         return self.async_show_form(step_id="no_snapshots", data_schema=probatio.Schema({}))
 

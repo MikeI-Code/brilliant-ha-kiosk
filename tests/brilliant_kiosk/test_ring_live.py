@@ -6,6 +6,7 @@ with ``aioclient_mock``, and the entity services of the camera entities with rec
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Iterator
 from datetime import timedelta
@@ -17,7 +18,7 @@ import aiohttp
 import pytest
 from aiohasupervisor import SupervisorError
 from aiohasupervisor.models import AddonState
-from custom_components.brilliant_kiosk import ring_live
+from custom_components.brilliant_kiosk import repairs, ring_live
 from custom_components.brilliant_kiosk.const import (
     DOMAIN,
     ISSUE_RING_LIVE,
@@ -67,6 +68,8 @@ def _fast_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ring_live, "SNAPSHOT_TIMEOUT", 0.2)
     monkeypatch.setattr(ring_live, "SNAPSHOT_SETTLE", 0.05)
     monkeypatch.setattr(ring_live, "SNAPSHOT_POLL", 0.01)
+    monkeypatch.setattr(ring_live, "SNAPSHOT_LATER_TIMEOUT", 0.2)
+    monkeypatch.setattr(ring_live, "SNAPSHOT_LATER_POLL", 0.01)
 
 
 def make_client(
@@ -912,3 +915,49 @@ async def test_a_camera_refusing_its_settings_keeps_the_defaults_and_is_logged(
     assert await ring_live.async_configure_snapshots(hass) == 0
     assert "Cannot set select.front_snapshot_mode: not available" in caplog.text
     assert len(interval) == 1  # the other setting is still tried
+
+
+async def test_settings_are_applied_later_when_the_cameras_appear(
+    hass: HomeAssistant, no_supervisor: None
+) -> None:
+    add_ring(hass, 1)
+    select_calls = async_mock_service(hass, "select", "select_option")
+    number_calls = async_mock_service(hass, "number", "set_value")
+    task = hass.async_create_task(ring_live.async_configure_snapshots_later(hass))
+    await asyncio.sleep(0.03)
+    assert not task.done()  # still looking
+    add_ring_mqtt(hass, ("front",))
+    assert await task == 1
+    assert [c.data["option"] for c in select_calls] == ["All"]
+    assert [c.data["value"] for c in number_calls] == [300]
+
+
+async def test_settings_later_give_up_quietly(
+    hass: HomeAssistant, no_supervisor: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    add_ring(hass, 1)
+    assert await ring_live.async_configure_snapshots_later(hass) == 0
+    assert "did not appear" in caplog.text
+
+
+async def test_the_note_starts_the_later_settings(
+    hass: HomeAssistant,
+    client: MagicMock,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[bool] = []
+
+    async def later(_hass: HomeAssistant) -> int:
+        started.append(True)
+        return 0
+
+    monkeypatch.setattr(repairs, "async_configure_snapshots_later", later)
+    manager, result = await to_account(hass, aioclient_mock)
+    aioclient_mock.post(f"{BASE}/submit-account", json={"success": True})
+    result = await manager.async_configure(result["flow_id"], {"email": "a@b.c", "password": "x"})
+    result = await advance(hass, manager, result)
+    assert result["step_id"] == "no_snapshots"
+    await manager.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    assert started == [True]

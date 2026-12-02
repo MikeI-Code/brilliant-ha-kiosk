@@ -86,6 +86,10 @@ SNAPSHOT_TIMEOUT: float = 90.0
 #: With at least one camera published, how long no further one has to appear before going on.
 SNAPSHOT_SETTLE: float = 15.0
 SNAPSHOT_POLL: float = 3.0
+#: After the flow: how long, and how often, to look again for cameras that had not appeared yet
+#: (ring-mqtt can take minutes to discover them after its first sign-in).
+SNAPSHOT_LATER_TIMEOUT: float = 900.0
+SNAPSHOT_LATER_POLL: float = 30.0
 REQUEST_TIMEOUT: float = 60.0
 
 _PROBE_TIMEOUT = aiohttp.ClientTimeout(total=5)
@@ -430,6 +434,23 @@ async def async_configure_snapshots(hass: HomeAssistant) -> int:
             {ATTR_ENTITY_ID: entity_id, "value": SNAPSHOT_INTERVAL},
         )
     return configured
+
+
+async def async_configure_snapshots_later(hass: HomeAssistant) -> int:
+    """Keep looking (bounded) for ring-mqtt's camera entities after the flow, then set them.
+
+    Started when none had appeared during the flow; returns how many cameras were set (0 when
+    none appeared within ``SNAPSHOT_LATER_TIMEOUT``).
+    """
+    deadline = hass.loop.time() + SNAPSHOT_LATER_TIMEOUT
+    while not find_snapshot_entities(hass).modes:
+        if hass.loop.time() >= deadline:
+            _LOGGER.warning(
+                "ring-mqtt's cameras did not appear; snapshot settings left as they are"
+            )
+            return 0
+        await asyncio.sleep(SNAPSHOT_LATER_POLL)
+    return await async_configure_snapshots(hass)
 
 
 async def _set(hass: HomeAssistant, domain: str, service: str, data: dict[str, Any]) -> int:
