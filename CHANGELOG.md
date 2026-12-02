@@ -13,6 +13,10 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 These changes will be part of the next stable release.
 
 ### Added
+- **Larger text option** (`TEXT_SCALE`, #19): `1.0` (default), `1.15`, `1.25` or `1.5` (anything
+  0.8 to 1.6) enlarges tile names and states, section headings, button labels and the tab bar.
+  The clock, header temperature and screensaver keep their size. Set it in `kiosk.env` or from the
+  panel's new **Text size** select in Home Assistant (MQTT), which applies within a few seconds.
 - **Optional SSH guard: keeps a panel reachable over SSH across Brilliant firmware updates.**
   Brilliant's updates can reset the panel's "Root SSH Login" state and lock out an administrator;
   the guard re-asserts it on every boot from assets kept in `/var/lib/ha-ssh-guard`, which updates
@@ -37,6 +41,10 @@ These changes will be part of the next stable release.
 - The manual recommends a dedicated **non-administrator**, local-only Home Assistant user for the
   panels, and documents token rotation and revocation. `publish_layout.py` creates the Panel Layout
   dashboard readable by non-admins (`--require-admin` keeps the old behaviour).
+
+### Fixed
+- Sensor tiles no longer round text states that start with a number: "10:09 PM Today" showed
+  as "10" (#22). Only a state that is wholly a number is rounded.
 
 ## [v1.6.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.6.0) — 2026-11-22 — Physical slider strips, Home Assistant 2026.10
 

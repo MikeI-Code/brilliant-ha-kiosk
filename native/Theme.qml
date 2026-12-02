@@ -4,6 +4,9 @@ import QtQuick 2.15
 QtObject {
     // 1 "u" = one CSS-ish pixel on a 360-wide layout; set from the screen width at startup.
     property real u: 2
+    // TEXT_SCALE in kiosk.env (or the HA "Text size" select): enlarges ordinary text. Labels of
+    // size 28 and up (clock, header temperature, screensaver) are already large and stay put.
+    property real textScale: 1
 
     readonly property color bg: "#0e1013"
     readonly property color card: "#181b21"

@@ -228,3 +228,13 @@ def test_unsafe_lines_are_cleaned_out_even_when_the_value_did_not_change(
     mqtt_mod.set_override("SCREENSAVER", "0")
     assert "EVIL" not in path.read_text(encoding="utf-8")
     assert "dropped unsafe override" in capsys.readouterr().out
+
+
+def test_text_scale_select(mqtt_mod: types.ModuleType) -> None:
+    """The "Text size" select shows the option nearest TEXT_SCALE and writes only listed options."""
+    assert mqtt_mod.text_scale_option("1.25") == "1.25"
+    assert mqtt_mod.text_scale_option("1.3") == "1.25"
+    assert mqtt_mod.text_scale_option("1.6") == "1.5"
+    assert mqtt_mod.text_scale_option("big") == "1.0"
+    assert mqtt_mod.text_scale_option(None) == "1.0"
+    assert all(mqtt_mod.safe_override("TEXT_SCALE", o) for o in mqtt_mod.TEXT_SCALES)

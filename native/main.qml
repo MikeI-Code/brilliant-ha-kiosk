@@ -154,6 +154,15 @@ Window {
     // Heartbeat for ha-kiosk-setup: the UI is drawing frames and knows its HA connection state.
     Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: Panel.bridgePost("/heartbeat", { ha: Ha.status }, null) }
+    // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
+    // Re-read so a change from HA applies without restarting the UI.
+    Timer { interval: 5000; running: !pages.moving; repeat: true; triggeredOnStart: true
+        onTriggered: {
+            var re = /^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m, v = 1;
+            var m = re.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || re.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+            if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
+            if (Theme.textScale !== v) Theme.textScale = v;
+        } }
     Rectangle {
         anchors { bottom: tabs.top; horizontalCenter: parent.horizontalCenter; bottomMargin: 10 * Theme.u }
         z: 70
