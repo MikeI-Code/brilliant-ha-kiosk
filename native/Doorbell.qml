@@ -16,6 +16,9 @@
 //                              (default: found automatically from the entity names)
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
+// Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
+// come from its fresh "<Name> Snapshot" camera and live video from its RTSP stream. Without it, HA's
+// Ring still is a frame of the last event, so its age is shown ("From yesterday 4:31 PM").
 import QtQuick 2.15
 import QtMultimedia 5.15
 import "."
@@ -71,7 +74,7 @@ Rectangle {
         var host = (/^https?:\/\/([^:\/]+)/.exec(Ha.baseUrl) || [])[1];
         if (a.h264_transcode === true && a.rtsp_port && a.uid && host)          // CuboAI
             return "rtsp://" + host + ":" + a.rtsp_port + "/cuboai_h264_" + a.uid;
-        return "";
+        return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
     function pipeline(url) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
@@ -99,7 +102,7 @@ Rectangle {
     }
 
     function camUrl() {
-        var s = Ha.get(camera); var p = s && s.attributes.entity_picture;   // carries an access token
+        var s = Ha.get(Ha.stillEntity(camera)); var p = s && s.attributes.entity_picture;   // carries an access token
         return p ? Ha.baseUrl + p + (p.indexOf("?") >= 0 ? "&" : "?") + "_=" + tick : "";
     }
     function load() {
@@ -250,6 +253,14 @@ Rectangle {
             Icon { anchors.centerIn: parent; size: 28; name: "close"; color: Theme.text }
             MouseArea { id: closeArea; anchors.fill: parent; onClicked: db.close() }
         }
+    }
+    // Age of an old still (solid)
+    Rectangle {
+        readonly property string age: db.active && !db.playing ? Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
+        visible: age !== ""
+        anchors { left: parent.left; bottom: parent.bottom; margins: 14 * Theme.u }
+        width: ageLbl.width + 20 * Theme.u; height: 30 * Theme.u; radius: height / 2; color: Theme.card
+        Label { id: ageLbl; anchors.centerIn: parent; size: 13; font.weight: Font.DemiBold; text: parent.age; color: Theme.amber }
     }
     // Live badge (solid)
     Rectangle {
