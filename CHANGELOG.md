@@ -16,7 +16,9 @@ These changes will be part of the next stable release.
 - **Larger text option** (`TEXT_SCALE`, #19): `1.0` (default), `1.15`, `1.25` or `1.5` (anything
   0.8 to 1.6) enlarges tile names and states, section headings, button labels and the tab bar.
   The clock, header temperature and screensaver keep their size. Set it in `kiosk.env` or from the
-  panel's new **Text size** select in Home Assistant (MQTT), which applies within a few seconds.
+  panel's new **Text size** select in Home Assistant (MQTT), which applies within a few seconds. Tiles and the tab bar grow with the text so it is not clipped.
+- **Icon-only tabs** (`TAB_LABELS=auto|on|off`): at text size 1.25 and up the tab bar shows icons
+  only by default (`auto`); `on` keeps the names. Also the panel's **Tab names** select in HA.
 - **Optional SSH guard: keeps a panel reachable over SSH across Brilliant firmware updates.**
   Brilliant's updates can reset the panel's "Root SSH Login" state and lock out an administrator;
   the guard re-asserts it on every boot from assets kept in `/var/lib/ha-ssh-guard`, which updates

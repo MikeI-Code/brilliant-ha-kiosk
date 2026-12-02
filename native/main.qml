@@ -154,6 +154,9 @@ Window {
     // Heartbeat for ha-kiosk-setup: the UI is drawing frames and knows its HA connection state.
     Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: Panel.bridgePost("/heartbeat", { ha: Ha.status }, null) }
+    // TAB_LABELS: auto (names hidden at TEXT_SCALE 1.25 and up, icons only), on, off.
+    property string tabLabelsMode: "auto"
+    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
     Timer { interval: 5000; running: !pages.moving; repeat: true; triggeredOnStart: true
@@ -162,6 +165,10 @@ Window {
             var m = re.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || re.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
             if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
             if (Theme.textScale !== v) Theme.textScale = v;
+            var t = /^\s*TAB_LABELS\s*=\s*"?(auto|on|off)/m;
+            var tm = t.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || t.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+            var tl = tm ? tm[1] : "auto";
+            if (win.tabLabelsMode !== tl) win.tabLabelsMode = tl;
         } }
     Rectangle {
         anchors { bottom: tabs.top; horizontalCenter: parent.horizontalCenter; bottomMargin: 10 * Theme.u }
@@ -225,7 +232,7 @@ Window {
     Rectangle {
         id: tabs
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 62 * Theme.u + Theme.grow(11)
+        height: win.tabLabels ? 62 * Theme.u + Theme.grow(11) : 52 * Theme.u
         color: "#121418"
         Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.border }
         Row {
@@ -239,7 +246,7 @@ Window {
                         anchors.centerIn: parent; spacing: 2 * Theme.u
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 26; name: modelData.icon
                                color: parent.parent.sel ? Theme.amber : Theme.textDim }
-                        Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title; visible: win.tabLabels
                                 width: Math.min(implicitWidth, tabs.width / Math.max(1, win.allPages.length) - 4 * Theme.u)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }

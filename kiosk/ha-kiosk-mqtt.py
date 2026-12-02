@@ -49,6 +49,8 @@ SHADOW = "/run/ha-kiosk-shadow"
 OVERRIDES = "/var/lib/ha-kiosk/overrides.env"
 # "Text size" select: TEXT_SCALE values offered in HA (the UI accepts any 0.8 to 1.6).
 TEXT_SCALES = ["1.0", "1.15", "1.25", "1.5"]
+# "Tab names" select: auto hides tab names (icons only) at TEXT_SCALE 1.25 and up.
+TAB_LABELS = ["auto", "on", "off"]
 
 
 def text_scale_option(raw):
@@ -312,6 +314,10 @@ class KioskMqtt:
                                            "options": TEXT_SCALES,
                                            "state_topic": f"{b}/text_scale",
                                            "command_topic": f"{b}/text_scale/set", "entity_category": "config"})
+        self._cfg("select", "tab_labels", {"name": "Tab names", "icon": "mdi:tab",
+                                           "options": TAB_LABELS,
+                                           "state_topic": f"{b}/tab_labels",
+                                           "command_topic": f"{b}/tab_labels/set", "entity_category": "config"})
         self._cfg("button", "wake", {"name": "Wake screen", "icon": "mdi:gesture-tap",
                                      "command_topic": f"{b}/wake/press"})
         self._cfg("event", "gesture", {"name": "Gesture", "state_topic": f"{b}/gesture",
@@ -388,6 +394,9 @@ class KioskMqtt:
             elif topic == f"{self.base}/text_scale/set":
                 if payload in TEXT_SCALES:
                     set_override("TEXT_SCALE", payload)
+            elif topic == f"{self.base}/tab_labels/set":
+                if payload in TAB_LABELS:
+                    set_override("TAB_LABELS", payload)
             elif topic == f"{self.base}/day_level/set":
                 set_override("DAY_LEVEL", str(max(1, min(15, int(float(payload))))))
             else:
@@ -548,6 +557,8 @@ class KioskMqtt:
         self._pub("motion_wake", "OFF" if cfg.get("MOTION_WAKE", "day") in ("off", "0") else "ON")
         self._pub("smart_dim", "ON" if cfg.get("SMART_DIM", "1") == "1" else "OFF")
         self._pub("day_level", cfg.get("DAY_LEVEL", "15"))
+        tl = cfg.get("TAB_LABELS", "auto")
+        self._pub("tab_labels", tl if tl in TAB_LABELS else "auto")
         self._pub("text_scale", text_scale_option(cfg.get("TEXT_SCALE", "1.0")))
 
 
