@@ -13,6 +13,9 @@ Item {
     property double downSince: 0           // ms when the connection was lost (for the banner)
     property var _svc: ({})                // ids of call_service requests, to report failures
     property var states: ({})            // entity_id -> state object (mutated in place; use signals)
+    // Bumped whenever the whole state list is (re)loaded, e.g. after HA restarts: bindings that look
+    // entities up by name depend on it, since the in-place updates above notify nothing.
+    property int rev: 0
     property var _pending: ({})
     property int _nextId: 1
 
@@ -176,6 +179,8 @@ Item {
                 var s = {};
                 for (var i = 0; i < r.result.length; i++) s[r.result[i].entity_id] = r.result[i];
                 states = s;
+                _ring = ({});
+                rev++;
                 statesLoaded();
             });
             send({ type: "subscribe_events", event_type: "state_changed" });

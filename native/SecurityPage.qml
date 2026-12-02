@@ -193,7 +193,7 @@ Flickable {
                     model: Panel.ringDevices
                     CameraTile {
                         width: (body.width - Theme.gap) / 2
-                        entity: Panel.cameraForName(modelData.name)
+                        entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
                         name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
                               ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
                         icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"

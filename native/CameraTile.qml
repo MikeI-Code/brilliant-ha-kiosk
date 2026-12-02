@@ -8,7 +8,7 @@ Tile {
     height: (width - 2 * Theme.pad) * 9 / 16 + 2 * Theme.pad + 30 * Theme.u + Theme.grow(14)
     property int tick: 0
     property bool warm: false             // still failed once: keep the stream running
-    readonly property var stillSt: (t.tick, t.attrs, Ha.get(Ha.stillEntity(entity)))  // ring-mqtt's fresh snapshot for Ring; re-read each refresh (the picture's token rotates)
+    readonly property var stillSt: (t.tick, t.attrs, Ha.rev, Ha.get(Ha.stillEntity(entity)))  // ring-mqtt's fresh snapshot for Ring; re-read each refresh (the picture's token rotates)
     readonly property string pic: (stillSt && stillSt.attributes.entity_picture) || ""   // carries an access token
     readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0) : ""
     onTapped: Panel.showCamera(entity, name)
