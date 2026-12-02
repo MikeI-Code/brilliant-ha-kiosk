@@ -15,7 +15,7 @@ Tile {
     readonly property real cur: Number(stateText)
     readonly property bool valid: !unavailable && !isNaN(cur)
     property real pendingDelta: 0
-    height: 136 * Theme.u
+    height: 136 * Theme.u + Theme.grow(43)
 
     function decimals() { var s = step.toString(); var i = s.indexOf("."); return i < 0 ? 0 : s.length - i - 1; }
     function snap(v) {

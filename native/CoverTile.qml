@@ -27,7 +27,7 @@ Tile {
     property string armed: ""            // "open" / "close" while waiting for the confirming tap
     Timer { id: disarm; interval: 3000; onTriggered: t.armed = "" }
 
-    height: (showBar ? 170 : 120) * Theme.u
+    height: (showBar ? 170 : 120) * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
 
     function iconFor() {

@@ -7,6 +7,8 @@ QtObject {
     // TEXT_SCALE in kiosk.env (or the HA "Text size" select): enlarges ordinary text. Labels of
     // size 28 and up (clock, header temperature, screensaver) are already large and stay put.
     property real textScale: 1
+    // Extra height a box needs at the current TEXT_SCALE for text lines totalling px (in u) of font size.
+    function grow(px) { return Math.round((textScale - 1) * px * 1.4 * u); }
 
     readonly property color bg: "#0e1013"
     readonly property color card: "#181b21"

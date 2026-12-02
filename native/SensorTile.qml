@@ -6,7 +6,7 @@ Tile {
     id: t
     readonly property bool binary: cfg.type === "binary"
     readonly property bool active: binary && stateText === "on"
-    height: 72 * Theme.u
+    height: 72 * Theme.u + Theme.grow(32)
     tapArea.enabled: false
 
     function valueText() {

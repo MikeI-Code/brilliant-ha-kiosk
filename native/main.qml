@@ -225,7 +225,7 @@ Window {
     Rectangle {
         id: tabs
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 62 * Theme.u
+        height: 62 * Theme.u + Theme.grow(11)
         color: "#121418"
         Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.border }
         Row {
@@ -240,6 +240,7 @@ Window {
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 26; name: modelData.icon
                                color: parent.parent.sel ? Theme.amber : Theme.textDim }
                         Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title
+                                width: Math.min(implicitWidth, tabs.width / Math.max(1, win.allPages.length) - 4 * Theme.u)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }
                     MouseArea { anchors.fill: parent; onClicked: win.current = index }

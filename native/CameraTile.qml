@@ -5,7 +5,7 @@ import "."
 
 Tile {
     id: t
-    height: (width - 2 * Theme.pad) * 9 / 16 + 2 * Theme.pad + 30 * Theme.u
+    height: (width - 2 * Theme.pad) * 9 / 16 + 2 * Theme.pad + 30 * Theme.u + Theme.grow(14)
     property int tick: 0
     property bool warm: false             // still failed once: keep the stream running
     readonly property string pic: attrs.entity_picture || ""      // carries an access token

@@ -22,7 +22,7 @@ Tile {
     readonly property real level: humid
         ? (maxH > minH ? Math.max(0, Math.min(1, (pct - minH) / (maxH - minH))) : 0)
         : pct / 100
-    height: (hasBar ? 118 : 70) * Theme.u
+    height: (hasBar ? 118 : 70) * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
     onTapped: {
         if (unavailable) return;

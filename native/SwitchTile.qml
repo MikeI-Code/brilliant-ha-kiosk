@@ -4,7 +4,7 @@ import "."
 Tile {
     id: t
     readonly property bool on: stateText === "on"
-    height: 70 * Theme.u
+    height: 70 * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
     onTapped: if (!unavailable) sent(Ha.callService("homeassistant", "toggle", null, entity))
 

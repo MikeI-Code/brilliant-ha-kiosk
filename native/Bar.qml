@@ -17,7 +17,7 @@ Rectangle {
     Timer { id: holdTimer; interval: 3000; onTriggered: bar.holding = false }
     signal committed(real v)
 
-    height: 40 * Theme.u
+    height: 40 * Theme.u + Theme.grow(12)
     radius: 10 * Theme.u
     color: Theme.track
 

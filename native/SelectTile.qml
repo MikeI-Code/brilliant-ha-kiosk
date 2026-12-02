@@ -12,7 +12,7 @@ Tile {
     property string chosen: ""            // option tapped, shown until HA reports the new state
     readonly property string current: pending && chosen !== "" ? chosen : stateText
     onPendingChanged: if (!pending) chosen = ""
-    height: 136 * Theme.u
+    height: 136 * Theme.u + Theme.grow(43)
 
     function pick(o) {
         if (unavailable || o === stateText) return;
