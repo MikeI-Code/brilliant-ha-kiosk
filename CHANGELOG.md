@@ -12,6 +12,12 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+## [v1.7.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.0) — 2026-12-02 — Ring live video, larger text
+
+Ring cameras get fresh pictures and live video through the ring-mqtt add-on, which the Brilliant
+Kiosk integration (v0.5.0) offers to install and sign in. Text can be made larger for reading
+from across the room. Needs pybrilliantkiosk 0.1.8 for the integration's new settings.
+
 ### Added
 - **Larger text option** (`TEXT_SCALE`, #19): `1.0` (default), `1.15`, `1.25` or `1.5` (anything
   0.8 to 1.6) enlarges tile names and states, section headings, button labels and the tab bar.

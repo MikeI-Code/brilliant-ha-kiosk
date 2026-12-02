@@ -12,6 +12,6 @@
   "loggers": ["pybrilliantkiosk", "asyncssh"],
   "mqtt": ["brilliant_kiosk/+/kiosk_state", "brilliant_kiosk/+/discovery"],
   "quality_scale": "platinum",
-  "requirements": ["pybrilliantkiosk==0.1.7"],
-  "version": "0.4.0"
+  "requirements": ["pybrilliantkiosk==0.1.8"],
+  "version": "0.5.0"
 }

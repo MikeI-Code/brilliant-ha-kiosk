@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.8
+
+- The kiosk's text size settings are accepted (kiosk v1.7.0): `TEXT_SCALE` and `TAB_LABELS`.
+
 ## 0.1.6
 
 - The kiosk's physical slider strip settings are accepted (kiosk v1.6.0): `SLIDER_TARGET_1`..`9`,
