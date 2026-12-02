@@ -59,7 +59,8 @@ Item {
         var base = ringBase(entityId).toLowerCase(), still = "", stream = "", activity = "";
         if (base) for (var id in states) {
             var a = states[id].attributes || {}, n = String(a.friendly_name || "").toLowerCase();
-            if (n === base + " snapshot" && id.indexOf("camera.") === 0 && id !== entityId) still = id;
+            // only once it has taken a picture (no timestamp yet: HA's still, with its age, meanwhile)
+            if (n === base + " snapshot" && id.indexOf("camera.") === 0 && id !== entityId) { if (a.timestamp) still = id; }
             else if (n === base + " info" && id.indexOf("sensor.") === 0 && a.stream_Source) stream = String(a.stream_Source);
             else if (n === base + " last activity" && id.indexOf("sensor.") === 0) activity = id;
         }
@@ -78,7 +79,6 @@ Item {
         var r = ring(entityId);
         var s = r.still ? get(r.still) : null;
         if (s && s.attributes.timestamp) return Number(s.attributes.timestamp) * 1000;
-        if (r.still) return 0;
         var act = r.activity ? get(r.activity) : null;
         var t = act ? Date.parse(act.state) : NaN;
         return isNaN(t) ? 0 : t;
