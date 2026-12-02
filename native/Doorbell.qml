@@ -43,7 +43,13 @@ Rectangle {
     property bool liveOn: true
     property string live: ""            // RTSP url while a live stream is open
     // hasVideo stays false for a gst-pipeline source: count it live once frames arrive.
-    readonly property bool playing: live !== "" && player.playbackState === MediaPlayer.PlayingState && vout.sourceRect.width > 0
+    readonly property bool decoding: live !== "" && player.playbackState === MediaPlayer.PlayingState && vout.sourceRect.width > 0
+    // The first frames after the size is known can be uninitialised (a green flash): keep the still up
+    // until the video has run for a moment.
+    property bool settled: false
+    onDecodingChanged: { settled = false; if (decoding) settleTimer.restart(); else settleTimer.stop(); }
+    Timer { id: settleTimer; interval: 800; onTriggered: db.settled = db.decoding }
+    readonly property bool playing: decoding && settled
 
     function env(key, dflt) {
         var m = new RegExp("^\\s*" + key + "\\s*=\\s*\"?([^\"\\n]*)", "m").exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
