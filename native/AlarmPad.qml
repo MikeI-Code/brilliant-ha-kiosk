@@ -47,10 +47,10 @@ Rectangle {
         spacing: 14 * Theme.u
 
         Item {
-            width: parent.width; height: 56 * Theme.u
+            width: parent.width; height: 56 * Theme.u + Theme.grow(24)
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                Label { size: 14; color: Theme.textDim; text: pad.a ? pad.a.name : "Alarm" }
+                Label { size: 14; color: Theme.textDim; text: pad.a ? pad.a.name : "Alarm"; visible: !Theme.compact }
                 Label { size: 24; font.weight: Font.DemiBold; text: pad.labels[pad.st] || pad.st
                         color: pad.st.indexOf("alarm") >= 0 ? Theme.red : (pad.armed ? Theme.amber : Theme.green) }
             }
@@ -68,7 +68,7 @@ Rectangle {
             width: parent.width; spacing: 12 * Theme.u
             visible: !pad.armed
             Repeater {
-                model: [{ m: "armed_home", t: "Arm home", i: "shield-home" }, { m: "armed_away", t: "Arm away", i: "shield-lock" }]
+                model: [{ m: "armed_home", t: "Arm home", s: "Home", i: "shield-home" }, { m: "armed_away", t: "Arm away", s: "Away", i: "shield-lock" }]
                 Rectangle {
                     width: parent.width; height: 84 * Theme.u; radius: Theme.radius
                     color: ab.pressed ? Theme.cardPressed : Theme.card; border.color: Theme.border
@@ -76,7 +76,7 @@ Rectangle {
                     Row {
                         anchors.centerIn: parent; spacing: 12 * Theme.u
                         Icon { size: 30; name: modelData.i; color: Theme.amber; anchors.verticalCenter: parent.verticalCenter }
-                        Label { size: 20; font.weight: Font.DemiBold; text: modelData.t; anchors.verticalCenter: parent.verticalCenter }
+                        Label { size: 20; font.weight: Font.DemiBold; text: Theme.compact ? modelData.s : modelData.t; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea { id: ab; anchors.fill: parent; enabled: !pad.busy
                                 onClicked: pad.send({ mode: modelData.m }, modelData.t + " sent") }
@@ -89,7 +89,7 @@ Rectangle {
             width: parent.width; spacing: 10 * Theme.u
             visible: pad.armed
             Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 15; color: Theme.textDim
-                    text: "Enter the alarm code to disarm" }
+                    text: Theme.compact ? "Enter code" : "Enter the alarm code to disarm" }
             Rectangle {
                 width: parent.width; height: 56 * Theme.u; radius: 12 * Theme.u; color: Theme.card; border.color: Theme.border
                 Label { anchors.centerIn: parent; size: 26; font.letterSpacing: 6 * Theme.u

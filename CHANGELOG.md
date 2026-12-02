@@ -19,6 +19,8 @@ These changes will be part of the next stable release.
   panel's new **Text size** select in Home Assistant (MQTT), which applies within a few seconds. Tiles and the tab bar grow with the text so it is not clipped.
 - **Icon-only tabs** (`TAB_LABELS=auto|on|off`): at text size 1.25 and up the tab bar shows icons
   only by default (`auto`); `on` keeps the names. Also the panel's **Tab names** select in HA.
+- At text size 1.25 and up the Security tab and alarm keypad use shorter wording ("Home"/"Away"
+  buttons, no tap hints or repeated alarm name) so they are not crowded.
 - **Optional SSH guard: keeps a panel reachable over SSH across Brilliant firmware updates.**
   Brilliant's updates can reset the panel's "Root SSH Login" state and lock out an administrator;
   the guard re-asserts it on every boot from assets kept in `/var/lib/ha-ssh-guard`, which updates
