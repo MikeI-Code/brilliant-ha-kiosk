@@ -83,11 +83,12 @@ Rectangle {
         return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
     // scale: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt video
-    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720.
+    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as RGB:
+    // in YUV the sink's first, uninitialised texture flashes green.
     function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
              + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
-             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720 ! " : "")
+             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! " : "")
              + "qtvideosink sync=false";
     }
     function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
