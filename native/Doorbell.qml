@@ -76,11 +76,15 @@ Rectangle {
             return "rtsp://" + host + ":" + a.rtsp_port + "/cuboai_h264_" + a.uid;
         return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
-    function pipeline(url) {
+    // scale: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt video
+    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720.
+    function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
              + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
-             + "! imxvpudec_h264 ! qtvideosink sync=false";
+             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720 ! " : "")
+             + "qtvideosink sync=false";
     }
+    function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
 
     // Which camera belongs to an event entity: explicit pair, else the same name prefix
     // (event.front_door_ding -> camera.front_door_live_view / camera.front_door).
@@ -121,8 +125,8 @@ Rectangle {
         imgA.source = ""; imgB.source = ""; frontIsA = false;
         resetZoom();
         live = liveUrl(camera);
-        player.stop(); player.source = live ? pipeline(live) : "";
-        if (live) { console.log("doorbell: live " + live); player.play(); }
+        player.stop(); player.source = live ? pipeline(live, live === Ha.ring(camera).stream) : "";
+        if (live) { console.log("doorbell: live " + masked(live)); player.play(); }
         active = true;
         load();
         closeTimer.interval = secs * 1000; closeTimer.restart();
