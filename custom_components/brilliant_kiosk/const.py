@@ -115,6 +115,18 @@ ISSUE_INTEGRATION_UPDATE: Final = "release_needs_integration_update"
 #: Where the integration's own releases are listed (the way forward when no update is offered yet).
 INTEGRATION_RELEASES_URL: Final = "https://github.com/MikeI-Code/ha-brilliant-kiosk/releases"
 
+#: Home Assistant's Ring integration has cameras, and the ring-mqtt add-on (live video, fresh
+#: stills) is not installed. One issue for the whole integration, so its id has no entry suffix.
+ISSUE_RING_LIVE: Final = "ring_live_video"
+#: Same issue on a Home Assistant without a Supervisor: not fixable, so it gets other texts (the
+#: translation key); the issue id stays :data:`ISSUE_RING_LIVE`.
+TRANSLATION_RING_LIVE_MANUAL: Final = "ring_live_video_manual"
+#: Manual install instructions for ring-mqtt (the repair's "learn more" without a Supervisor).
+RING_LIVE_DOCS_URL: Final = (
+    "https://github.com/MikeI-Code/brilliant-ha-kiosk/blob/main/docs/"
+    "home-assistant-integration.md#ring-cameras-live-video-and-fresh-stills"
+)
+
 CONF_EXPECTED_FINGERPRINT: Final = "expected_fingerprint"
 
 #: Where the documentation explains how to fix what a repair issue cannot fix from Home Assistant.

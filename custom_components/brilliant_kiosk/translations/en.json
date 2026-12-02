@@ -372,6 +372,55 @@
           "no_update": "Brilliant Kiosk {tag} needs a newer version of this integration, which is not available yet. Check Settings → Updates later."
         }
       }
+    },
+    "ring_live_video": {
+      "title": "Ring cameras can show live video and fresh pictures on the panels",
+      "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community add-on Ring-MQTT adds fresh pictures and live video that Brilliant panels can show. Select Fix to install and set it up; you are asked before anything is installed.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Install Ring-MQTT for live Ring video",
+            "description": "This adds the community repository {repository}, installs and starts the add-on \"{addon}\" (MIT licensed, made by a third party, not by Brilliant or Home Assistant) and opens its video (RTSP) port {port} on this Home Assistant host, protected by the user name {user} and a generated password. It then asks for your Ring login and sets every Ring camera to take a new picture every 5 minutes and on motion or a ring.\n\nLive video and frequent pictures drain the battery of battery-powered Ring cameras while a panel shows them. If the add-on is already installed it is only started and signed in. Select Submit to agree."
+          },
+          "account": {
+            "title": "Sign in to Ring",
+            "description": "Enter the Ring account whose cameras the panels should show. The password goes only to the Ring-MQTT add-on on this host; this integration does not keep it. Ring may then send a 2-step code.",
+            "data": {
+              "email": "Email",
+              "password": "Password"
+            }
+          },
+          "code": {
+            "title": "Ring 2-step code",
+            "description": "Ring sent a code to confirm the sign-in of {email}. Enter it here.",
+            "data": {
+              "code": "Code"
+            }
+          },
+          "no_snapshots": {
+            "title": "Ring-MQTT is installed and signed in",
+            "description": "The Ring cameras did not show up in Home Assistant within 90 seconds, so their snapshot settings were not changed and Ring-MQTT's defaults apply. When the cameras appear (Settings, Devices & services, MQTT) set Snapshot mode and Snapshot interval on each one yourself. Select Submit to finish."
+          }
+        },
+        "progress": {
+          "install": "Installing and starting Ring-MQTT. Downloading the add-on can take a few minutes.",
+          "snapshots": "Waiting for the Ring cameras to show up and setting their snapshot options."
+        },
+        "error": {
+          "ring_rejected": "Ring did not accept it: {error}",
+          "addon_unreachable": "The Ring-MQTT add-on could not be reached: {error}"
+        },
+        "abort": {
+          "no_supervisor": "This Home Assistant has no Supervisor, so it cannot install add-ons. Follow the manual instructions in the documentation.",
+          "supervisor_failed": "The Supervisor refused: {error}",
+          "addon_not_found": "The repository {error} was added but contains no Ring-MQTT add-on. Check the Supervisor logs.",
+          "addon_not_responding": "The add-on {error} was started but did not answer within a minute. Open its log under Settings, Add-ons, Ring-MQTT with Video Streaming, then try again."
+        }
+      }
+    },
+    "ring_live_video_manual": {
+      "title": "Ring cameras can show live video and fresh pictures on the panels",
+      "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community project ring-mqtt adds fresh pictures and live video that Brilliant panels can show. This Home Assistant has no Supervisor, so it cannot install add-ons: run ring-mqtt yourself (for example in Docker) next to your MQTT broker. The link shows how. This issue goes away once ring-mqtt's camera entities exist, or when you ignore it."
     }
   },
   "services": {

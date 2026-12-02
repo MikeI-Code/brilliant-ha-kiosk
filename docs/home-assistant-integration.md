@@ -400,6 +400,7 @@ and every IP address removed.
 | **The MQTT provider could not be applied** | Changing the MQTT provider option needed a settings change on the panel, which failed, or a poll found the panel running a different provider than the option says. | Submit applies the chosen provider again and shows the panel's reason if it still refuses. |
 
 | **Brilliant Kiosk {release} needs a newer version of this integration** | A newer stable kiosk release exists whose checksum the installed version of the integration does not contain, so it cannot be installed (the update entity does not offer it). One issue for the whole integration, not per panel; it goes away once an integration version that includes the release is installed. | Submit installs the integration update through its Marketplace update entity (shown with the installed and the available version) and asks you to restart Home Assistant. If the Marketplace has no update yet, the fix says so; check Settings → Updates later or see the [integration releases](https://github.com/MikeI-Code/ha-brilliant-kiosk/releases). |
+| **Ring cameras can show live video and fresh pictures on the panels** | Home Assistant's Ring integration is loaded and has at least one camera, and the [ring-mqtt](https://github.com/tsightler/ring-mqtt-ha-addon) add-on is not installed. One issue for the whole integration; severity warning. Checked at start-up and then once an hour. | With a Supervisor: Submit starts the guided setup in [Ring cameras](#ring-cameras-live-video-and-fresh-stills). Without one the issue has no fix button and links to the manual instructions there. Use **Ignore** on the issue to dismiss it for good. |
 
 The fix finds the integration's own update entity in the entity registry: an `update` entity of
 another platform (never one of the panels' own update entities) that is called
@@ -407,6 +408,71 @@ another platform (never one of the panels' own update entities) that is called
 
 A changed SSH host key is not a repair issue but a re-authentication (Devices & services). The
 issues of a panel are removed with its entry.
+
+## Ring cameras: live video and fresh stills
+
+Home Assistant's own Ring integration serves a camera picture from the **last recorded event**,
+which is often hours old, and gives no live video that a panel could play. The community add-on
+**Ring-MQTT with Video Streaming** ([ring-mqtt](https://github.com/tsightler/ring-mqtt-ha-addon),
+MIT licence, written by Tom Sightler, not by Brilliant or Home Assistant) fixes both: it keeps a fresh
+still for each camera (every few minutes and on motion or a ring) and offers a live RTSP stream.
+Brilliant Kiosk panels can show both once it runs.
+
+### The repair
+
+While the Ring integration is loaded with at least one camera and ring-mqtt is not installed,
+Settings → Repairs shows **Ring cameras can show live video and fresh pictures on the panels**. It is
+raised once for the whole integration (not per panel), at start-up and then re-checked at most once
+an hour, and it goes away when ring-mqtt is installed (the add-on exists, or ring-mqtt's camera
+entities exist, which is how a manual install is recognised). **Ignore** dismisses it permanently.
+Only the entity registry and the *loaded state* of the Ring entry are looked at: nothing is read from
+the Ring integration's data.
+
+### What the fix installs
+
+On a Home Assistant with a Supervisor (Home Assistant OS or Supervised) the repair is fixable. The
+first form lists everything below, and **Submit is your consent**; nothing is changed before it.
+
+1. Adds the repository `https://github.com/tsightler/ring-mqtt-ha-addon` to the add-on store,
+   reloads the store, installs **Ring-MQTT with Video Streaming** and starts it. It keeps the add-on's
+   default options (MQTT broker taken from Home Assistant's own, cameras on, branch `addon`).
+2. Opens the add-on's **RTSP port 8554** on the Home Assistant host, protected by the user name
+   `brilliant` and a password generated for this install (it is kept in the add-on's options, not by
+   this integration). Anyone on your network with that login can watch your cameras.
+3. Asks for your **Ring email and password** (and Ring's 2-step code when it wants one). They are sent
+   straight to the add-on on Home Assistant's internal network; this integration neither stores nor
+   logs them.
+4. Waits (up to about 90 seconds) for the camera entities ring-mqtt creates, then sets **Snapshot
+   mode** to `All` (interval, motion and, on doorbells, a press) and **Snapshot interval** to 300
+   seconds on every Ring camera. If they do not show up in time, the fix finishes with a note and
+   ring-mqtt's defaults stay; set the two options on the cameras yourself later.
+
+If the add-on is already installed, the fix does not touch its options: it starts it when it is
+stopped, and asks for the Ring login only when the add-on is not signed in yet.
+
+A failed step (the Supervisor refuses, the add-on does not answer, Ring rejects the login or the
+code) is shown with its reason; the repair stays, so you can try again.
+
+> **Battery warning.** Live video and frequent pictures drain battery-powered Ring cameras (and
+> doorbells) while a panel is showing them, and every 5-minute still wakes the camera. Wired cameras
+> do not mind. For battery cameras raise the **Snapshot interval** (up to 604800 seconds) or set
+> **Snapshot mode** to `Motion`, and keep live view short.
+
+### Without a Supervisor (Home Assistant Container or Core)
+
+An installation without a Supervisor cannot install add-ons, so the repair has no fix button; its
+**Learn more** link leads here. Run ring-mqtt yourself, next to your MQTT broker:
+
+1. Run the [ring-mqtt](https://github.com/tsightler/ring-mqtt) container (or the Node.js project)
+   following its documentation, with `mqtt_url` pointing at the broker Home Assistant uses,
+   `enable_cameras: true`, and, to publish the RTSP port, a `livestream_user` and
+   `livestream_pass` of your own (never open port 8554 without them).
+2. Open its sign-in page (port 55123), sign in to Ring, and enter the 2-step code.
+3. In Home Assistant the cameras appear through MQTT discovery. On each camera set **Snapshot mode**
+   (`All`) and **Snapshot interval** (for example 300 seconds).
+
+The repair clears itself once ring-mqtt's camera entities exist (a Ring device with a *Snapshot
+mode* select and a *Snapshot interval* number), or when you ignore it.
 
 ## Data update
 

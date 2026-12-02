@@ -26,6 +26,7 @@ from .const import (
     panel_title,
 )
 from .coordinator import BrilliantKioskCoordinator, async_delete_issues
+from .ring_live import async_acquire_ring_live
 from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrilliantKioskConfigEntr
     _default_channel(hass, entry, coordinator.data.health.version)
     await _async_name_after_room(hass, entry, coordinator)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    async_acquire_ring_live(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

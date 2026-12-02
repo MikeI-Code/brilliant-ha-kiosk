@@ -2,6 +2,7 @@
   "domain": "brilliant_kiosk",
   "name": "Brilliant Kiosk",
   "codeowners": ["@MikeI-Code"],
+  "after_dependencies": ["hassio"],
   "config_flow": true,
   "dependencies": ["mqtt"],
   "documentation": "https://github.com/MikeI-Code/ha-brilliant-kiosk",
