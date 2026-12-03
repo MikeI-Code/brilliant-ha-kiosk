@@ -375,12 +375,11 @@
     },
     "ring_live_video": {
       "title": "Ring cameras can show live video and fresh pictures on the panels",
-      "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community add-on Ring-MQTT adds fresh pictures and live video that Brilliant panels can show. Select Fix to set it up (you are asked before anything is installed) or to stop this suggestion.",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Live video for Ring cameras",
-            "description": "Set up the community Ring-MQTT add-on so Brilliant panels can show fresh pictures and live video from your Ring cameras, or stop suggesting it. Ring chimes, the alarm and doorbell buttons work without it.",
+            "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community Ring-MQTT add-on adds fresh pictures and live video that Brilliant panels can show. You are asked before anything is installed. Ring chimes, the alarm and doorbell buttons work without it.",
             "menu_options": {
               "confirm": "Set up Ring live video",
               "decline": "Don't suggest this again"

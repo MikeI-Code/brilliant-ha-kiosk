@@ -1,9 +1,9 @@
 """Verify permission, capture ownership and temporary-file behavior without camera hardware."""
 
 import importlib.util
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location(
@@ -34,8 +34,9 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(self.rec.preview_frame()[0], 409)
                 return path, "jpg", 0
 
-            with patch.object(capture, "VIDEO", True), patch.object(
-                self.rec, "_snapshot", snapshot
+            with (
+                patch.object(capture, "VIDEO", True),
+                patch.object(self.rec, "_snapshot", snapshot),
             ):
                 self.assertEqual(self.rec.preview_frame(), (200, {"jpeg": "ZGF0YQ=="}))
             self.assertFalse(path.exists())
@@ -43,8 +44,9 @@ class PreviewTests(unittest.TestCase):
             self.rec.publish.assert_not_called()
 
     def test_sensor_failure_releases_recorder(self):
-        with patch.object(capture, "VIDEO", True), patch.object(
-            self.rec, "_snapshot", side_effect=RuntimeError
+        with (
+            patch.object(capture, "VIDEO", True),
+            patch.object(self.rec, "_snapshot", side_effect=RuntimeError),
         ):
             self.assertEqual(self.rec.preview_frame()[0], 503)
             self.assertFalse(self.rec.previewing)
