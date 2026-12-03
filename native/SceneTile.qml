@@ -7,7 +7,7 @@ Tile {
     property bool flash: false
     property bool armed: false
     readonly property bool allOff: cfg.type === "alloff"
-    height: 86 * Theme.u
+    height: 86 * Theme.u + Theme.grow(13)
     opacity: 1
     color: flash ? Theme.amberSoft : (armed ? "#3a1f1f" : (pressed ? Theme.cardPressed : Theme.card))
 

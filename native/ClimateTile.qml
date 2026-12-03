@@ -37,7 +37,7 @@ Tile {
     readonly property string shownMode: pendingMode || mode
     readonly property color accent: action === "heating" ? Theme.orange : action === "cooling" ? Theme.blue
                                     : shownMode === "heat" ? Theme.orange : shownMode === "cool" ? Theme.blue : Theme.textDim
-    height: (showModes ? 188 : 136) * Theme.u
+    height: (showModes ? 188 : 136) * Theme.u + Theme.grow(55)
     readonly property var modeNames: ({ heat_cool: "Heat/Cool", heat: "Heat", cool: "Cool", auto: "Auto", dry: "Dry",
                                         fan_only: "Fan", off: "Off", heating: "Heating", cooling: "Cooling",
                                         idle: "Idle", drying: "Drying", fan: "Fan", preheating: "Preheating" })

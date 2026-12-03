@@ -4,6 +4,13 @@ import QtQuick 2.15
 QtObject {
     // 1 "u" = one CSS-ish pixel on a 360-wide layout; set from the screen width at startup.
     property real u: 2
+    // TEXT_SCALE in kiosk.env (or the HA "Text size" select): enlarges ordinary text. Labels of
+    // size 28 and up (clock, header temperature, screensaver) are already large and stay put.
+    property real textScale: 1
+    // Extra height a box needs at the current TEXT_SCALE for text lines totalling px (in u) of font size.
+    // Large text (1.25 and up): views drop secondary words so the essentials fit.
+    readonly property bool compact: textScale >= 1.25
+    function grow(px) { return Math.round((textScale - 1) * px * 1.4 * u); }
 
     readonly property color bg: "#0e1013"
     readonly property color card: "#181b21"

@@ -20,8 +20,26 @@ These changes will be part of the next stable release.
   the Motion binary sensor stayed off. The bridge/MQTT now reads the faceplate's `movement_detected`
   from the message bus and `ha-kiosk-display` wakes on it, so motion wake and the Motion sensor are
   responsive again. Tested on Brilliant OS v26.11.18.1.
+- **Screensaver photos from phones are no longer shown sideways.** The slideshow now applies the
+  EXIF orientation stored in the photo, so portrait pictures (uploaded to Home Assistant or copied
+  from `.private/photos`) are rotated the right way up. Photos without orientation metadata are
+  unchanged.
+
+## [v1.7.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.0) — 2026-12-02 — Ring live video, larger text
+
+Ring cameras get fresh pictures and live video through the ring-mqtt add-on, which the Brilliant
+Kiosk integration (v0.5.0) offers to install and sign in. Text can be made larger for reading
+from across the room. Needs pybrilliantkiosk 0.1.8 for the integration's new settings.
 
 ### Added
+- **Larger text option** (`TEXT_SCALE`, #19): `1.0` (default), `1.15`, `1.25` or `1.5` (anything
+  0.8 to 1.6) enlarges tile names and states, section headings, button labels and the tab bar.
+  The clock, header temperature and screensaver keep their size. Set it in `kiosk.env` or from the
+  panel's new **Text size** select in Home Assistant (MQTT), which applies within a few seconds. Tiles and the tab bar grow with the text so it is not clipped.
+- **Icon-only tabs** (`TAB_LABELS=auto|on|off`): at text size 1.25 and up the tab bar shows icons
+  only by default (`auto`); `on` keeps the names. Also the panel's **Tab names** select in HA.
+- At text size 1.25 and up the Security tab and alarm keypad use shorter wording ("Home"/"Away"
+  buttons, no tap hints or repeated alarm name) so they are not crowded.
 - **Optional SSH guard: keeps a panel reachable over SSH across Brilliant firmware updates.**
   Brilliant's updates can reset the panel's "Root SSH Login" state and lock out an administrator;
   the guard re-asserts it on every boot from assets kept in `/var/lib/ha-ssh-guard`, which updates
@@ -46,6 +64,15 @@ These changes will be part of the next stable release.
 - The manual recommends a dedicated **non-administrator**, local-only Home Assistant user for the
   panels, and documents token rotation and revocation. `publish_layout.py` creates the Panel Layout
   dashboard readable by non-admins (`--require-admin` keeps the old behaviour).
+
+- **Ring cameras: fresh pictures and live video.** With the ring-mqtt add-on (the Brilliant
+  Kiosk integration offers to install and sign it in), camera tiles and the doorbell screen use its
+  fresh stills and the doorbell screen plays its live stream. Without it, an old Ring picture now
+  shows its age ("From yesterday 4:31 PM") instead of passing for live.
+
+### Fixed
+- Sensor tiles no longer round text states that start with a number: "10:09 PM Today" showed
+  as "10" (#22). Only a state that is wholly a number is rounded.
 
 ## [v1.6.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.6.0) — 2026-11-22 — Physical slider strips, Home Assistant 2026.10
 

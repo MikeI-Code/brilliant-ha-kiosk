@@ -13,6 +13,9 @@ Item {
     property double downSince: 0           // ms when the connection was lost (for the banner)
     property var _svc: ({})                // ids of call_service requests, to report failures
     property var states: ({})            // entity_id -> state object (mutated in place; use signals)
+    // Bumped whenever the whole state list is (re)loaded, e.g. after HA restarts: bindings that look
+    // entities up by name depend on it, since the in-place updates above notify nothing.
+    property int rev: 0
     property var _pending: ({})
     property int _nextId: 1
 
@@ -39,6 +42,58 @@ Item {
     }
 
     function get(entityId) { return states[entityId] || null; }
+
+    // ---- Ring cameras through the ring-mqtt add-on (set up by the Brilliant Kiosk integration) ----
+    // HA's own Ring camera only serves a frame of the last recorded event. ring-mqtt adds, per camera,
+    // "<Name> Snapshot" (a camera taking fresh stills) and "<Name> Info" (whose stream_Source is an
+    // RTSP live stream). Matched by name; the stream host is rewritten to HA's host, since ring-mqtt
+    // names its internal add-on hostname.
+    property var _ring: ({})             // camera entity -> { at, still, stream, base }
+    function ringBase(entityId) {
+        var s = get(entityId); var n = (s && s.attributes.friendly_name) || "";
+        return n.replace(/\s+(Live view|Last recording|Snapshot|Ding|Doorbell|Motion)$/i, "").trim();
+    }
+    function ring(entityId) {
+        var c = _ring[entityId];
+        if (c && Date.now() - c.at < 60000) return c;
+        var base = ringBase(entityId).toLowerCase(), still = "", stream = "", activity = "";
+        if (base) for (var id in states) {
+            var a = states[id].attributes || {}, n = String(a.friendly_name || "").toLowerCase();
+            // only once it has taken a picture (no timestamp yet: HA's still, with its age, meanwhile)
+            if (n === base + " snapshot" && id.indexOf("camera.") === 0 && id !== entityId) { if (a.timestamp) still = id; }
+            else if (n === base + " info" && id.indexOf("sensor.") === 0 && a.stream_Source) stream = String(a.stream_Source);
+            else if (n === base + " last activity" && id.indexOf("sensor.") === 0) activity = id;
+        }
+        var host = (/^https?:\/\/([^:\/]+)/.exec(baseUrl) || [])[1];
+        if (stream && host) stream = stream.replace(/^(rtsp:\/\/(?:[^@\/]*@)?)[^:\/]+/, "$1" + host);
+        else stream = "";
+        c = { at: Date.now(), still: still, stream: stream, activity: activity };
+        _ring[entityId] = c;
+        return c;
+    }
+    // The entity whose picture is freshest for this camera: ring-mqtt's snapshot camera when there is one.
+    function stillEntity(entityId) { return ring(entityId).still || entityId; }
+    // When the still was taken (ms), or 0 when unknown: ring-mqtt's snapshot timestamp, else Ring's
+    // "Last activity" sensor (HA's Ring still is a frame of that event).
+    function stillTime(entityId) {
+        var r = ring(entityId);
+        var s = r.still ? get(r.still) : null;
+        if (s && s.attributes.timestamp) return Number(s.attributes.timestamp) * 1000;
+        var act = r.activity ? get(r.activity) : null;
+        var t = act ? Date.parse(act.state) : NaN;
+        return isNaN(t) ? 0 : t;
+    }
+    // "From 4:31 PM", "From yesterday 4:31 PM", "From Mon 4:31 PM"; "" when fresh (under 5 minutes) or unknown.
+    function stillAge(entityId, now) {
+        var t = stillTime(entityId);
+        if (!t || now - t < 300000) return "";
+        var d = new Date(t), today = new Date(now); today.setHours(0, 0, 0, 0);
+        var time = Qt.formatTime(d, "h:mm AP");
+        if (t >= today.getTime()) return "From " + time;
+        if (t >= today.getTime() - 86400000) return "From yesterday " + time;
+        if (t >= today.getTime() - 6 * 86400000) return "From " + Qt.formatDate(d, "ddd") + " " + time;
+        return "From " + Qt.formatDate(d, "MMM d") + " " + time;
+    }
 
     // Some cameras (e.g. CuboAI) only return a still while their live stream is running.
     // For a camera whose still failed, keep HA's HLS stream alive while it is on screen:
@@ -124,6 +179,8 @@ Item {
                 var s = {};
                 for (var i = 0; i < r.result.length; i++) s[r.result[i].entity_id] = r.result[i];
                 states = s;
+                _ring = ({});
+                rev++;
                 statesLoaded();
             });
             send({ type: "subscribe_events", event_type: "state_changed" });

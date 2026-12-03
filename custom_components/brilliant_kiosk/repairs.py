@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
+from typing import Any
 
 import probatio
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, CONF_HOST, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    CONF_EMAIL,
+    CONF_HOST,
+    CONF_PASSWORD,
+    STATE_ON,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.hassio import is_hassio
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from . import BrilliantKioskConfigEntry
 from .const import (
@@ -21,7 +36,22 @@ from .const import (
     ISSUE_ENV_DRIFT,
     ISSUE_INTEGRATION_UPDATE,
     ISSUE_MQTT_PROVIDER,
+    ISSUE_RING_LIVE,
     PROVIDER_BUILTIN,
+)
+from .ring_live import (
+    ADDON_NAME,
+    LIVESTREAM_USER,
+    REPOSITORY_URL,
+    RTSP_PORT,
+    AccountResult,
+    RingLiveError,
+    async_configure_snapshots,
+    async_configure_snapshots_later,
+    async_ensure_addon,
+    async_submit_account,
+    async_submit_code,
+    async_wait_for_web,
 )
 
 
@@ -208,12 +238,190 @@ class IntegrationUpdateFlow(RepairsFlow):
         )
 
 
+_EMAIL = TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL, autocomplete="username"))
+_PASSWORD = TextSelector(
+    TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="current-password")
+)
+CONF_CODE = "code"
+_CODE = TextSelector(TextSelectorConfig(autocomplete="one-time-code"))
+
+
+class RingLiveFlow(RepairsFlow):
+    """Install and set up the ring-mqtt add-on (live video and fresh stills for Ring cameras).
+
+    Steps: ``confirm`` (consent) -> ``install`` (progress: repository, install, start, wait for the
+    add-on's sign-in service) -> ``account`` (Ring email and password) -> ``code`` (only when Ring
+    asks for a 2-step code) -> ``snapshots`` (progress: wait for the camera entities ring-mqtt
+    publishes, then set them) -> done. An add-on that is installed and already signed in skips
+    ahead; one that is installed but not signed in goes to ``account``. The Ring password is only
+    passed on to the add-on: never logged, never kept beyond the one call.
+    """
+
+    def __init__(self) -> None:
+        """Start without an add-on."""
+        self._hostname = ""
+        self._email = ""
+        self._task: asyncio.Task[Any] | None = None
+        self._error = RingLiveError("supervisor_failed")
+
+    async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Start with the confirmation."""
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Explain what will be installed and opened; Submit is the consent."""
+        if not is_hassio(self.hass):
+            return self.async_abort(reason="no_supervisor")
+        if user_input is not None:
+            return await self.async_step_install()
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=probatio.Schema({}),
+            description_placeholders={
+                "addon": ADDON_NAME,
+                "repository": REPOSITORY_URL,
+                "port": str(RTSP_PORT),
+                "user": LIVESTREAM_USER,
+            },
+        )
+
+    async def async_step_install(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Install and start the add-on, and wait until its sign-in service answers."""
+        if self._task is None:
+            # Not eager: a task that is done before the step returns would hand this step's
+            # input (the consent) on to the next step.
+            self._task = self.hass.async_create_task(self._async_prepare(), eager_start=False)
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="install", progress_action="install", progress_task=self._task
+            )
+        task, self._task = self._task, None
+        try:
+            connected = task.result()
+        except RingLiveError as err:
+            # A progress step can only be followed by progress or progress done.
+            self._error = err
+            return self.async_show_progress_done(next_step_id="failed")
+        return self.async_show_progress_done(next_step_id="snapshots" if connected else "account")
+
+    async def async_step_failed(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """The install failed: abort with the reason; the issue stays, so it can be tried again."""
+        return self.async_abort(
+            reason=self._error.key, description_placeholders={"error": self._error.detail}
+        )
+
+    async def _async_prepare(self) -> bool:
+        """Install and start; whether the add-on is signed in to Ring already."""
+        self._hostname = await async_ensure_addon(self.hass)
+        return await async_wait_for_web(self.hass, self._hostname)
+
+    async def async_step_account(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Ask for the Ring account; Ring may then want a 2-step code."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            self._email = user_input[CONF_EMAIL]
+            try:
+                result = await async_submit_account(
+                    async_get_clientsession(self.hass),
+                    self._hostname,
+                    self._email,
+                    user_input[CONF_PASSWORD],
+                )
+            except RingLiveError as err:
+                errors["base"] = err.key
+                placeholders["error"] = err.detail
+            else:
+                if result is AccountResult.NEEDS_CODE:
+                    return await self.async_step_code()
+                return await self.async_step_snapshots()
+        return self.async_show_form(
+            step_id="account",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_EMAIL, default=self._email): _EMAIL,
+                    # Never pre-filled.
+                    probatio.Required(CONF_PASSWORD): _PASSWORD,
+                }
+            ),
+            description_placeholders=placeholders,
+            errors=errors,
+        )
+
+    async def async_step_code(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
+        """Ask for the 2-step code Ring sent."""
+        errors: dict[str, str] = {}
+        placeholders = {"email": self._email, "error": ""}
+        if user_input is not None:
+            try:
+                await async_submit_code(
+                    async_get_clientsession(self.hass), self._hostname, user_input[CONF_CODE]
+                )
+            except RingLiveError as err:
+                errors["base"] = err.key
+                placeholders["error"] = err.detail
+            else:
+                return await self.async_step_snapshots()
+        return self.async_show_form(
+            step_id="code",
+            data_schema=probatio.Schema({probatio.Required(CONF_CODE): _CODE}),
+            description_placeholders=placeholders,
+            errors=errors,
+        )
+
+    async def async_step_snapshots(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Wait for ring-mqtt's camera entities and set their snapshot mode and interval."""
+        if self._task is None:
+            self._task = self.hass.async_create_task(
+                async_configure_snapshots(self.hass), eager_start=False
+            )
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="snapshots", progress_action="snapshots", progress_task=self._task
+            )
+        task, self._task = self._task, None
+        return self.async_show_progress_done(
+            next_step_id="finish" if task.result() else "no_snapshots"
+        )
+
+    async def async_step_finish(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Done: the issue is removed with the flow."""
+        return self.async_create_entry(data={})
+
+    async def async_step_no_snapshots(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Finish with a note: no camera entity appeared yet; they are set when they do."""
+        if user_input is not None:
+            self.hass.async_create_background_task(
+                async_configure_snapshots_later(self.hass),
+                f"{DOMAIN} ring-mqtt snapshot settings",
+                eager_start=False,
+            )
+            return self.async_create_entry(data={})
+        return self.async_show_form(step_id="no_snapshots", data_schema=probatio.Schema({}))
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant,
     issue_id: str,
     data: dict[str, str | int | float | None] | None,
 ) -> RepairsFlow:
     """Create the fix flow for a fixable issue of this integration."""
+    if issue_id == ISSUE_RING_LIVE:
+        return RingLiveFlow()
     if issue_id == ISSUE_INTEGRATION_UPDATE:
         return IntegrationUpdateFlow(str((data or {}).get("tag", "")))
     entry_id = str((data or {}).get("entry_id", ""))

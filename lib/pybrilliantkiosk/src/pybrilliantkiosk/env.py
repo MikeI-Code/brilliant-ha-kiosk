@@ -129,6 +129,8 @@ KNOWN_KEYS = frozenset(
         "WEATHER_FX",
         "SLIDER_DEBUG",
         "SLIDER_SLOTS",
+        "TEXT_SCALE",
+        "TAB_LABELS",
     ]
 )
 _GESTURE_KEY_RE = re.compile(r"^GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))$")

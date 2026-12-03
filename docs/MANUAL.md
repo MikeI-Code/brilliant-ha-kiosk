@@ -267,6 +267,8 @@ so they have no effect with the kiosk installed.
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Day brightness | Awake backlight level (1–15) |
+| Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
+| Tab names | `TAB_LABELS`: auto, on or off |
 | **Wake screen** | Button: wakes the display as if touched |
 | **Gesture** | Event entity: every multi-finger gesture (`2_tap`, `3_tap`, `2_swipe_left`, …), for automations |
 | Privacy | Diagnostic: `open`, `mic_locked`, `camera_locked` or `mic_and_camera_locked` (`ALLOW_MIC` / `ALLOW_CAMERA`), with the panel's group as an attribute |
@@ -652,6 +654,26 @@ actions:
         {{ trigger.to_state.attributes.firmware }})
 ```
 
+#### Ring cameras: fresh pictures and live video
+
+Home Assistant's Ring integration shows a frame of the camera's last recorded event, which can be
+hours old. The panel marks such a picture with its age (for example **From yesterday 4:31 PM**).
+
+For fresh pictures and live video, the **Brilliant Kiosk** integration offers to set up the
+community **ring-mqtt** add-on (Settings → Repairs → *Set up Ring live video for your panels*,
+Home Assistant OS or Supervised only). It asks first, installs and starts the add-on, signs it in
+to Ring (with your 2-step code) and has each camera take a fresh still every 5 minutes and on
+motion or a ring. The panels then find it on their own: camera tiles and the doorbell screen use
+its pictures, and the doorbell screen plays its live stream (`CAMERA_LIVE_ON=0` turns live video
+off).
+
+- **Battery cameras:** live video runs only while the doorbell screen is open, but like the Ring
+  app it drains the battery; fresh stills cost a little too.
+- The add-on opens port 8554 (RTSP) on the Home Assistant host, protected by a generated
+  username and password.
+- Without add-ons (Container or Core installs), install ring-mqtt yourself; the panels use it the
+  same way when its entities are named `<Camera> Snapshot` and `<Camera> Info`.
+
 ### 2.13 Multi-unit and rental properties (lite groups)
 
 For a duplex, a building with a few units, or a rental with an owner's suite, you can put panels
@@ -993,6 +1015,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `HA_ZOOM` | `2.0` | Web mode only: page zoom |
 | `TZ` / `TZ_LOCAL` | US Eastern | POSIX time zone for the clock (`TZ`) and the display schedule (`TZ_LOCAL`); set both the same (the panel runs in UTC) |
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
+| `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
+| `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
 | `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |

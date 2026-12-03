@@ -5,10 +5,12 @@ import "."
 
 Tile {
     id: t
-    height: (width - 2 * Theme.pad) * 9 / 16 + 2 * Theme.pad + 30 * Theme.u
+    height: (width - 2 * Theme.pad) * 9 / 16 + 2 * Theme.pad + 30 * Theme.u + Theme.grow(14)
     property int tick: 0
     property bool warm: false             // still failed once: keep the stream running
-    readonly property string pic: attrs.entity_picture || ""      // carries an access token
+    readonly property var stillSt: (t.tick, t.attrs, Ha.rev, Ha.get(Ha.stillEntity(entity)))  // ring-mqtt's fresh snapshot for Ring; re-read each refresh (the picture's token rotates)
+    readonly property string pic: (stillSt && stillSt.attributes.entity_picture) || ""   // carries an access token
+    readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0) : ""
     onTapped: Panel.showCamera(entity, name)
 
     // Refresh every 20 s, only while this tile is actually on screen.
@@ -30,6 +32,12 @@ Tile {
             onStatusChanged: if (status === Image.Error) { t.warm = true; Ha.stillFailed(t.entity) }
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
+        Rectangle {                     // age of an old still (solid, no translucency)
+            visible: t.age !== ""
+            anchors { left: parent.left; bottom: parent.bottom; margins: 8 * Theme.u }
+            width: tAge.width + 14 * Theme.u; height: 22 * Theme.u; radius: height / 2; color: Theme.card
+            Label { id: tAge; anchors.centerIn: parent; size: 11; font.weight: Font.DemiBold; text: t.age; color: Theme.amber }
+        }
     }
     Row {
         anchors { left: parent.left; leftMargin: Theme.pad; top: frame.bottom; topMargin: 6 * Theme.u }

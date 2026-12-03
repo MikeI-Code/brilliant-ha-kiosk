@@ -10,7 +10,7 @@ Tile {
     readonly property real level: local ? Panel.level
         : (on && attrs.brightness !== undefined && attrs.brightness !== null ? attrs.brightness / 255 : (on ? 1 : 0))
     unavailable: local ? false : (!st || st.state === "unavailable" || st.state === "unknown")
-    height: 118 * Theme.u
+    height: 118 * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
     onTapped: {
         if (local) Panel.toggle();

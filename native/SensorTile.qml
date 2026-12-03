@@ -6,7 +6,7 @@ Tile {
     id: t
     readonly property bool binary: cfg.type === "binary"
     readonly property bool active: binary && stateText === "on"
-    height: 72 * Theme.u
+    height: 72 * Theme.u + Theme.grow(32)
     tapArea.enabled: false
 
     function valueText() {
@@ -16,7 +16,9 @@ Tile {
             if (dc === "door" || dc === "window" || dc === "opening" || dc === "garage_door") return active ? "Open" : "Closed";
             return active ? "Detected" : "Clear";
         }
-        var v = parseFloat(stateText);
+        // Round only a state that is wholly a number: "10:09 PM Today" must not become "10" (#22).
+        var str = String(stateText).trim();
+        var v = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(str) ? Number(str) : NaN;
         var s = isNaN(v) ? stateText : (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toString();
         return s + (attrs.unit_of_measurement ? (attrs.unit_of_measurement.charAt(0) === "°" || attrs.unit_of_measurement === "%" ? "" : " ") + attrs.unit_of_measurement : "");
     }

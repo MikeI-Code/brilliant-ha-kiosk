@@ -9,7 +9,7 @@ Tile {
     readonly property string art: attrs.entity_picture ? Ha.baseUrl + attrs.entity_picture : ""
     shown: !onlyPlaying || playing
     readonly property int feat: attrs.supported_features || 0   // MediaPlayerEntityFeature bits
-    height: 128 * Theme.u
+    height: 128 * Theme.u + Theme.grow(39)
 
     Rectangle {
         id: artBox

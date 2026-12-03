@@ -16,6 +16,9 @@
 //                              (default: found automatically from the entity names)
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
+// Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
+// come from its fresh "<Name> Snapshot" camera and live video from its RTSP stream. Without it, HA's
+// Ring still is a frame of the last event, so its age is shown ("From yesterday 4:31 PM").
 import QtQuick 2.15
 import QtMultimedia 5.15
 import "."
@@ -40,7 +43,13 @@ Rectangle {
     property bool liveOn: true
     property string live: ""            // RTSP url while a live stream is open
     // hasVideo stays false for a gst-pipeline source: count it live once frames arrive.
-    readonly property bool playing: live !== "" && player.playbackState === MediaPlayer.PlayingState && vout.sourceRect.width > 0
+    readonly property bool decoding: live !== "" && player.playbackState === MediaPlayer.PlayingState && vout.sourceRect.width > 0
+    // The first frames after the size is known can be uninitialised (a green flash): keep the still up
+    // until the video has run for a moment.
+    property bool settled: false
+    onDecodingChanged: { settled = false; if (decoding) settleTimer.restart(); else settleTimer.stop(); }
+    Timer { id: settleTimer; interval: 800; onTriggered: db.settled = db.decoding }
+    readonly property bool playing: decoding && settled
 
     function env(key, dflt) {
         var m = new RegExp("^\\s*" + key + "\\s*=\\s*\"?([^\"\\n]*)", "m").exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
@@ -71,13 +80,18 @@ Rectangle {
         var host = (/^https?:\/\/([^:\/]+)/.exec(Ha.baseUrl) || [])[1];
         if (a.h264_transcode === true && a.rtsp_port && a.uid && host)          // CuboAI
             return "rtsp://" + host + ":" + a.rtsp_port + "/cuboai_h264_" + a.uid;
-        return "";
+        return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
-    function pipeline(url) {
+    // scale: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt video
+    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as RGB:
+    // in YUV the sink's first, uninitialised texture flashes green.
+    function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
              + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
-             + "! imxvpudec_h264 ! qtvideosink sync=false";
+             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! " : "")
+             + "qtvideosink sync=false";
     }
+    function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
 
     // Which camera belongs to an event entity: explicit pair, else the same name prefix
     // (event.front_door_ding -> camera.front_door_live_view / camera.front_door).
@@ -99,7 +113,7 @@ Rectangle {
     }
 
     function camUrl() {
-        var s = Ha.get(camera); var p = s && s.attributes.entity_picture;   // carries an access token
+        var s = Ha.get(Ha.stillEntity(camera)); var p = s && s.attributes.entity_picture;   // carries an access token
         return p ? Ha.baseUrl + p + (p.indexOf("?") >= 0 ? "&" : "?") + "_=" + tick : "";
     }
     function load() {
@@ -118,8 +132,8 @@ Rectangle {
         imgA.source = ""; imgB.source = ""; frontIsA = false;
         resetZoom();
         live = liveUrl(camera);
-        player.stop(); player.source = live ? pipeline(live) : "";
-        if (live) { console.log("doorbell: live " + live); player.play(); }
+        player.stop(); player.source = live ? pipeline(live, live === Ha.ring(camera).stream) : "";
+        if (live) { console.log("doorbell: live " + masked(live)); player.play(); }
         active = true;
         load();
         closeTimer.interval = secs * 1000; closeTimer.restart();
@@ -250,6 +264,14 @@ Rectangle {
             Icon { anchors.centerIn: parent; size: 28; name: "close"; color: Theme.text }
             MouseArea { id: closeArea; anchors.fill: parent; onClicked: db.close() }
         }
+    }
+    // Age of an old still (solid)
+    Rectangle {
+        readonly property string age: db.active && !db.playing ? Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
+        visible: age !== ""
+        anchors { left: parent.left; bottom: parent.bottom; margins: 14 * Theme.u }
+        width: ageLbl.width + 20 * Theme.u; height: 30 * Theme.u; radius: height / 2; color: Theme.card
+        Label { id: ageLbl; anchors.centerIn: parent; size: 13; font.weight: Font.DemiBold; text: parent.age; color: Theme.amber }
     }
     // Live badge (solid)
     Rectangle {

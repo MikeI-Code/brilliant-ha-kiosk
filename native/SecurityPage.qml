@@ -75,21 +75,21 @@ Flickable {
                             anchors.verticalCenter: parent.verticalCenter
                             Label { size: 22; font.weight: Font.DemiBold; text: page.labels[page.st] || page.st
                                     color: page.st.indexOf("alarm") >= 0 ? Theme.red : (page.armed ? Theme.amber : Theme.green) }
-                            Label { size: 14; color: Theme.textDim; text: page.alarm ? page.alarm.name : "" }
+                            Label { size: 14; color: Theme.textDim; text: page.alarm ? page.alarm.name : ""; visible: !Theme.compact }
                         }
                     }
                     Row {
                         width: parent.width; spacing: 10 * Theme.u
                         visible: !page.armed && !page.viewOnly
                         Repeater {
-                            model: [{ m: "armed_home", t: "Arm home", i: "shield-home" }, { m: "armed_away", t: "Arm away", i: "shield-lock" }]
+                            model: [{ m: "armed_home", t: "Arm home", s: "Home", i: "shield-home" }, { m: "armed_away", t: "Arm away", s: "Away", i: "shield-lock" }]
                             Rectangle {
                                 width: (parent.width - 10 * Theme.u) / 2; height: 64 * Theme.u; radius: 14 * Theme.u
                                 color: ab.pressed ? Theme.cardPressed : Theme.track; opacity: page.alarmBusy || !page.canArm ? 0.4 : 1
                                 Row {
                                     anchors.centerIn: parent; spacing: 8 * Theme.u
                                     Icon { size: 24; name: modelData.i; color: Theme.amber; anchors.verticalCenter: parent.verticalCenter }
-                                    Label { size: 17; font.weight: Font.DemiBold; text: modelData.t; anchors.verticalCenter: parent.verticalCenter }
+                                    Label { size: 17; font.weight: Font.DemiBold; text: Theme.compact ? modelData.s : modelData.t; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 MouseArea { id: ab; anchors.fill: parent; enabled: !page.alarmBusy && page.canArm; onClicked: page.arm(modelData.m, modelData.t) }
                             }
@@ -113,7 +113,7 @@ Flickable {
                             color: page.canDisarm ? Theme.textDim : Theme.amber; text: page.disarmNote }
                     Label { width: parent.width; wrapMode: Text.WordWrap; size: 14; color: Theme.amber
                             visible: !!page.sec && !page.canArm && !page.viewOnly
-                            text: "Arming from the panel is unavailable: " + (page.sec && page.sec.reasons.arm || "") + ". Use the Ring app." }
+                            text: Theme.compact ? "Arm in the Ring app." : "Arming from the panel is unavailable: " + (page.sec && page.sec.reasons.arm || "") + ". Use the Ring app." }
                     Label { width: parent.width; wrapMode: Text.WordWrap; size: 14; visible: page.alarmMsg !== ""
                             color: page.alarmMsg.indexOf("Couldn't") === 0 ? Theme.red : Theme.textDim; text: page.alarmMsg }
                 }
@@ -160,13 +160,13 @@ Flickable {
                                     text: lk.confirm ? "Tap again to unlock"
                                           : lk.pending ? (lk.locked ? "Unlocking…" : "Locking…")
                                           : (lk.locked ? "Locked" : lk.jammed ? "Jammed" : "Unlocked")
-                                            + (modelData.battery_low ? " · battery low" : "") }
+                                            + (modelData.battery_low ? (Theme.compact ? " · low batt" : " · battery low") : "") }
                         }
                     }
                     Label { anchors { right: parent.right; rightMargin: Theme.pad; verticalCenter: parent.verticalCenter }
                             size: 14; color: page.canLock ? Theme.textDim : Theme.amber
-                            text: !page.canLock ? "Control unavailable" : (lk.locked ? "Tap to unlock" : "Tap to lock")
-                            visible: !lk.pending && !lk.confirm && !page.viewOnly }
+                            text: !page.canLock ? (Theme.compact ? "No control" : "Control unavailable") : (lk.locked ? "Tap to unlock" : "Tap to lock")
+                            visible: !lk.pending && !lk.confirm && !page.viewOnly && (!Theme.compact || !page.canLock) }
                     opacity: page.canLock || page.viewOnly ? 1 : 0.5
                     MouseArea {
                         id: la; anchors.fill: parent; enabled: !lk.pending && page.canLock && !page.viewOnly
@@ -193,7 +193,7 @@ Flickable {
                     model: Panel.ringDevices
                     CameraTile {
                         width: (body.width - Theme.gap) / 2
-                        entity: Panel.cameraForName(modelData.name)
+                        entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
                         name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
                               ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
                         icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"
