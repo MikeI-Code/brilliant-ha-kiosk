@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -38,6 +38,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, ISSUE_RING_LIVE, RING_LIVE_DOCS_URL, TRANSLATION_RING_LIVE_MANUAL
@@ -117,9 +118,12 @@ class AccountResult(StrEnum):
 
 @callback
 def ring_camera_count(hass: HomeAssistant) -> int:
-    """The number of cameras of the loaded Ring config entries (disabled entities do not count).
+    """The number of working cameras of the loaded Ring config entries.
 
-    Only the entity registry and the *state* of the Ring entry are looked at, never its data.
+    Disabled entities do not count, nor do unavailable ones: a doorbell that is no longer
+    connected but still set up (common for people who only use Ring chimes) is not a reason to
+    suggest live video. Only the entity registry, entity states and the *state* of the Ring entry
+    are looked at, never its data.
     """
     loaded: dict[str, bool] = {}
 
@@ -137,7 +141,37 @@ def ring_camera_count(hass: HomeAssistant) -> int:
         and not entity.disabled
         and entity.config_entry_id is not None
         and is_loaded(entity.config_entry_id)
+        and _working(hass, entity.entity_id)
     )
+
+
+def _working(hass: HomeAssistant, entity_id: str) -> bool:
+    state = hass.states.get(entity_id)
+    return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+
+
+# -- "don't suggest this again" ------------------------------------------------------------------
+
+DATA_DECLINED: HassKey[bool] = HassKey(f"{DOMAIN}_ring_live_declined")
+
+
+def _store(hass: HomeAssistant) -> Store[dict[str, bool]]:
+    return Store(hass, 1, f"{DOMAIN}.ring_live")
+
+
+async def async_declined(hass: HomeAssistant) -> bool:
+    """Whether the user chose not to be offered Ring live video again (read once, then cached)."""
+    if DATA_DECLINED not in hass.data:
+        data = await _store(hass).async_load() or {}
+        hass.data[DATA_DECLINED] = bool(data.get("declined"))
+    return hass.data[DATA_DECLINED]
+
+
+async def async_decline(hass: HomeAssistant) -> None:
+    """Remember not to offer Ring live video again, and remove the issue."""
+    hass.data[DATA_DECLINED] = True
+    await _store(hass).async_save({"declined": True})
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +241,11 @@ async def async_sync_issue(hass: HomeAssistant) -> None:
     it, and what clears the issue without a Supervisor) exist. When the Supervisor cannot be
     asked the issue stays as it is until the next check.
     """
-    if ring_camera_count(hass) == 0 or find_snapshot_entities(hass).modes:
+    if (
+        ring_camera_count(hass) == 0
+        or find_snapshot_entities(hass).modes
+        or await async_declined(hass)
+    ):
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
         return
     supervisor = is_hassio(hass)

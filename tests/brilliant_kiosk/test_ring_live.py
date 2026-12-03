@@ -138,7 +138,9 @@ def add_ring(
             f"ring_cam_{number}",
             config_entry=entry,
             disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+            suggested_object_id=f"ring_cam_{number}",
         )
+        hass.states.async_set(f"camera.ring_cam_{number}", "idle")
     return entry
 
 
@@ -410,6 +412,9 @@ async def start_flow(hass: HomeAssistant) -> tuple[RepairsFlowManager, FlowResul
     assert issue(hass) is not None
     manager = RepairsFlowManager(hass)
     result = await manager.async_init(DOMAIN, data={"issue_id": ISSUE_RING_LIVE})
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["confirm", "decline"]
+    result = await manager.async_configure(result["flow_id"], {"next_step_id": "confirm"})
     return manager, result
 
 
@@ -483,7 +488,7 @@ async def test_fix_without_a_supervisor_aborts(hass: HomeAssistant, no_superviso
     flow = await async_create_fix_flow(hass, ISSUE_RING_LIVE, None)
     flow.hass = hass
     flow.handler = DOMAIN
-    result = await flow.async_step_init()
+    result = await flow.async_step_confirm()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_supervisor"
 
@@ -961,3 +966,46 @@ async def test_the_note_starts_the_later_settings(
     await manager.async_configure(result["flow_id"], {})
     await hass.async_block_till_done()
     assert started == [True]
+
+
+async def test_unavailable_cameras_do_not_count(hass: HomeAssistant, client: MagicMock) -> None:
+    """An old doorbell still set up but no longer connected (chimes-only users) is not a reason."""
+    add_ring(hass, 2)
+    hass.states.async_set("camera.ring_cam_0", "unavailable")
+    hass.states.async_set("camera.ring_cam_1", "unknown")
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass) is None
+    hass.states.async_set("camera.ring_cam_1", "idle")
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass) is not None
+
+
+async def test_dont_suggest_again_is_remembered(
+    hass: HomeAssistant, client: MagicMock, hass_storage: dict[str, Any]
+) -> None:
+    add_ring(hass)
+    assert await async_setup_component(hass, "repairs", {})
+    assert await async_setup_component(hass, DOMAIN, {})
+    await ring_live.async_sync_issue(hass)
+    manager = RepairsFlowManager(hass)
+    result = await manager.async_init(DOMAIN, data={"issue_id": ISSUE_RING_LIVE})
+    result = await manager.async_configure(result["flow_id"], {"next_step_id": "decline"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert issue(hass) is None
+    await hass.async_block_till_done()
+    assert hass_storage[f"{DOMAIN}.ring_live"]["data"] == {"declined": True}
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass) is None  # not raised again
+
+
+async def test_the_choice_is_read_back_after_a_restart(
+    hass: HomeAssistant, client: MagicMock, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[f"{DOMAIN}.ring_live"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.ring_live",
+        "data": {"declined": True},
+    }
+    add_ring(hass)
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass) is None

@@ -48,6 +48,7 @@ from .ring_live import (
     RingLiveError,
     async_configure_snapshots,
     async_configure_snapshots_later,
+    async_decline,
     async_ensure_addon,
     async_submit_account,
     async_submit_code,
@@ -265,8 +266,15 @@ class RingLiveFlow(RepairsFlow):
         self._error = RingLiveError("supervisor_failed")
 
     async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
-        """Start with the confirmation."""
-        return await self.async_step_confirm()
+        """Set it up, or never be asked again."""
+        return self.async_show_menu(step_id="init", menu_options=["confirm", "decline"])
+
+    async def async_step_decline(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Remember the choice; the issue is not raised again."""
+        await async_decline(self.hass)
+        return self.async_create_entry(data={})
 
     async def async_step_confirm(
         self, user_input: dict[str, str] | None = None
