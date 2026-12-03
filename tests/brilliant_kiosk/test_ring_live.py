@@ -399,17 +399,105 @@ async def test_the_client_comes_from_the_hassio_integration(hass: HomeAssistant)
     get_client.assert_called_once_with(hass)
 
 
+# -- declining ---------------------------------------------------------------------------------------
+
+
+async def test_declining_in_the_fix_flow_ignores_the_issue_for_good(
+    hass: HomeAssistant, client: MagicMock, hass_storage: dict[str, Any]
+) -> None:
+    add_ring(hass)
+    manager, result = await open_flow(hass)
+    result = await manager.async_configure(result["flow_id"], {"next_step_id": "ignore"})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "ignored"
+    client.store.add_repository.assert_not_called()
+    raised = issue(hass)
+    assert raised is not None  # still listed, under the ignored repairs
+    assert raised.dismissed_version is not None
+    await hass.async_block_till_done()
+    assert hass_storage[ring_live.STORAGE_KEY]["data"] == {"declined": True}
+
+    # The hourly check keeps it ignored.
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass).dismissed_version is not None  # type: ignore[union-attr]
+
+    # Deleted (the last panel reloaded, Ring unloaded) and raised again: still ignored.
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
+    await ring_live.async_sync_issue(hass)
+    raised = issue(hass)
+    assert raised is not None
+    assert raised.dismissed_version is not None
+
+
+async def test_declining_is_kept_across_restarts(
+    hass: HomeAssistant, client: MagicMock, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage[ring_live.STORAGE_KEY] = {
+        "version": ring_live.STORAGE_VERSION,
+        "key": ring_live.STORAGE_KEY,
+        "data": {"declined": True},
+    }
+    add_ring(hass)
+    await ring_live.async_sync_issue(hass)
+    raised = issue(hass)
+    assert raised is not None
+    assert raised.dismissed_version is not None
+
+
+async def test_ignore_and_unignore_in_repairs_are_remembered(
+    hass: HomeAssistant, no_supervisor: None, hass_storage: dict[str, Any]
+) -> None:
+    # Without a Supervisor the issue is not fixable: Home Assistant's own Ignore dismisses it.
+    add_ring(hass)
+    await ring_live.async_sync_issue(hass)
+    ir.async_ignore_issue(hass, DOMAIN, ISSUE_RING_LIVE, True)
+    await ring_live.async_sync_issue(hass)
+    await hass.async_block_till_done()
+    assert hass_storage[ring_live.STORAGE_KEY]["data"] == {"declined": True}
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass).dismissed_version is not None  # type: ignore[union-attr]
+
+    # Un-ignored: suggested again, also after the issue is deleted and raised again.
+    ir.async_ignore_issue(hass, DOMAIN, ISSUE_RING_LIVE, False)
+    await ring_live.async_sync_issue(hass)
+    await hass.async_block_till_done()
+    assert hass_storage[ring_live.STORAGE_KEY]["data"] == {"declined": False}
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
+    await ring_live.async_sync_issue(hass)
+    assert issue(hass).dismissed_version is None  # type: ignore[union-attr]
+
+
+async def test_declining_without_an_issue_only_remembers_it(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    await ring_live.async_decline(hass)
+    assert issue(hass) is None
+    await hass.async_block_till_done()
+    assert hass_storage[ring_live.STORAGE_KEY]["data"] == {"declined": True}
+
+
 # -- the fix flow -----------------------------------------------------------------------------------
 
 
-async def start_flow(hass: HomeAssistant) -> tuple[RepairsFlowManager, FlowResult]:
-    """Raise the issue (when Ring has a camera) and open its fix flow at the confirmation."""
+async def open_flow(hass: HomeAssistant) -> tuple[RepairsFlowManager, FlowResult]:
+    """Raise the issue (when Ring has a camera) and open its fix flow at the menu."""
     assert await async_setup_component(hass, "repairs", {})
     assert await async_setup_component(hass, DOMAIN, {})  # registers its repairs platform
     await ring_live.async_sync_issue(hass)
     assert issue(hass) is not None
     manager = RepairsFlowManager(hass)
     result = await manager.async_init(DOMAIN, data={"issue_id": ISSUE_RING_LIVE})
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "init"
+    assert result["menu_options"] == ["confirm", "ignore"]
+    return manager, result
+
+
+async def start_flow(hass: HomeAssistant) -> tuple[RepairsFlowManager, FlowResult]:
+    """Open the fix flow and choose the setup: the confirmation."""
+    manager, result = await open_flow(hass)
+    result = await manager.async_configure(result["flow_id"], {"next_step_id": "confirm"})
     return manager, result
 
 

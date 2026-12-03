@@ -375,9 +375,17 @@
     },
     "ring_live_video": {
       "title": "Ring cameras can show live video and fresh pictures on the panels",
-      "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community add-on Ring-MQTT adds fresh pictures and live video that Brilliant panels can show. Select Fix to install and set it up; you are asked before anything is installed.",
+      "description": "Home Assistant's Ring integration only gives a camera picture from the last recorded event, often hours old, and no live video. The community add-on Ring-MQTT adds fresh pictures and live video that Brilliant panels can show. Select Fix to install and set it up (you are asked before anything is installed), or to stop suggesting it if you do not want Ring-MQTT.",
       "fix_flow": {
         "step": {
+          "init": {
+            "title": "Ring-MQTT for live Ring video",
+            "description": "Ring-MQTT is a community add-on that gives the panels fresh pictures and live video from your Ring cameras. Do you want to set it up?",
+            "menu_options": {
+              "confirm": "Install and set up Ring-MQTT",
+              "ignore": "Don't suggest this again"
+            }
+          },
           "confirm": {
             "title": "Install Ring-MQTT for live Ring video",
             "description": "This adds the community repository {repository}, installs and starts the add-on \"{addon}\" (MIT licensed, made by a third party, not by Brilliant or Home Assistant) and opens its video (RTSP) port {port} on this Home Assistant host, protected by the user name {user} and a generated password. It then asks for your Ring login and sets every Ring camera to take a new picture every 5 minutes and on motion or a ring.\n\nLive video and frequent pictures drain the battery of battery-powered Ring cameras while a panel shows them. If the add-on is already installed it is only started and signed in. Select Submit to agree."
@@ -412,6 +420,7 @@
         },
         "abort": {
           "no_supervisor": "This Home Assistant has no Supervisor, so it cannot install add-ons. Follow the manual instructions in the documentation.",
+          "ignored": "Ring-MQTT will not be suggested again. The issue stays under Settings, Repairs, Show ignored repairs, where you can still set Ring-MQTT up later.",
           "supervisor_failed": "The Supervisor refused: {error}",
           "addon_not_found": "The repository {error} was added but contains no Ring-MQTT add-on. Check the Supervisor logs.",
           "addon_not_responding": "The add-on {error} was started but did not answer within a minute. Open its log under Settings, Add-ons, Ring-MQTT with Video Streaming, then try again."

@@ -6,7 +6,8 @@ hours old, and no live video a panel could play. The third-party ring-mqtt add-o
 on motion or a ring) and an RTSP stream per camera. This module
 
 * raises one repair issue, for the whole integration, while the Ring integration has cameras and
-  ring-mqtt is not installed (re-checked at most once an hour), and
+  ring-mqtt is not installed (re-checked at most once an hour), and keeps it ignored once declined
+  (the fix flow's "don't suggest this again", or Ignore in Settings, Repairs), and
 * does the work of its fix flow (``repairs.RingLiveFlow``): install and start the add-on through the
   Supervisor, sign it in to Ring, and set the snapshot entities it creates.
 
@@ -38,6 +39,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, ISSUE_RING_LIVE, RING_LIVE_DOCS_URL, TRANSLATION_RING_LIVE_MANUAL
@@ -75,6 +77,12 @@ ADDON_OPTIONS: Final[Mapping[str, Any]] = {
 #: supports (interval, motion and, for doorbells, a press), every 5 minutes.
 SNAPSHOT_MODE: Final = "All"
 SNAPSHOT_INTERVAL: Final = 300
+
+#: Where declining the suggestion is kept: ``{"declined": bool}``. The issue registry alone cannot
+#: keep it, because the issue is deleted (Ring unloaded, the last panel reloaded) and raised again,
+#: and a new issue is not ignored.
+STORAGE_KEY: Final = f"{DOMAIN}.ring_live"
+STORAGE_VERSION: Final = 1
 
 #: How often the issue is re-evaluated (the Supervisor is only asked then, and at start-up).
 CHECK_INTERVAL: Final = timedelta(hours=1)
@@ -199,6 +207,43 @@ async def async_find_addon(hass: HomeAssistant) -> str | None:
 # -- the repair issue -----------------------------------------------------------------------------
 
 
+@dataclass(slots=True)
+class _Declined:
+    """Whether the user declined ring-mqtt, and the store it is kept in."""
+
+    store: Store[dict[str, bool]]
+    value: bool
+
+
+DATA_DECLINED: HassKey[_Declined] = HassKey(f"{DOMAIN}_ring_live_declined")
+
+
+async def _async_declined(hass: HomeAssistant) -> _Declined:
+    """The declined state, loaded from its store the first time."""
+    if (declined := hass.data.get(DATA_DECLINED)) is None:
+        store = Store[dict[str, bool]](hass, STORAGE_VERSION, STORAGE_KEY)
+        data = await store.async_load() or {}
+        declined = hass.data.setdefault(
+            DATA_DECLINED, _Declined(store, bool(data.get("declined", False)))
+        )
+    return declined
+
+
+async def async_set_declined(hass: HomeAssistant, value: bool) -> None:
+    """Remember whether the user wants the suggestion (saved only when it changes)."""
+    declined = await _async_declined(hass)
+    if declined.value != value:
+        declined.value = value
+        await declined.store.async_save({"declined": value})
+
+
+async def async_decline(hass: HomeAssistant) -> None:
+    """Stop suggesting ring-mqtt: remember it and ignore the issue (it stays under "ignored")."""
+    await async_set_declined(hass, True)
+    if ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RING_LIVE) is not None:
+        ir.async_ignore_issue(hass, DOMAIN, ISSUE_RING_LIVE, True)
+
+
 async def async_sync_issue(hass: HomeAssistant) -> None:
     """Raise or clear the ``ring_live_video`` issue.
 
@@ -206,6 +251,9 @@ async def async_sync_issue(hass: HomeAssistant) -> None:
     add-on (asked of the Supervisor, when there is one) nor its entities (any other way of running
     it, and what clears the issue without a Supervisor) exist. When the Supervisor cannot be
     asked the issue stays as it is until the next check.
+
+    Once declined it is raised ignored, so it does not come back. Ignoring or un-ignoring the issue
+    in Settings, Repairs is what is remembered (an issue that is not there changes nothing).
     """
     if ring_camera_count(hass) == 0 or find_snapshot_entities(hass).modes:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
@@ -220,6 +268,10 @@ async def async_sync_issue(hass: HomeAssistant) -> None:
         if installed:
             ir.async_delete_issue(hass, DOMAIN, ISSUE_RING_LIVE)
             return
+    existing = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RING_LIVE)
+    if existing is not None:
+        await async_set_declined(hass, existing.dismissed_version is not None)
+    declined = (await _async_declined(hass)).value
     ir.async_create_issue(
         hass,
         DOMAIN,
@@ -230,6 +282,8 @@ async def async_sync_issue(hass: HomeAssistant) -> None:
         learn_more_url=None if supervisor else RING_LIVE_DOCS_URL,
         translation_key=ISSUE_RING_LIVE if supervisor else TRANSLATION_RING_LIVE_MANUAL,
     )
+    if declined and existing is None:
+        ir.async_ignore_issue(hass, DOMAIN, ISSUE_RING_LIVE, True)
 
 
 @dataclass(slots=True)

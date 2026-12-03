@@ -400,7 +400,7 @@ and every IP address removed.
 | **The MQTT provider could not be applied** | Changing the MQTT provider option needed a settings change on the panel, which failed, or a poll found the panel running a different provider than the option says. | Submit applies the chosen provider again and shows the panel's reason if it still refuses. |
 
 | **Brilliant Kiosk {release} needs a newer version of this integration** | A newer stable kiosk release exists whose checksum the installed version of the integration does not contain, so it cannot be installed (the update entity does not offer it). One issue for the whole integration, not per panel; it goes away once an integration version that includes the release is installed. | Submit installs the integration update through its Marketplace update entity (shown with the installed and the available version) and asks you to restart Home Assistant. If the Marketplace has no update yet, the fix says so; check Settings → Updates later or see the [integration releases](https://github.com/MikeI-Code/ha-brilliant-kiosk/releases). |
-| **Ring cameras can show live video and fresh pictures on the panels** | Home Assistant's Ring integration is loaded and has at least one camera, and the [ring-mqtt](https://github.com/tsightler/ring-mqtt-ha-addon) add-on is not installed. One issue for the whole integration; severity warning. Checked at start-up and then once an hour. | With a Supervisor: Submit starts the guided setup in [Ring cameras](#ring-cameras-live-video-and-fresh-stills). Without one the issue has no fix button and links to the manual instructions there. Use **Ignore** on the issue to dismiss it for good. |
+| **Ring cameras can show live video and fresh pictures on the panels** | Home Assistant's Ring integration is loaded and has at least one camera, and the [ring-mqtt](https://github.com/tsightler/ring-mqtt-ha-addon) add-on is not installed. One issue for the whole integration; severity warning. Checked at start-up and then once an hour. | With a Supervisor: Submit starts the guided setup in [Ring cameras](#ring-cameras-live-video-and-fresh-stills). Its first step also offers **Don't suggest this again**, which ignores the issue for good. Without one the issue has no fix button and links to the manual instructions there; **Ignore** dismisses it for good. |
 
 The fix finds the integration's own update entity in the entity registry: an `update` entity of
 another platform (never one of the panels' own update entities) that is called
@@ -424,7 +424,10 @@ While the Ring integration is loaded with at least one camera and ring-mqtt is n
 Settings → Repairs shows **Ring cameras can show live video and fresh pictures on the panels**. It is
 raised once for the whole integration (not per panel), at start-up and then re-checked at most once
 an hour, and it goes away when ring-mqtt is installed (the add-on exists, or ring-mqtt's camera
-entities exist, which is how a manual install is recognised). **Ignore** dismisses it permanently.
+entities exist, which is how a manual install is recognised). To dismiss it permanently, choose
+**Don't suggest this again** when opening it (or **Ignore**, on an installation without a
+Supervisor). The choice is remembered even when the issue is removed and raised again (Ring or the
+panels reloaded); un-ignoring it under **Show ignored repairs** brings the suggestion back.
 Only the entity registry and the *loaded state* of the Ring entry are looked at: nothing is read from
 the Ring integration's data.
 

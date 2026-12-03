@@ -48,6 +48,7 @@ from .ring_live import (
     RingLiveError,
     async_configure_snapshots,
     async_configure_snapshots_later,
+    async_decline,
     async_ensure_addon,
     async_submit_account,
     async_submit_code,
@@ -249,8 +250,9 @@ _CODE = TextSelector(TextSelectorConfig(autocomplete="one-time-code"))
 class RingLiveFlow(RepairsFlow):
     """Install and set up the ring-mqtt add-on (live video and fresh stills for Ring cameras).
 
-    Steps: ``confirm`` (consent) -> ``install`` (progress: repository, install, start, wait for the
-    add-on's sign-in service) -> ``account`` (Ring email and password) -> ``code`` (only when Ring
+    Steps: ``init`` (menu: set it up, or ``ignore``: don't suggest it again) -> ``confirm``
+    (consent) -> ``install`` (progress: repository, install, start, wait for the add-on's sign-in
+    service) -> ``account`` (Ring email and password) -> ``code`` (only when Ring
     asks for a 2-step code) -> ``snapshots`` (progress: wait for the camera entities ring-mqtt
     publishes, then set them) -> done. An add-on that is installed and already signed in skips
     ahead; one that is installed but not signed in goes to ``account``. The Ring password is only
@@ -265,15 +267,22 @@ class RingLiveFlow(RepairsFlow):
         self._error = RingLiveError("supervisor_failed")
 
     async def async_step_init(self, user_input: dict[str, str] | None = None) -> RepairsFlowResult:
-        """Start with the confirmation."""
-        return await self.async_step_confirm()
+        """Offer the setup, or to stop suggesting it (a fixable issue has no Ignore of its own)."""
+        if not is_hassio(self.hass):
+            return self.async_abort(reason="no_supervisor")
+        return self.async_show_menu(step_id="init", menu_options=["confirm", "ignore"])
+
+    async def async_step_ignore(
+        self, user_input: dict[str, str] | None = None
+    ) -> RepairsFlowResult:
+        """Don't suggest ring-mqtt again: the issue is ignored, not removed, and stays ignored."""
+        await async_decline(self.hass)
+        return self.async_abort(reason="ignored")
 
     async def async_step_confirm(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
         """Explain what will be installed and opened; Submit is the consent."""
-        if not is_hassio(self.hass):
-            return self.async_abort(reason="no_supervisor")
         if user_input is not None:
             return await self.async_step_install()
         return self.async_show_form(
