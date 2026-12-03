@@ -12,6 +12,19 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+### Fixed
+- **Motion wake and the Motion sensor now follow the faceplate directly ([#16](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/16)).**
+  Both used to infer motion from Brilliant's own screen turning on. Once the kiosk owns the
+  backlight, Brilliant writes its screen state into dummy files and decouples from reality, so that
+  signal fired only rarely (about once an hour) — walking up to a panel often failed to wake it, and
+  the Motion binary sensor stayed off. The bridge/MQTT now reads the faceplate's `movement_detected`
+  from the message bus and `ha-kiosk-display` wakes on it, so motion wake and the Motion sensor are
+  responsive again. Tested on Brilliant OS v26.11.18.1.
+- **Screensaver photos from phones are no longer shown sideways.** The slideshow now applies the
+  EXIF orientation stored in the photo, so portrait pictures (uploaded to Home Assistant or copied
+  from `.private/photos`) are rotated the right way up. Photos without orientation metadata are
+  unchanged.
+
 ## [v1.7.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.0) — 2026-12-02 — Ring live video, larger text
 
 Ring cameras get fresh pictures and live video through the ring-mqtt add-on, which the Brilliant
@@ -44,12 +57,6 @@ from across the room. Needs pybrilliantkiosk 0.1.8 for the integration's new set
   that it cannot verify yet, Home Assistant shows one repair notice ("needs a newer version of this
   integration"); its fix updates the Brilliant Kiosk integration through the Marketplace (restart
   Home Assistant afterwards), or says that no integration update is available yet.
-
-### Fixed
-- **Screensaver photos from phones are no longer shown sideways.** The slideshow now applies the
-  EXIF orientation stored in the photo, so portrait pictures (uploaded to Home Assistant or copied
-  from `.private/photos`) are rotated the right way up. Photos without orientation metadata are
-  unchanged.
 
 ### Security
 - The HA token and `kiosk.env` are now written to `/etc/ha-kiosk` atomically with mode 600 from the
