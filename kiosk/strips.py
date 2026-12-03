@@ -11,9 +11,14 @@ dimmers to any number of strips. A strip is one of:
                 are offline.
 """
 import json
+import time
 import urllib.request
 
 FULL = 1000   # every strip reports and accepts levels on a 0..1000 scale
+# A light can read "unknown" for a while after a command: brilliant-mqtt holds BLE-mesh lights at
+# unknown for 80 s until it confirms the write. Within this window a strip trusts its own last
+# command instead of refusing the tap.
+PENDING_GRACE_S = 120
 
 
 class BusLost(Exception):
@@ -124,7 +129,7 @@ class HaLight:
         """(state string, level 0..1000)."""
         s = self._request("/api/states/" + self.entity)
         brightness = (s.get("attributes") or {}).get("brightness")
-        level = int(round(float(brightness) * FULL / 255)) if s.get("state") == "on" and brightness is not None else 0
+        level = int(round(float(brightness) * FULL / 255)) if s.get("state") != "off" and brightness is not None else 0
         return s.get("state"), level
 
     def turn_on(self, level=None):
@@ -138,34 +143,44 @@ class HaLight:
 
 
 class HaLightStrip:
-    def __init__(self, circuit, light, report=print):
-        self.circuit, self.light, self.report = circuit, light, report
+    def __init__(self, circuit, light, report=print, clock=time.monotonic):
+        self.circuit, self.light, self.report, self.clock = circuit, light, report, clock
+        self._intent = None   # (on, clock time) of the last command this strip sent
+
+    def _state(self):
+        """(state, level) from Home Assistant; "unknown" reads as this strip's recent command."""
+        state, level = self.light.state()
+        recent = self._intent and self.clock() - self._intent[1] < PENDING_GRACE_S
+        if state not in ("on", "off") and recent:
+            state = "on" if self._intent[0] else "off"
+        return state, (level if state == "on" else 0)
+
+    def _send(self, on, level=None):
+        self.light.turn_on(level) if on else self.light.turn_off()
+        self._intent = (on, self.clock())
 
     def level(self):
         if self.circuit is not None and not self.circuit.is_on():
             return 0, FULL
-        state, level = self.light.state()
+        state, level = self._state()
         if state not in ("on", "off"):
             raise ValueError("Bulbs are {} in Home Assistant.".format(state))
         return level, FULL
 
     def toggle(self):
         if self.circuit is None:               # bulbs are not on this panel's wiring: HA only
-            state, _ = self.light.state()
+            state, _ = self._state()
             if state not in ("on", "off"):
                 raise ValueError("Bulbs are {} in Home Assistant.".format(state))
-            self.light.turn_off() if state == "on" else self.light.turn_on()
+            self._send(state != "on")
             return
         if not self.circuit.is_on():
             self.circuit.switch(True)          # bulbs power up and come on by themselves
             return
         try:
-            state, _ = self.light.state()
-            if state == "on":
-                self.light.turn_off()
-                return
-            if state == "off":
-                self.light.turn_on()
+            state, _ = self._state()
+            if state in ("on", "off"):
+                self._send(state == "off")
                 return
             self.report("Bulbs are {} in Home Assistant: switching the circuit instead".format(state))
         except OSError as err:
@@ -175,7 +190,7 @@ class HaLightStrip:
     def set_level(self, level):
         if self.circuit is not None:
             self.circuit.switch(True)
-        self.light.turn_on(level)
+        self._send(True, level)
 
 
 class Strips:
