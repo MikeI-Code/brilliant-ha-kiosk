@@ -15,6 +15,8 @@ These changes will be part of the next stable release.
 ## [v1.7.1](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.1) — 2026-12-03 — Motion wake, slider fixes, Ring suggestion
 
 Bug fixes. The Brilliant Kiosk integration v0.5.1 ships alongside it with the Ring fix below.
+Integration v0.5.2 (2026-12-03) only fixes Home Assistant's manifest and translation validation
+(hassfest); it behaves the same as v0.5.1.
 
 ### Fixed
 - **Ring live video is only suggested for working cameras, and can be dismissed
