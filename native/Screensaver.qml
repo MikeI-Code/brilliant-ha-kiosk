@@ -77,6 +77,7 @@ Rectangle {
         anchors.fill: parent
         fillMode: Image.PreserveAspectCrop
         asynchronous: true; cache: false
+        autoTransform: true
         sourceSize: Qt.size(ss.width, ss.height)
         opacity: ss.frontIsA ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }
@@ -87,6 +88,7 @@ Rectangle {
         anchors.fill: parent
         fillMode: Image.PreserveAspectCrop
         asynchronous: true; cache: false
+        autoTransform: true
         sourceSize: Qt.size(ss.width, ss.height)
         opacity: ss.frontIsA ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }

@@ -45,6 +45,12 @@ from across the room. Needs pybrilliantkiosk 0.1.8 for the integration's new set
   integration"); its fix updates the Brilliant Kiosk integration through the Marketplace (restart
   Home Assistant afterwards), or says that no integration update is available yet.
 
+### Fixed
+- **Screensaver photos from phones are no longer shown sideways.** The slideshow now applies the
+  EXIF orientation stored in the photo, so portrait pictures (uploaded to Home Assistant or copied
+  from `.private/photos`) are rotated the right way up. Photos without orientation metadata are
+  unchanged.
+
 ### Security
 - The HA token and `kiosk.env` are now written to `/etc/ha-kiosk` atomically with mode 600 from the
   start (previously copied, then `chmod`ed). The saved copies never reuse a leftover temp file.
