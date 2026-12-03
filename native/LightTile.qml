@@ -35,6 +35,7 @@ Tile {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.pad }
         value: t.level
         visible: !t.unavailable
+        onTapped: t.tapped()
         onCommitted: function (v) {
             if (t.local) Panel.setLevel(v);
             else if (v < 0.02) t.sent(Ha.callService("light", "turn_off", null, t.entity));

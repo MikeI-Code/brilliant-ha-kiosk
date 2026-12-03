@@ -1,5 +1,6 @@
 // Horizontal drag bar (brightness / volume). Emits committed(value 0..1) on release, but only
-// after a real drag: a plain tap does nothing, so a brush against a tile can't change a light.
+// after a real drag, so a brush can't set a level. A plain tap emits tapped() instead, which the
+// tile treats like a tap on the card (e.g. a light toggles), so the whole tile answers taps.
 import QtQuick 2.15
 import "."
 
@@ -16,6 +17,7 @@ Rectangle {
     onValueChanged: holding = false
     Timer { id: holdTimer; interval: 3000; onTriggered: bar.holding = false }
     signal committed(real v)
+    signal tapped()
 
     height: 40 * Theme.u + Theme.grow(12)
     radius: 10 * Theme.u
@@ -46,7 +48,11 @@ Rectangle {
             bar._live = at(mouse.x);
             if (Math.abs(mouse.x - x0) > 8 * Theme.u) moved = true;
         }
-        // Only a real drag changes the level; a plain tap is ignored.
-        onReleased: if (moved && !Panel.multi) { bar.holding = true; holdTimer.restart(); bar.committed(bar._live); }
+        // Only a real drag changes the level; a plain tap is passed on to the tile.
+        onReleased: {
+            if (Panel.multi) return;
+            if (moved) { bar.holding = true; holdTimer.restart(); bar.committed(bar._live); }
+            else bar.tapped();
+        }
     }
 }

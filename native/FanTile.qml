@@ -50,6 +50,7 @@ Tile {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.pad }
         value: t.level
         visible: t.hasBar
+        onTapped: t.tapped()
         onCommitted: function (v) {
             if (t.humid) {
                 var h = Math.round(t.minH + v * (t.maxH - t.minH));
