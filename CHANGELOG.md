@@ -12,7 +12,22 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+## [v1.7.1](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.1) — 2026-12-03 — Motion wake, slider fixes, Ring suggestion
+
+Bug fixes. The Brilliant Kiosk integration v0.5.1 ships alongside it with the Ring fix below.
+
 ### Fixed
+- **Ring live video is only suggested for working cameras, and can be dismissed
+  ([#23](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/23)).** Integration v0.5.1 no
+  longer counts Ring cameras that are set up but unavailable (common when only Ring chimes or the
+  alarm are in use), and the repair now offers *Don't suggest this again*, which is remembered.
+- **Slider strips keep toggling while Home Assistant reads a light as unknown
+  ([#24](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/24)).** brilliant-mqtt holds a
+  BLE-mesh light at `unknown` for 80 s after each command; a strip bound to one now trusts its own
+  last command for up to 120 s instead of ignoring every tap after the first. Thanks @TeeHutchens.
+- **Tapping a light or fan card's slider toggles it,** like the rest of the card. A tap on the
+  slider used to do nothing (only a drag counted), so the panel's own light seemed not to turn on.
+  Dragging still sets the level.
 - **Motion wake and the Motion sensor now follow the faceplate directly ([#16](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/16)).**
   Both used to infer motion from Brilliant's own screen turning on. Once the kiosk owns the
   backlight, Brilliant writes its screen state into dummy files and decouples from reality, so that

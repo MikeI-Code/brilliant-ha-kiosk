@@ -8,7 +8,7 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   sensor  Faceplate / CPU temp, firmware, uptime  diagnostics
   binary  HomeKit paired / enabled  diagnostics
   sensor  Shelly BLE sensors        count + decoded readings as attributes (Brilliant's own scan)
-  binary  Motion                    on when Brilliant's motion logic turns its screen on
+  binary  Motion                    the faceplate's motion detector (movement_detected), day and night
   sensor  Display state             awake / photos / dim / asleep, plus backlight and room light level
   switch  Screensaver, Night mode, Motion wake, Smart dimming   (runtime overrides)
   number  Day brightness            backlight level when awake (1-15)
