@@ -12,6 +12,16 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+## [v1.7.2](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.2) — 2026-12-06 — Screensaver fix
+
+The Brilliant Kiosk integration v0.5.3 installs it.
+
+### Fixed
+- **The photo screensaver showed again.** Since v1.7.1 motion ended the screensaver, and
+  Brilliant's screen motion detection fires every few seconds near a lit panel, so the screensaver
+  was replaced by the dashboard within seconds. Motion now only wakes a dark or dimmed screen; a
+  touch still ends the screensaver. Motion is also signalled when it starts, not on every poll.
+
 ## [v1.7.1](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.1) — 2026-12-03 — Motion wake, slider fixes, Ring suggestion
 
 Bug fixes. The Brilliant Kiosk integration v0.5.1 ships alongside it with the Ring fix below.
