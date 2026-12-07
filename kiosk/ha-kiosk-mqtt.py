@@ -182,6 +182,7 @@ class KioskMqtt:
         self.disc = env.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
         self.last = {}
         self.motion_until = 0.0
+        self.motion_seen = False
         self.peripherals = set()
         self.gangboxes = [0]
         self.next_diag = 0.0
@@ -569,8 +570,9 @@ class KioskMqtt:
             print(f"mqtt: faceplate motion: {e}", flush=True)
         clear_secs = int(self.env.get("MOTION_CLEAR_SECS", "60"))
         self.motion_until, detected = motion_window(moved, time.time(), self.motion_until, clear_secs)
-        if detected:
+        if detected and not self.motion_seen:   # wake on the start of motion, not on every poll
             signal_motion()
+        self.motion_seen = detected
         self._pub("motion", "ON" if time.time() < self.motion_until else "OFF")
         self._poll_display()
 

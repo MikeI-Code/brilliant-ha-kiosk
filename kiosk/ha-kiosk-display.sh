@@ -149,7 +149,11 @@ brilliant_screen_on() {
     [ "$(cat "$SHADOW/blank" 2>/dev/null)" != 1 ] && [ "$(cat "$SHADOW/brightness" 2>/dev/null || echo 0)" -gt 0 ] &&
         [ "$(cat "$SHADOW/bl_power" 2>/dev/null || echo 0)" = 0 ]
 }
-motion_wake_allowed() {
+# Motion only wakes a dark or dimmed screen. The photo screensaver is itself the idle display, and
+# Brilliant's screen motion detection fires every few seconds near a lit panel, so letting motion
+# end the screensaver meant it never showed (v1.7.1). A touch still ends it.
+motion_wake_allowed() {  # motion_wake_allowed <idle state>
+    [ "$1" = photos ] && return 1
     case "$MOTION_WAKE" in always) return 0 ;; off|0) return 1 ;; *) ! is_night ;; esac
 }
 
@@ -171,7 +175,7 @@ while true; do
     while ! touched_within 2; do
         now_on=0; brilliant_screen_on && now_on=1
         now_motion=$(motion_signal)
-        if motion_wake_allowed && { [ "$now_motion" != "$motion_at" ] || { [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
+        if motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] || { [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
             echo "display: motion"; break
         fi
         motion_at=$now_motion; was_on=$now_on
