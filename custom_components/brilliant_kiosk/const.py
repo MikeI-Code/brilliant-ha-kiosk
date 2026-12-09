@@ -20,6 +20,8 @@ CONF_CHANNEL: Final = "channel"
 CONF_MQTT_PROVIDER: Final = "mqtt_provider"
 CONF_MQTT_DEVICE_ID: Final = "mqtt_device_id"
 CONF_MQTT_HOST: Final = "mqtt_host"
+CONF_MQTT_PORT: Final = "mqtt_port"
+DEFAULT_MQTT_PORT: Final = 1883
 CONF_MQTT_USER: Final = "mqtt_user"
 CONF_MQTT_PASSWORD: Final = "mqtt_password"  # noqa: S105
 

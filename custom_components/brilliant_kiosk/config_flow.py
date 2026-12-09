@@ -24,6 +24,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -60,12 +63,14 @@ from .const import (
     CONF_MQTT_DEVICE_ID,
     CONF_MQTT_HOST,
     CONF_MQTT_PASSWORD,
+    CONF_MQTT_PORT,
     CONF_MQTT_PROVIDER,
     CONF_MQTT_USER,
     CONF_NEW_HOST_KEY,
     CONF_NODE,
     CONF_PRIVATE_KEY,
     CONF_TOKEN,
+    DEFAULT_MQTT_PORT,
     DEFAULT_PORT,
     DEFAULT_USERNAME,
     DOMAIN,
@@ -90,6 +95,9 @@ _HOSTNAME_RE = re.compile(
 )
 _URL_RE = re.compile(r"^https?://[^\s/]+")
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+_TCP_PORT = NumberSelector(
+    NumberSelectorConfig(min=1, max=65535, step=1, mode=NumberSelectorMode.BOX)
+)
 _KEY_TEXT = TextSelector(TextSelectorConfig(multiline=True, autocomplete="off"))
 
 
@@ -550,6 +558,9 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
                     probatio.Required(
                         CONF_MQTT_HOST, default=previous.get(CONF_MQTT_HOST, "")
                     ): text,
+                    probatio.Required(
+                        CONF_MQTT_PORT, default=previous.get(CONF_MQTT_PORT, DEFAULT_MQTT_PORT)
+                    ): _TCP_PORT,
                     probatio.Optional(
                         CONF_MQTT_USER, default=previous.get(CONF_MQTT_USER, "")
                     ): text,
@@ -621,6 +632,7 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
             "HA_URL": user_input[CONF_HA_URL],
             "KIOSK_MQTT": PANEL_MQTT_FULL,
             "MQTT_HOST": user_input[CONF_MQTT_HOST],
+            "MQTT_PORT": str(int(user_input.get(CONF_MQTT_PORT, DEFAULT_MQTT_PORT))),
         }
         for key, field in (("MQTT_USER", CONF_MQTT_USER), ("MQTT_PASSWORD", CONF_MQTT_PASSWORD)):
             if value := user_input.get(field):

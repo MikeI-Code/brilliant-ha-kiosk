@@ -16,6 +16,7 @@ from custom_components.brilliant_kiosk.const import (
     CONF_MQTT_DEVICE_ID,
     CONF_MQTT_HOST,
     CONF_MQTT_PASSWORD,
+    CONF_MQTT_PORT,
     CONF_MQTT_PROVIDER,
     CONF_MQTT_USER,
     CONF_NODE,
@@ -450,6 +451,16 @@ async def test_install_step_minimal_mqtt_credentials(hass, bare_panel, releases)
     env = bare_panel.install.await_args.kwargs["env"]
     assert "MQTT_USER" not in env
     assert "MQTT_PASSWORD" not in env
+
+
+async def test_install_step_custom_mqtt_port(hass, bare_panel, releases) -> None:
+    """A broker on another port (issue #1): the port reaches kiosk.env as an integer."""
+    result = await to_install_step(hass)
+    assert _defaults(result)[CONF_MQTT_PORT] == 1883
+    result = await install(hass, result["flow_id"], INSTALL_INPUT | {CONF_MQTT_PORT: 1884.0})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    env = bare_panel.install.await_args.kwargs["env"]
+    assert 'MQTT_PORT="1884"\n' in env
 
 
 BROKER_ENTRY = {"broker": "core-mosquitto", "username": "u", "password": "brokerpw"}
