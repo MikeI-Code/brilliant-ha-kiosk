@@ -20,6 +20,12 @@ These changes will be part of the next stable release.
   the broker down, nothing read the faceplate's motion detector and `MOTION_WAKE` almost never
   fired. The bridge now watches the detector itself on every panel.
 
+### Added
+- **Integration 0.5.4: MQTT broker port on the install form.** Installing the kiosk from Home
+  Assistant now asks for the broker's port (default 1883) and writes it as `MQTT_PORT`
+  ([#1](https://github.com/MikeI-Code/ha-brilliant-kiosk/issues/1)). On a panel that is already
+  installed, set it with the `brilliant_kiosk.set_env` action.
+
 ## [v1.7.2](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.2) — 2026-12-06 — Screensaver fix
 
 The Brilliant Kiosk integration v0.5.3 installs it.

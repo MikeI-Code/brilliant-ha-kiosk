@@ -31,6 +31,7 @@
           "ha_url": "Home Assistant URL for the panel",
           "token": "Long-lived access token",
           "mqtt_host": "MQTT broker host",
+          "mqtt_port": "MQTT broker port",
           "mqtt_user": "MQTT user (optional)",
           "mqtt_password": "MQTT password (optional)"
         },
@@ -38,6 +39,7 @@
           "install": "Untick to add the panel for monitoring only.",
           "ha_url": "An address the panel can reach on your network, starting with http:// or https://.",
           "mqtt_host": "Host name or IP address of your MQTT broker. The panel publishes its entities there (built-in kiosk MQTT).",
+          "mqtt_port": "1883 unless your broker listens on another port. To change it later, use the brilliant_kiosk.set_env action with MQTT_PORT.",
           "mqtt_password": "Must not contain ' \" $ ` or \\ : the panel keeps it in a settings file that shell scripts read, so these characters are refused.",
           "mqtt_user": "Must not contain quotes, backslash, $ or a backtick.",
           "token": "A long-lived access token, created on a Home Assistant user's profile page (Security tab). The kiosk on the panel uses it to talk to Home Assistant; it is kept on the panel, readable only by root."

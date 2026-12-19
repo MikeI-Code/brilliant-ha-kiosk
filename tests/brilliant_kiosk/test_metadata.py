@@ -244,7 +244,15 @@ def test_every_field_of_every_form_is_in_the_strings() -> None:
     texts = _json("strings.json")
     fields = {
         "user": {"host", "port", "username", "password", "private_key", "expected_fingerprint"},
-        "install": {"install", "ha_url", "token", "mqtt_host", "mqtt_user", "mqtt_password"},
+        "install": {
+            "install",
+            "ha_url",
+            "token",
+            "mqtt_host",
+            "mqtt_port",
+            "mqtt_user",
+            "mqtt_password",
+        },
         "reauth_confirm": {"password", "private_key"},
         "reconfigure": {"host", "port"},
         "reauth_host_key": {"trust_new_key"},
