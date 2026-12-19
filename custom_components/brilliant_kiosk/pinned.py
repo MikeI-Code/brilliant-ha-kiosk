@@ -76,4 +76,8 @@ PINNED_RELEASES: Mapping[str, PinnedRelease] = {
         sha256="b5798c46ac7892264b6e440293212aa01b4a3df749d9b59c305a2b278fe11f4a",
         size=838732,
     ),
+    "v1.7.3": PinnedRelease(
+        sha256="53a6e00dca651283b3f7e34935ea3791b905cc141a9edd6132b59c4c7bde3022",
+        size=839051,
+    ),
 }
