@@ -122,16 +122,6 @@ def motion_window(moved, now, until, clear_secs):
     return until, False
 
 
-def signal_motion():
-    """Touch the motion file ha-kiosk-display.sh watches, so the screen wakes on motion."""
-    try:
-        with open(SHADOW + "/.motion.tmp", "w", encoding="utf-8") as f:
-            f.write(str(int(time.time() * 1000)))
-        os.replace(SHADOW + "/.motion.tmp", SHADOW + "/motion")
-    except OSError as e:
-        print(f"mqtt: motion signal: {e}", flush=True)
-
-
 # Settings are read by the rules of ha-kiosk-setup's parse_env, shared with every other reader.
 common = _load_common()
 BAD_VALUE, MAX_VALUE_LEN = common.BAD_VALUE, common.MAX_VALUE_LEN
@@ -182,7 +172,6 @@ class KioskMqtt:
         self.disc = env.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
         self.last = {}
         self.motion_until = 0.0
-        self.motion_seen = False
         self.peripherals = set()
         self.gangboxes = [0]
         self.next_diag = 0.0
@@ -562,7 +551,7 @@ class KioskMqtt:
         # Motion: read the faceplate's PIR/motion detector directly (issue #16). Brilliant's own
         # screen-on logic is decoupled once the kiosk owns the backlight (it writes dummy shadow
         # files), so inferring motion from the screen turning on fires only rarely; movement_detected
-        # is the real signal. On detection we also wake ha-kiosk-display via the motion file.
+        # is the real signal. 
         try:
             moved = self.control.variables("faceplate_peripheral").get("movement_detected")
         except Exception as e:  # noqa: BLE001 - a bus hiccup must not stop the poll loop
@@ -570,9 +559,7 @@ class KioskMqtt:
             print(f"mqtt: faceplate motion: {e}", flush=True)
         clear_secs = int(self.env.get("MOTION_CLEAR_SECS", "60"))
         self.motion_until, detected = motion_window(moved, time.time(), self.motion_until, clear_secs)
-        if detected and not self.motion_seen:   # wake on the start of motion, not on every poll
-            signal_motion()
-        self.motion_seen = detected
+        # Waking the screen is the bridge's job (watch_motion), so it works without MQTT (#28).
         self._pub("motion", "ON" if time.time() < self.motion_until else "OFF")
         self._poll_display()
 
