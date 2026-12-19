@@ -12,6 +12,14 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+### Fixed
+- **Motion wake works again without the kiosk's own MQTT**
+  ([#28](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/28)). Since v1.7.1 the screen woke
+  on motion only when `ha-kiosk-mqtt` was publishing the full panel; with `KIOSK_MQTT=kiosk`
+  (alongside brilliant-mqtt), `KIOSK_MQTT=0`, no `MQTT_HOST`, a panel without a switchable load, or
+  the broker down, nothing read the faceplate's motion detector and `MOTION_WAKE` almost never
+  fired. The bridge now watches the detector itself on every panel.
+
 ### Added
 - **Integration 0.5.4: MQTT broker port on the install form.** Installing the kiosk from Home
   Assistant now asks for the broker's port (default 1883) and writes it as `MQTT_PORT`

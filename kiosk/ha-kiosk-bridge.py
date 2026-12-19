@@ -637,6 +637,37 @@ def start_mqtt():
     mqtt_link.start()
 
 
+MOTION_FILE = "/run/ha-kiosk-shadow/motion"
+
+
+def watch_motion():
+    """Wake the screen when the faceplate's motion detector fires (issue #28).
+
+    ha-kiosk-display.sh wakes when MOTION_FILE changes. This runs in the bridge, which every panel
+    runs, so motion wake works whatever KIOSK_MQTT is set to (off, kiosk mode alongside
+    brilliant-mqtt, or full) and whether or not the panel has a switchable load. It bumps the file on
+    the start of motion only; MOTION_WAKE decides in ha-kiosk-display.sh whether to act on it.
+    """
+    seen = False
+    while True:
+        try:
+            moved = control.variables("faceplate_peripheral").get("movement_detected") == "1"
+        except Exception as e:  # noqa: BLE001 - a bus hiccup must not end the watcher
+            print(f"bridge: faceplate motion: {e}", flush=True)
+            moved = False
+            time.sleep(5)
+        if moved and not seen:
+            try:
+                os.makedirs(os.path.dirname(MOTION_FILE), exist_ok=True)
+                with open(MOTION_FILE + ".tmp", "w", encoding="utf-8") as f:
+                    f.write(str(int(time.time() * 1000)))
+                os.replace(MOTION_FILE + ".tmp", MOTION_FILE)
+            except OSError as e:
+                print(f"bridge: motion signal: {e}", flush=True)
+        seen = moved
+        time.sleep(1)
+
+
 def start_photo_sync():
     """Mirror screensaver photos from Home Assistant's media library (PHOTO_SYNC_MINS, default on)."""
     import importlib.util
@@ -665,6 +696,7 @@ def main():
         except Exception as e:
             print(f"bridge: waiting for message bus ({e})", flush=True)
             time.sleep(5)
+    threading.Thread(target=watch_motion, daemon=True).start()
     try:
         start_mqtt()
         threading.Thread(target=ring.run, daemon=True).start()
