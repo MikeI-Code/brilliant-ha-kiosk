@@ -12,6 +12,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+## [v1.7.3](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.3) — 2026-12-19 — Motion wake fix
+
+The Brilliant Kiosk integration v0.5.5 installs it.
+
 ### Fixed
 - **Motion wake works again without the kiosk's own MQTT**
   ([#28](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/28)). Since v1.7.1 the screen woke
