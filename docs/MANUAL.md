@@ -265,7 +265,7 @@ so they have no effect with the kiosk installed.
 | **Motion** | On when Brilliant's motion logic wakes its screen (clears after `MOTION_CLEAR_SECS`) |
 | Display | `awake`, `photos`, `dim` or `asleep` |
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
-| **Screensaver, Night mode, Motion wake, Smart dimming** | Switches that change the panel's behavior at runtime |
+| **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Day brightness | Awake backlight level (1–15) |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
@@ -964,7 +964,7 @@ The **`ha-kiosk-display`** service owns the screen:
   screensaver or night, the panel returns to the Home tab.
 * **Motion wake**: walking up to the panel wakes it (`MOTION_WAKE=day`, `always` or `off`). It uses
   the faceplate's motion sensor, through Brilliant's own logic. Motion does not end the photo screensaver
-  (a touch does) unless you set `MOTION_ENDS_SCREENSAVER=1`.
+  (a touch does) unless you set `MOTION_ENDS_SCREENSAVER=1` (or turn on the panel's **Motion ends screensaver** switch).
 * **Smart dimming** (`SMART_DIM=1`): every minute (`AMBIENT_SECS`) the brightness follows the room's light level, between
   `MIN_LEVEL` and `DAY_LEVEL`. If you set `LIGHT_SENSOR` to an HA illuminance sensor in the room,
   its lux reading is used (log scale from `LUX_DARK` to `LUX_BRIGHT`). Otherwise the level is

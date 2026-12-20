@@ -16,7 +16,8 @@ These changes will be part of the next stable release.
 - **Motion can end the photo screensaver** (#28). Set `MOTION_ENDS_SCREENSAVER=1` and walking up
   ends the screensaver as well as waking a dark screen. Motion in the first
   `MOTION_SCREENSAVER_GRACE` seconds (default 60) of the screensaver is ignored, so it still gets
-  to show. Off by default: normally only a touch ends the screensaver.
+  to show. Off by default: normally only a touch ends the screensaver. The panel's device in Home
+  Assistant has a **Motion ends screensaver** switch for it.
 
 ## [v1.7.3](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.3) — 2026-12-19 — Motion wake fix
 

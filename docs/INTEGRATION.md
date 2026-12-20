@@ -459,7 +459,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/display_state` | kiosk | `display_state`: `awake`, `photos`, `dim`, `asleep`, `unknown` | |
 | `sensor/backlight` (diagnostic) | kiosk | `backlight` 0-15 | |
 | `sensor/room_light` (%) | kiosk | `room_light` | |
-| `switch/screensaver`, `night_mode`, `motion_wake`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF` |
+| `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
@@ -513,6 +513,7 @@ The bridge handles these commands by writing `/var/lib/ha-kiosk/overrides.env` a
 | `<base>/screensaver/set` | `ON`/`OFF` | `SCREENSAVER="1"`/`"0"` |
 | `<base>/night_mode/set` | `ON`/`OFF` | `NIGHT_MODE="1"`/`"0"` |
 | `<base>/motion_wake/set` | `ON`/`OFF` | `MOTION_WAKE="day"`/`"off"` |
+| `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/wake/press` | any | none; one sync event is written to `/dev/input/event0` |

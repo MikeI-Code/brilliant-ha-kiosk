@@ -315,6 +315,7 @@ class KioskMqtt:
         for key, name, icon in (("screensaver", "Screensaver", "mdi:image-multiple"),
                                 ("night_mode", "Night mode", "mdi:weather-night"),
                                 ("motion_wake", "Motion wake", "mdi:motion-sensor"),
+                                ("motion_ends_screensaver", "Motion ends screensaver", "mdi:image-off-outline"),
                                 ("smart_dim", "Smart dimming", "mdi:brightness-auto")):
             self._cfg("switch", key, {"name": name, "icon": icon, "state_topic": f"{b}/{key}",
                                       "command_topic": f"{b}/{key}/set", "entity_category": "config"})
@@ -414,7 +415,8 @@ class KioskMqtt:
             else:
                 key = topic[len(self.base) + 1:-len("/set")]
                 var = {"screensaver": "SCREENSAVER", "night_mode": "NIGHT_MODE",
-                       "motion_wake": "MOTION_WAKE", "smart_dim": "SMART_DIM"}.get(key)
+                       "motion_wake": "MOTION_WAKE", "smart_dim": "SMART_DIM",
+                       "motion_ends_screensaver": "MOTION_ENDS_SCREENSAVER"}.get(key)
                 if var:
                     on = payload.upper() == "ON"
                     value = ("day" if on else "off") if var == "MOTION_WAKE" else ("1" if on else "0")
@@ -575,6 +577,8 @@ class KioskMqtt:
         self._pub("night_mode", "ON" if cfg.get("NIGHT_MODE", "1") == "1" else "OFF")
         self._pub("motion_wake", "OFF" if cfg.get("MOTION_WAKE", "day") in ("off", "0") else "ON")
         self._pub("smart_dim", "ON" if cfg.get("SMART_DIM", "1") == "1" else "OFF")
+        self._pub("motion_ends_screensaver",
+                  "ON" if cfg.get("MOTION_ENDS_SCREENSAVER", "0") == "1" else "OFF")
         self._pub("day_level", cfg.get("DAY_LEVEL", "15"))
         tl = cfg.get("TAB_LABELS", "auto")
         self._pub("tab_labels", tl if tl in TAB_LABELS else "auto")
