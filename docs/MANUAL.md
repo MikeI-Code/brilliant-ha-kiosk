@@ -963,7 +963,8 @@ The **`ha-kiosk-display`** service owns the screen:
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
   screensaver or night, the panel returns to the Home tab.
 * **Motion wake**: walking up to the panel wakes it (`MOTION_WAKE=day`, `always` or `off`). It uses
-  the faceplate's motion sensor, through Brilliant's own logic.
+  the faceplate's motion sensor, through Brilliant's own logic. Motion does not end the photo screensaver
+  (a touch does) unless you set `MOTION_ENDS_SCREENSAVER=1`.
 * **Smart dimming** (`SMART_DIM=1`): every minute (`AMBIENT_SECS`) the brightness follows the room's light level, between
   `MIN_LEVEL` and `DAY_LEVEL`. If you set `LIGHT_SENSOR` to an HA illuminance sensor in the room,
   its lux reading is used (log scale from `LUX_DARK` to `LUX_BRIGHT`). Otherwise the level is
@@ -1053,6 +1054,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `PHOTO_DIRS` | — | Advanced: show exactly these panel folders, ignoring the rules above |
 | `STOCK_ART` | `fallback` | Brilliant's preloaded art: `fallback` = only when there are no photos, `mix` = always add it, `off` = never |
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off` |
+| `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
+| `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1`: seconds after the screensaver starts during which motion is ignored |
 | `TOUCH_DEVICE` | `/dev/input/event0` | The touchscreen input device the display service watches for touches. Change only if your panel differs |
 
 ### Smart dimming

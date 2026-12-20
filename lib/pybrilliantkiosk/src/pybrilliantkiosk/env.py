@@ -59,6 +59,8 @@ KNOWN_KEYS = frozenset(
         "TZ_LOCAL",
         "MOTION_WAKE",
         "MOTION_CLEAR_SECS",
+        "MOTION_ENDS_SCREENSAVER",
+        "MOTION_SCREENSAVER_GRACE",
         "CPU_AWAKE_GOV",
         "CPU_IDLE_GOV",
         "CPU_SLEEP_GOV",

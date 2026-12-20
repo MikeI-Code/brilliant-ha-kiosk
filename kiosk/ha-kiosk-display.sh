@@ -36,6 +36,10 @@ CPU_IDLE_GOV=${CPU_IDLE_GOV:-schedutil}
 CPU_SLEEP_GOV=${CPU_SLEEP_GOV:-powersave}
 # Wake when someone walks up (faceplate motion sensor): day (default), always, or off
 MOTION_WAKE=${MOTION_WAKE:-day}
+# MOTION_ENDS_SCREENSAVER=1: motion also ends the photo screensaver (off by default, see
+# motion_wake_allowed). Motion in the first MOTION_SCREENSAVER_GRACE seconds of it is ignored.
+MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
+MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
 # from the sun and ROOM_LIGHTS in HA, see ha-kiosk-ambient.py). Re-evaluated every AMBIENT_SECS.
 SMART_DIM=${SMART_DIM:-1}
@@ -152,8 +156,14 @@ brilliant_screen_on() {
 # Motion only wakes a dark or dimmed screen. The photo screensaver is itself the idle display, and
 # Brilliant's screen motion detection fires every few seconds near a lit panel, so letting motion
 # end the screensaver meant it never showed (v1.7.1). A touch still ends it.
+# MOTION_ENDS_SCREENSAVER=1 lets motion end it too, but only after MOTION_SCREENSAVER_GRACE seconds,
+# so the motion of whoever just walked away cannot end it at once (#28).
+PHOTOS_SINCE=0
 motion_wake_allowed() {  # motion_wake_allowed <idle state>
-    [ "$1" = photos ] && return 1
+    if [ "$1" = photos ]; then
+        [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
+        [ $(( $(date +%s) - PHOTOS_SINCE )) -ge "$MOTION_SCREENSAVER_GRACE" ] || return 1
+    fi
     case "$MOTION_WAKE" in always) return 0 ;; off|0) return 1 ;; *) ! is_night ;; esac
 }
 
@@ -169,18 +179,20 @@ while true; do
     cur=$(idle_state)
     [ "$cur" = photos ] && build_photos             # pick up newly synced photos
     set_state "$cur"
+    PHOTOS_SINCE=$(date +%s)
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     was_on=0; brilliant_screen_on && was_on=1
     motion_at=$(motion_signal); n=0
     while ! touched_within 2; do
         now_on=0; brilliant_screen_on && now_on=1
         now_motion=$(motion_signal)
-        if motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] || { [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
+        if motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||
+                { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
             echo "display: motion"; break
         fi
         motion_at=$now_motion; was_on=$now_on
         n=$((n + 1)); [ $n -lt 15 ] && continue; n=0
         nxt=$(idle_state)
-        [ "$nxt" != "$cur" ] && { cur=$nxt; set_state "$cur"; }
+        [ "$nxt" != "$cur" ] && { cur=$nxt; set_state "$cur"; PHOTOS_SINCE=$(date +%s); }
     done
 done
