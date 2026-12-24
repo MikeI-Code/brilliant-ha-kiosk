@@ -40,7 +40,13 @@ def test_ci_installs_the_exact_test_package_matching_the_installed_home_assistan
     assert f"homeassistant=={HA_VERSION}" in (
         metadata.requires("pytest-homeassistant-custom-component") or []
     )
-    assert set(pins) == {"pytest-homeassistant-custom-component", "ruff", "mypy"}  # all exact
+    # All exact. habluetooth is held back because the test package breaks on 10.x.
+    assert set(pins) == {
+        "pytest-homeassistant-custom-component",
+        "habluetooth",
+        "ruff",
+        "mypy",
+    }
 
 
 def test_the_workflow_uses_the_requirements_file_and_checks_formatting() -> None:

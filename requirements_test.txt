@@ -9,6 +9,9 @@
 # Installed in ONE pip run with the library so the resolver keeps Home Assistant's own pins
 # (cryptography, asyncssh, ...): installing the library afterwards upgrades them and breaks imports.
 pytest-homeassistant-custom-component==0.13.375
+# Home Assistant only asks for habluetooth>=4.0, but 10.x dropped habluetooth.util.recover_adapter,
+# which the plugin above patches for every test. Drop this pin when raising the plugin.
+habluetooth==9.0.0
 ruff==0.17.7
 mypy==2.4.1
 -e lib/pybrilliantkiosk
