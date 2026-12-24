@@ -223,6 +223,7 @@ class KioskMqtt:
                 topics.discard(topic)   # the other integration owns it now: never withdraw it again
 
     load_switchable = True   # False when the bridge's load peripheral has no `on` variable
+    load_has_level = True    # False for an on/off load: no `intensity` variable (#31)
 
     def has_load(self):
         """The bridge's load is a normal dimmer or switch. Brilliant runs an always-on (smart
@@ -235,7 +236,8 @@ class KioskMqtt:
             self.peripherals = set(self.control.peripherals())
             load = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
             if load in self.peripherals:
-                self.load_switchable = "on" in self.control.variables(load)
+                v = self.control.variables(load)
+                self.load_switchable, self.load_has_level = "on" in v, "intensity" in v
         except Exception as e:
             print(f"mqtt: peripheral list: {e}", flush=True)
 
@@ -250,8 +252,9 @@ class KioskMqtt:
             return
         self._read_peripherals()
         if self.has_load():
-            self._cfg("light", "load", {"name": "Wired light", "schema": "json", "brightness": True,
-                                        "brightness_scale": 100, "state_topic": f"{b}/load/state",
+            level = {"brightness": True, "brightness_scale": 100} if self.load_has_level else {}
+            self._cfg("light", "load", {"name": "Wired light", "schema": "json", **level,
+                                        "state_topic": f"{b}/load/state",
                                         "command_topic": f"{b}/load/set"})
         else:   # always-on (smart bulb) load: never offer HA a switch that cuts the bulb's power
             topic = f"{self.disc}/light/{self.node}/load/config"
@@ -538,8 +541,10 @@ class KioskMqtt:
             return
         v = self.control.variables()
         on = v["on"] == "1"
-        bri = round(100 * int(v["intensity"]) / int(v.get("max_intensity_value") or 1000))
-        self._pub("load/state", json.dumps({"state": "ON" if on else "OFF", "brightness": bri}))
+        state = {"state": "ON" if on else "OFF"}
+        if "intensity" in v:
+            state["brightness"] = round(100 * int(v["intensity"]) / int(v.get("max_intensity_value") or 1000))
+        self._pub("load/state", json.dumps(state))
         # The bridge's own load is read every second anyway, so its power shows up in HA at once;
         # the other gangboxes and the diagnostics are polled every DIAG_SECS (Brilliant's bus only
         # pushes power changes above ~40 W / 10 %, temperature is effectively poll-only).

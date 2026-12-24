@@ -119,11 +119,15 @@ class LoadControl:
         return self._with_bus(get)
 
     def state(self):
+        """The load's state. An on/off load has no `intensity` variable (#31): it reads as 0 or 100 %."""
         v = self._with_bus(lambda b: b.peripheral(LOAD).variables)
+        on = v["on"].value == "1"
         top = int(v["max_intensity_value"].value or 1000) if "max_intensity_value" in v else 1000
-        return {"on": v["on"].value == "1",
-                "brightness": round(100 * int(v["intensity"].value) / top),
-                "dimmable": v.get("dimmable") is not None and v["dimmable"].value == "1",
+        has_level = "intensity" in v
+        return {"on": on,
+                "brightness": round(100 * int(v["intensity"].value) / top) if has_level else 100 * on,
+                "dimmable": has_level and "dimmable" in v and v["dimmable"].value == "1",
+                "has_level": has_level,
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
@@ -143,7 +147,8 @@ class LoadControl:
             if pct < 1:
                 values["on"] = "0"
             else:
-                values["intensity"] = str(int(round(min(100.0, pct) * 10)))
+                if cur["has_level"]:
+                    values["intensity"] = str(int(round(min(100.0, pct) * 10)))
                 values["on"] = "1"
         if values:
             self._with_bus(lambda b: b.set(LOAD, values))
@@ -692,6 +697,12 @@ def main():
                 print(f"bridge: no switchable {LOAD} on this panel: local load control off", flush=True)
                 break
             print("bridge: load", json.dumps(control.state()), flush=True)
+            break
+        except (KeyError, TypeError, ValueError) as e:
+            # The bus answered, but the load has a shape we don't know. Waiting won't change that,
+            # and it would hold back the server below, so the UI's heartbeat would never arrive and
+            # ha-kiosk-setup would restore Brilliant's UI (#31).
+            print(f"bridge: can't read {LOAD} ({type(e).__name__}: {e}): carrying on without it", flush=True)
             break
         except Exception as e:
             print(f"bridge: waiting for message bus ({e})", flush=True)

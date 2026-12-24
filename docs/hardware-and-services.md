@@ -62,7 +62,7 @@ directly: it watches Brilliant's own screen-on decision through the shadow backl
   bound ("waiting for supplier") and `hardware_peripheral` reports `num_cap_touch_sliders = 0`.
   Dimming is done on the touchscreen (Synaptics DSX, 720×1280, **10 touch points**).
 * **Wired load** (`gangbox_peripheral_0`; more gangboxes appear as `gangbox_peripheral_N`): `on`,
-  `intensity` (0–1000; 0 to `max_intensity_value`, 1000 when absent), `power` (**deciwatts**,
+  `intensity` (0–1000; 0 to `max_intensity_value`, 1000 when absent; missing on some on/off loads, #31), `power` (**deciwatts**,
   read-only: a 24 W load read 134 at about 60 % and 172 higher up, i.e. 13.4 W and 17.2 W;
   Brilliant pushes changes only above a threshold), `temperature`, `dimmable`,
   `minimum_dim_level`, `maximum_dim_level`, `dimming_edge`, `min_dim_level_calibration_status`

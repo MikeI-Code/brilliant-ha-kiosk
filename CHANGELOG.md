@@ -19,6 +19,13 @@ These changes will be part of the next stable release.
   to show. Off by default: normally only a touch ends the screensaver. The panel's device in Home
   Assistant has a **Motion ends screensaver** switch for it.
 
+### Fixed
+- **Installs no longer fail with "UI never reported in" when the first switch is on/off only**
+  ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)). Such a load has `on` but no
+  `intensity` variable, and the bridge kept retrying to read it instead of starting its local
+  server. It is now controlled as an on/off load, and Home Assistant gets a **Wired light**
+  without brightness. Any other load the bridge can't make sense of no longer holds up the start.
+
 ## [v1.7.3](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.3) — 2026-12-19 — Motion wake fix
 
 The Brilliant Kiosk integration v0.5.5 installs it.
