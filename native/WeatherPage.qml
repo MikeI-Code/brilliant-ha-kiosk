@@ -95,7 +95,8 @@ Rectangle {
             wp.days = out.slice(0, 7);
         });
     }
-    Component.onCompleted: load()
+    // main.qml sets the entity after this page has loaded, so there is nothing to fetch before that.
+    onWeatherEntityChanged: if (weatherEntity) load()
 
     Sky {
         anchors.fill: parent

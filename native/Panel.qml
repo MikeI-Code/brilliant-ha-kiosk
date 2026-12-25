@@ -18,6 +18,7 @@ Item {
     property bool available: false
     property bool on: false
     property real level: 0               // 0..1
+    property bool dims: true             // false for an on/off load (the bridge reports has_level)
     property string name: ""
     property string loadEntity: ""
     property var gestures: ({})
@@ -94,6 +95,7 @@ Item {
             if (x.status === 200) {
                 var s = JSON.parse(x.responseText);
                 available = true; on = s.on; level = s.on ? s.brightness / 100 : 0; name = s.name || name;
+                dims = s.has_level !== false;
                 changed();
             } else if (x.status === 0 || x.status >= 500) {
                 available = false;

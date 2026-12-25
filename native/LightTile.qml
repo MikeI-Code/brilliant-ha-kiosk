@@ -9,6 +9,12 @@ Tile {
     readonly property bool on: local ? Panel.on : stateText === "on"
     readonly property real level: local ? Panel.level
         : (on && attrs.brightness !== undefined && attrs.brightness !== null ? attrs.brightness / 255 : (on ? 1 : 0))
+    // An on/off light has no level to show or set: no bar, no percentage (#31).
+    readonly property bool dims: {
+        if (local) return Panel.dims;
+        var m = attrs.supported_color_modes;
+        return !(m && m.length === 1 && m[0] === "onoff");
+    }
     unavailable: local ? false : (!st || st.state === "unavailable" || st.state === "unknown")
     height: 118 * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
@@ -28,13 +34,13 @@ Tile {
         anchors { left: badge.right; leftMargin: 10 * Theme.u; right: parent.right; rightMargin: Theme.pad; verticalCenter: badge.verticalCenter }
         Label { width: parent.width; text: t.name; size: 15; font.weight: Font.DemiBold; elide: Text.ElideRight }
         Label { width: parent.width; size: 14; color: t.on ? Theme.amber : Theme.textDim
-                text: (t.unavailable ? "Unavailable" : (t.on ? "On · " + Math.round(t.level * 100) + "%" : "Off"))
+                text: (t.unavailable ? "Unavailable" : (t.on ? (t.dims ? "On · " + Math.round(t.level * 100) + "%" : "On") : "Off"))
                       + (t.local ? " · this switch" : "") }
     }
     Bar {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.pad }
         value: t.level
-        visible: !t.unavailable
+        visible: !t.unavailable && t.dims
         onTapped: t.tapped()
         onCommitted: function (v) {
             if (t.local) Panel.setLevel(v);

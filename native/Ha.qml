@@ -143,6 +143,7 @@ Item {
     // type "daily" falls back to "twice_daily" (e.g. NWS), merged into one entry per day with
     // temperature = daytime high and templow = night low.
     function getForecast(entityId, type, cb) {
+        if (!entityId) return cb([]);    // no weather entity (yet): HA logs an error for an empty target
         function req(t, done) {
             var id = send({ type: "call_service", domain: "weather", service: "get_forecasts",
                             service_data: { type: t }, target: { entity_id: entityId }, return_response: true },

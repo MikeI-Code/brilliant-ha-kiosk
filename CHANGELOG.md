@@ -25,6 +25,10 @@ These changes will be part of the next stable release.
   `intensity` variable, and the bridge kept retrying to read it instead of starting its local
   server. It is now controlled as an on/off load, and Home Assistant gets a **Wired light**
   without brightness. Any other load the bridge can't make sense of no longer holds up the start.
+- **Light tiles for on/off lights no longer show a brightness bar or percentage** (#31).
+- **The full-screen weather page loads its forecast again** (#31). It asked for the forecast before
+  its weather entity was set, so it stayed empty and Home Assistant logged "Entity ID is an invalid
+  entity ID". The kiosk also never sends a forecast request without an entity now.
 
 ## [v1.7.3](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.3) — 2026-12-19 — Motion wake fix
 
