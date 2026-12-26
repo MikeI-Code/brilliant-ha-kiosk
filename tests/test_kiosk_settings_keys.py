@@ -28,12 +28,14 @@ def _documented_keys() -> set[str]:
 
 
 def _qml_file_keys() -> set[str]:
-    """Keys the QML UI parses straight out of kiosk.env with a regex."""
+    """Keys the QML UI looks up in what Ha.parseEnv / Ha.settings made of the settings files."""
     keys: set[str] = set()
     for qml in (ROOT / "native").glob("*.qml"):
-        # e.g.  /^\s*WEATHER_FX\s*=\s*"?(off|sky|full)/mi.exec(Ha.readFile(".../kiosk.env"))
-        pattern = re.escape("^\\s*") + r"([A-Z][A-Z0-9_]+)" + re.escape("\\s*=")
-        keys |= set(re.findall(pattern, qml.read_text(encoding="utf-8")))
+        code = re.sub(r"//.*", "", qml.read_text(encoding="utf-8"))
+        # conf.TEXT_SCALE, Ha.parseEnv(...).WEATHER_FX, Ha.setting("CAPTURE_LIVE_VIEW", ...),
+        # env("DOORBELL", ...)
+        keys |= set(re.findall(r"(?:\bconf|\))\.([A-Z][A-Z0-9_]+)\b", code))
+        keys |= set(re.findall(r"\b(?:setting|env)\(\"([A-Z][A-Z0-9_]+)\"", code))
     return keys
 
 
@@ -51,7 +53,69 @@ def test_documented_settings_are_allowed() -> None:
     assert {k for k in _documented_keys() if not _allowed(k, keys)} == set()
 
 
+def test_the_list_in_the_integration_guide_is_the_one_of_the_tool() -> None:
+    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
+    block = re.search(r"```\n(KIOSK_MODE HA_URL .*?)```", text, re.S)
+    assert block
+    assert set(block[1].split()) == _setup_keys()
+
+
+def test_the_manual_names_every_setting() -> None:
+    text = (ROOT / "docs" / "MANUAL.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", text))
+    for_debugging = {"SLIDER_DEBUG", "SLIDER_SLOTS"}
+    assert _setup_keys() - named - for_debugging == set()
+
+
 def test_settings_read_by_the_ui_are_allowed() -> None:
     found = _qml_file_keys()
-    assert "WEATHER_FX" in found  # the scan itself works
+    # the scan itself works: one key of each way of looking a setting up
+    assert {"WEATHER_FX", "TEXT_SCALE", "CAPTURE_LIVE_VIEW", "DOORBELL", "HA_URL"} <= found
     assert found - _setup_keys() == set()
+
+
+# Read from the environment by a service, but not a setting of kiosk.env: where the tests put their
+# own gst-inspect.
+INTERNAL = {"GST_INSPECT"}
+
+
+def _script_keys() -> set[str]:
+    """What the services and scripts look up: env.get("X"), ENV["X"], _env_int(env, "X"), ${X:-1}."""
+    keys: set[str] = set()
+    for path in sorted((ROOT / "kiosk").iterdir()):
+        if path.suffix == ".py":
+            code = path.read_text(encoding="utf-8")
+            keys |= set(
+                re.findall(r"\b(?:env|ENV|cfg|settings|e)\.get\(\"([A-Z][A-Z0-9_]+)\"", code)
+            )
+            keys |= set(re.findall(r"\bENV\[\"([A-Z][A-Z0-9_]+)\"\]", code))
+            keys |= set(
+                re.findall(r"\b(?:_env_int|_zero_or|flag)\((?:env, )?\"([A-Z][A-Z0-9_]+)\"", code)
+            )
+        elif path.suffix == ".sh":
+            code = path.read_text(encoding="utf-8")
+            keys |= {
+                k
+                for k, own in re.findall(r"^([A-Z][A-Z0-9_]+)=\$\{([A-Z0-9_]+):-", code, re.M)
+                if k == own
+            }
+            keys |= {
+                k
+                for k, own in re.findall(
+                    r'^([A-Z][A-Z0-9_]+)=\$\(whole "\$([A-Z0-9_]+)"', code, re.M
+                )
+                if k == own
+            }
+    return keys
+
+
+def test_settings_read_by_the_services_are_allowed() -> None:
+    keys, found = _setup_keys(), _script_keys()
+    assert {
+        "IDLE_DIM_SECS",
+        "MOTION_STAY_SCORE",
+        "CAPTURE_LIVE_FPS",
+        "ALLOW_MIC",
+        "SWAP_MB",
+    } <= found
+    assert {k for k in found if not _allowed(k, keys)} == INTERNAL

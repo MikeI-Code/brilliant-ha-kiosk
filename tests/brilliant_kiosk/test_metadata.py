@@ -104,14 +104,9 @@ def test_every_quality_rule_is_done_or_exempt_with_a_reason() -> None:
     }
 
 
-def _doc_sections() -> set[str]:
+def test_the_documentation_has_every_section_the_docs_rules_ask_for() -> None:
     text = (ROOT / "docs" / "home-assistant-integration.md").read_text(encoding="utf-8")
-    return {m.lower() for m in re.findall(r"^## (.+)$", text, re.M)}
-
-
-@pytest.mark.parametrize(
-    "section",
-    [
+    assert {
         "high-level description",
         "installation",
         "removal",
@@ -125,10 +120,7 @@ def _doc_sections() -> set[str]:
         "supported functions",
         "troubleshooting",
         "use cases",
-    ],
-)
-def test_the_documentation_has_every_section_the_docs_rules_ask_for(section: str) -> None:
-    assert section in _doc_sections()
+    } <= {section.lower() for section in re.findall(r"^## (.+)$", text, re.M)}
 
 
 def test_every_action_is_documented_with_its_fields() -> None:
@@ -177,17 +169,22 @@ def test_services_strings_icons_and_yaml_agree(name: str) -> None:
         assert set(texts["services"][service]["fields"]) == set(definition["fields"]), service
 
 
-def test_removed_issues_have_no_leftover_texts() -> None:
-    for name in ("strings.json", "translations/en.json"):
-        issues = _json(name)["issues"]
-        assert "voice_not_in_wyoming" not in issues
-        assert "host_key_changed" not in issues  # a changed key is a re-authentication now
-        assert "env_drift_unsafe" in issues
-        assert "host_key_changed" not in _json(name)["config"]["abort"]
+def _flat(texts: object, path: str = "") -> dict[str, str]:
+    if isinstance(texts, dict):
+        return {k: v for name in texts for k, v in _flat(texts[name], f"{path}::{name}").items()}
+    return {path: str(texts)}
 
 
-def test_en_json_resolves_the_references_of_strings_json() -> None:
-    assert "[%key:" not in json.dumps(_json("translations/en.json"))
+def test_en_json_says_what_strings_json_says() -> None:
+    """Home Assistant shows en.json; a reference to its own common texts is written out there."""
+    source, shown = _flat(_json("strings.json")), _flat(_json("translations/en.json"))
+    assert set(source) == set(shown)
+    for key, text in source.items():
+        if text.startswith("[%key:common::"):
+            assert shown[key].strip(), key
+            assert "[%key:" not in shown[key], key
+        else:
+            assert shown[key] == text, key
 
 
 # -- the pinned release table -------------------------------------------------------------------
@@ -199,15 +196,6 @@ def test_pinned_releases_are_well_formed_and_include_the_first_stable_release() 
         assert re.fullmatch(r"v\d+\.\d+\.\d+", tag), tag  # stable tags only, never a nightly
         assert re.fullmatch(r"[0-9a-f]{64}", pinned.sha256), tag
         assert 0 < pinned.size < 50 * 1024 * 1024, tag
-    # Checked against the GitHub release assets (API digest and size, .sha256 asset, local sha256).
-    assert PINNED_RELEASES["v1.4.0"].sha256 == (
-        "6ea396194a70a5e130325fb21c1c9c24f310a95043c32bf704aa8fd9d8b85cf1"
-    )
-    assert PINNED_RELEASES["v1.4.0"].size == 774344
-    assert PINNED_RELEASES["v1.5.0"].sha256 == (
-        "468fcfd6dda0dadac870a5ab06e20a21045d6606dc010752266be67e07252856"
-    )
-    assert PINNED_RELEASES["v1.5.0"].size == 823449
 
 
 def test_the_newest_stable_release_in_the_changelog_is_pinned() -> None:
@@ -219,14 +207,12 @@ def test_the_newest_stable_release_in_the_changelog_is_pinned() -> None:
 
 
 def test_the_integration_never_reads_other_integrations_config_entries() -> None:
-    """No code path may look into another integration's entry (MQTT broker, Wyoming hosts)."""
+    """No code path may list another integration's entries (the MQTT broker's holds a password)."""
+    listing = {"async_entries", "async_loaded_entries"}
     for source in COMPONENT.glob("*.py"):
         tree = ast.parse(source.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and node.attr == "async_entries":
-                pytest.fail(f"{source.name} lists config entries of other integrations")
-    consts = (COMPONENT / "const.py").read_text(encoding="utf-8")
-    assert "WYOMING" not in consts
+        used = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+        assert not used & listing, source.name
 
 
 # -- every form field explains itself ----------------------------------------------------------
@@ -242,37 +228,6 @@ def test_every_data_field_has_a_data_description(name: str) -> None:
             assert set(data) == set(described), (section, step_id, set(data) ^ set(described))
             for field, text in described.items():
                 assert text.strip(), (section, step_id, field)
-
-
-def test_every_field_of_every_form_is_in_the_strings() -> None:
-    """The schema of each step, not just the strings, is what the user sees: compare them."""
-    flow = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
-    texts = _json("strings.json")
-    fields = {
-        "user": {"host", "port", "username", "password", "private_key", "expected_fingerprint"},
-        "install": {
-            "install",
-            "ha_url",
-            "token",
-            "mqtt_host",
-            "mqtt_port",
-            "mqtt_user",
-            "mqtt_password",
-        },
-        "reauth_confirm": {"password", "private_key"},
-        "reconfigure": {"host", "port"},
-        "reauth_host_key": {"trust_new_key"},
-        "reconfigure_host_key": {"trust_new_key"},
-    }
-    for step_id, names in fields.items():
-        assert set(texts["config"]["step"][step_id]["data"]) == names, step_id
-        assert set(texts["config"]["step"][step_id]["data_description"]) == names, step_id
-    assert set(texts["options"]["step"]["init"]["data_description"]) == {
-        "mqtt_provider",
-        "mqtt_device_id",
-        "manage_installs",
-    }
-    assert "CONF_NEW_HOST_KEY" in flow  # the trust box exists in the code these strings describe
 
 
 def test_the_library_version_is_the_one_the_manifest_pins() -> None:

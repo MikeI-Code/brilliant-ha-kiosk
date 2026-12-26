@@ -74,6 +74,7 @@ async def test_first_refresh_failures(
     entry = make_entry()
     await setup_entry_no_assert(hass, entry)
     assert entry.state is state
+    assert [c.is_open for c in panel.connections] == [False]
     if state is ConfigEntryState.SETUP_ERROR:
         flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
         assert any(flow["context"]["source"] == "reauth" for flow in flows)
@@ -127,6 +128,8 @@ async def test_one_poll_is_one_library_call(hass, panel: MagicMock, releases: Ma
     for name in ("health", "get_settings", "env_drift", "setup_status"):
         getattr(panel, name).assert_not_called()
     assert entry.runtime_data.update_interval == timedelta(seconds=60)
+    # GitHub allows 60 requests per hour, and one look at the releases is two of them.
+    assert entry.runtime_data.releases.update_interval >= timedelta(hours=1)
 
 
 async def test_the_newest_stable_release_is_found_when_the_first_page_has_none(
@@ -159,32 +162,6 @@ async def test_release_failure_is_not_fatal(hass, panel: MagicMock, releases: Ma
     await setup_entry(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.releases.last_update_success is False
-
-
-async def test_other_integrations_config_entries_are_never_read(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    """No Wyoming lookup and no voice repair: a panel with the voice satellite on raises nothing."""
-    panel.get_settings.return_value = {"KIOSK_MQTT": "1", "KIOSK_VOICE": "1"}
-    wyoming = MockConfigEntry(domain="wyoming", data={"host": "10.9.9.9", "port": 10700})
-    wyoming.add_to_hass(hass)
-    entry = make_entry()
-    asked: list[str | None] = []
-    real = hass.config_entries.async_entries
-
-    def spy(domain: str | None = None, *args, **kwargs):
-        asked.append(domain)
-        return real(domain, *args, **kwargs)
-
-    hass.config_entries.async_entries = spy  # type: ignore[method-assign]
-    await setup_entry(hass, entry)
-    await entry.runtime_data.async_refresh()
-    assert "wyoming" not in asked
-    assert not [
-        issue
-        for (domain, issue_id), issue in ir.async_get(hass).issues.items()
-        if domain == DOMAIN and issue_id.startswith("voice_not_in_wyoming")
-    ]
 
 
 async def test_host_key_change_starts_reauth_not_a_repair_issue(
@@ -597,9 +574,11 @@ async def test_options_change_reloads_only_for_real_changes(
     hass.config_entries.async_update_entry(entry, options={**entry.options, "channel": "nightly"})
     await hass.async_block_till_done()
     assert entry.runtime_data is first  # a channel change does not reload
+    panel.set_env.assert_not_awaited()
 
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "manage_installs": False}
     )
     await hass.async_block_till_done()
     assert entry.runtime_data is not first
+    panel.set_env.assert_not_awaited()  # the provider is as it was: nothing for the panel

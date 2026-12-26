@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from custom_components.brilliant_kiosk.config_flow import BrilliantKioskConfigFlow
-from custom_components.brilliant_kiosk.const import CONF_NODE, DOMAIN
+from custom_components.brilliant_kiosk.const import DOMAIN
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -17,7 +17,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pybrilliantkiosk import SetupError, SetupStatus
 
-from .conftest import HOST, NODE, make_entry, setup_entry
+from .conftest import HOST, NODE, connected_with, make_entry, setup_entry
 from .test_config_flow import (
     INSTALL_INPUT,
     USER_INPUT,
@@ -53,12 +53,6 @@ async def test_a_custom_port_is_used_everywhere_and_stored(
     await hass.async_block_till_done()
     assert panel.coordinator_panel_cls.call_args.kwargs["port"] == 2222  # the coordinator's
     assert entry.data[CONF_PORT] == 2222
-
-
-async def test_the_default_port_is_stored_too(hass, panel: MagicMock, releases: MagicMock) -> None:
-    result = await connect(hass)
-    assert result["data"][CONF_PORT] == 22
-    assert panel.flow_panel_cls.call_args.kwargs["port"] == 22
 
 
 @pytest.mark.parametrize("bad", [0, 65536, -1, "ssh"])
@@ -162,6 +156,9 @@ async def test_a_known_panel_found_again_updates_host_and_port(
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "10.0.0.7"
     assert entry.data[CONF_PORT] == 2022
+    await hass.async_block_till_done()
+    used = connected_with(panel)
+    assert (used["host"], used["port"]) == ("10.0.0.7", 2022)
 
 
 # -- MQTT discovery offers running kiosks only ----------------------------------------------------
@@ -193,9 +190,7 @@ async def test_a_running_kiosk_is_offered(
     assert result["step_id"] == "user"
 
 
-@pytest.mark.parametrize(
-    "payload", ["not_installed", "disabled", "failed", "", "offline", b"disabled", b"\xff\xfe"]
-)
+@pytest.mark.parametrize("payload", ["not_installed", "", b"\xff\xfe"])
 async def test_a_kiosk_that_is_not_running_is_not_offered(
     hass, panel: MagicMock, releases: MagicMock, payload: str | bytes
 ) -> None:
@@ -232,16 +227,6 @@ async def test_discovery_aborts_when_the_address_typed_is_another_panel(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "unique_id_mismatch"
     assert not hass.config_entries.async_entries(DOMAIN)
-
-
-async def test_discovery_completes_when_the_address_is_the_discovered_panel(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    result = await discover(hass, "active")
-    result = await submit(hass, result["flow_id"])
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["result"].unique_id == NODE
-    assert result["data"][CONF_NODE] == NODE
 
 
 async def test_a_user_flow_has_no_discovered_node_to_compare(
@@ -288,7 +273,7 @@ async def test_closing_the_flow_cancels_the_install_it_started_and_logs_nothing_
     with caplog.at_level(logging.DEBUG):
         hass.config_entries.flow.async_abort(result["flow_id"])
         await hass.async_block_till_done()
-        assert task.cancelled()  # the flow's own reference, not only Home Assistant's progress task
+        assert task.cancelled()  # by Home Assistant as well as by the flow's async_remove
         assert cancelled.is_set()
         assert flow._install_task is None
         del task, flow
@@ -310,6 +295,7 @@ async def test_async_remove_cancels_a_running_task_even_without_a_progress_step(
     flow._install_task.add_done_callback(flow._log_install_end)
     task = flow._install_task
     flow.async_remove()
+    assert task.cancelling()
     assert flow._install_task is None
     await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled()

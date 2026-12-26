@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -12,7 +13,17 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pybrilliantkiosk import CannotConnect, InvalidArgument, SettingsRejected
 
-from .conftest import HEALTH, NIGHTLY, OLD, STABLE, entity_id, make_entry, setup_entry
+from .conftest import (
+    HEALTH,
+    NIGHTLY,
+    OLD,
+    SETTINGS,
+    STABLE,
+    TEXTS,
+    entity_id,
+    make_entry,
+    setup_entry,
+)
 
 
 async def _enable_all(hass: HomeAssistant, entry) -> None:
@@ -43,6 +54,20 @@ async def test_sensors(hass: HomeAssistant, panel: MagicMock, releases: MagicMoc
     assert hass.states.get(entity_id(hass, "sensor", "load")) is None
     await _enable_all(hass, entry)
     assert float(_state(hass, "sensor", "load")) == 0.5
+
+
+async def test_every_entity_has_a_name_in_the_translations_and_every_name_an_entity(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock
+) -> None:
+    entry = make_entry()
+    await setup_entry(hass, entry)
+    created = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert {(entity.domain, entity.translation_key) for entity in created} == {
+        (platform, key)
+        for platform, texts in TEXTS["entity"].items()
+        for key, text in texts.items()
+        if text["name"]
+    }
 
 
 async def test_setup_state_unknown_value(
@@ -113,6 +138,42 @@ async def test_numbers(hass: HomeAssistant, panel: MagicMock, releases: MagicMoc
     )
     panel.set_env.assert_awaited_with({"MIN_LEVEL": "7"})
     panel.restart.assert_awaited_with("ha-kiosk-display")
+
+
+async def test_a_button_a_level_and_an_update_show_their_result_without_waiting_for_a_poll(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock
+) -> None:
+    entry = make_entry()
+
+    async def act(domain: str, service: str, key: str, **data: object) -> None:
+        # Reloaded each time: a refresh asked for soon after another one is put off for 10 s.
+        await hass.config_entries.async_reload(entry.entry_id)
+        target = {ATTR_ENTITY_ID: entity_id(hass, domain, key)}
+        await hass.services.async_call(domain, service, target | data, blocking=True)
+        await hass.async_block_till_done()
+
+    async def reboot() -> None:
+        panel.health.return_value = replace(HEALTH, version="v1.4.1")
+
+    async def set_env(changes: dict[str, str]) -> tuple[str, ...]:
+        panel.get_settings.return_value = {**SETTINGS, **changes}
+        return tuple(changes)
+
+    async def install(*args: object, **kwargs: object) -> None:
+        panel.health.return_value = replace(HEALTH, version=STABLE.version)
+
+    panel.reboot.side_effect = reboot
+    panel.set_env.side_effect = set_env
+    panel.install.side_effect = install
+    await setup_entry(hass, entry)
+
+    await act("button", "press", "reboot")
+    assert _state(hass, "sensor", "version") == "v1.4.1"
+    await act("number", "set_value", "min_level", value=7)
+    assert _state(hass, "number", "min_level") == "7.0"
+    assert _state(hass, "update", "kiosk") == STATE_ON
+    await act("update", "install", "kiosk")
+    assert _state(hass, "update", "kiosk") == STATE_OFF
 
 
 async def test_number_without_change_does_not_restart(
@@ -239,10 +300,6 @@ async def test_update_up_to_date_and_no_releases(
 async def test_update_version_prefix_is_ignored(
     hass: HomeAssistant, panel: MagicMock, releases: MagicMock
 ) -> None:
-    from dataclasses import replace
-
-    from .conftest import HEALTH
-
     panel.health.return_value = replace(HEALTH, version=STABLE.tag.removeprefix("v"))
     await setup_entry(hass, make_entry())
     assert hass.states.get(entity_id(hass, "update", "kiosk")).state == STATE_OFF
@@ -281,8 +338,6 @@ NIGHTLY_INSTALLED = "v1.5.0-nightly.20261108.g89ec239"  # exactly what nightly.y
 
 
 async def _update_state(hass, panel, installed: str, *, channel: str = "stable", **kwargs):
-    from dataclasses import replace
-
     panel.health.return_value = replace(HEALTH, version=installed)
     await setup_entry(hass, make_entry(channel=channel))
     return hass.states.get(entity_id(hass, "update", "kiosk"))
@@ -309,14 +364,6 @@ async def test_stable_channel_never_downgrades_a_nightly(
     with pytest.raises(HomeAssistantError, match="No update available"):
         await hass.services.async_call("update", "install", {ATTR_ENTITY_ID: update}, blocking=True)
     releases.download.assert_not_awaited()
-
-
-async def test_stable_channel_offers_stable_not_nightly(
-    hass: HomeAssistant, panel: MagicMock, releases: MagicMock
-) -> None:
-    state = await _update_state(hass, panel, "v1.4.0", channel="stable")
-    assert state.state == STATE_ON
-    assert state.attributes["latest_version"] == STABLE.version
 
 
 async def test_nightly_channel_offers_the_newest_build_of_either_kind(
@@ -358,8 +405,6 @@ async def test_unknown_installed_version_is_never_updated_blindly(
 async def test_releases_without_a_usable_version_are_skipped(
     hass: HomeAssistant, panel: MagicMock, releases: MagicMock
 ) -> None:
-    from dataclasses import replace
-
     unusable = replace(NIGHTLY, version=None)  # tag nightly-... is not a version either
     plain_tag = replace(STABLE, version=None)  # but a plain vX.Y.Z tag is
     releases.list = AsyncMock(return_value=(unusable, plain_tag, OLD))

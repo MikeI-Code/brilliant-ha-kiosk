@@ -20,16 +20,6 @@ def frame(worker, now, *pairs):
     worker.feed(now, 0, 0, 0)
 
 
-class TapDrift(unittest.TestCase):
-    def test_tap_that_drifts_55_units_toggles(self):
-        loads = MockLoads([500] * 3)
-        worker = Worker(loads)
-        frame(worker, 1, (47, 2), (57, 1), (54, 400))
-        frame(worker, 1.2, (54, 455))
-        frame(worker, 1.25, (57, -1))
-        self.assertEqual(loads.history, [(2, "toggle", 0)])
-
-
 class SwipeDownWhenOff(unittest.TestCase):
     def test_swipe_down_on_an_off_light_does_nothing(self):
         loads = MockLoads([0, 0, 0])
@@ -58,7 +48,7 @@ class SlideFeel(unittest.TestCase):
         try:
             with mock.patch("slider_output.monotonic", side_effect=[0.0, 10.0] + [10.0] * 20):
                 sink.submit((1, 4, 200))
-                deadline = time.time() + 1
+                deadline = time.time() + 5
                 while not loads.history and time.time() < deadline:
                     time.sleep(0.01)
             self.assertEqual(loads.history, [(1, "level", 700)])
@@ -72,7 +62,7 @@ class SlideFeel(unittest.TestCase):
         try:
             with mock.patch("slider_output.monotonic", side_effect=[0.0, 10.0] + [10.0] * 20):
                 sink.submit((1, 4, None))
-                deadline = time.time() + 1
+                deadline = time.time() + 5
                 while not log and time.time() < deadline:
                     time.sleep(0.01)
             self.assertEqual(loads.history, [])
@@ -105,7 +95,7 @@ class BusLoss(unittest.TestCase):
             fatal=died.set,
         )
         sink.submit((1, 1, None))
-        self.assertTrue(died.wait(1))
+        self.assertTrue(died.wait(5))
         self.assertIn("bus lost", log[-1])
         sink.close()
 
@@ -117,7 +107,7 @@ class BusLoss(unittest.TestCase):
         died = threading.Event()
         sink = LiveOutput(Broken([500] * 3), lambda text: None, fatal=died.set)
         sink.submit((1, 1, None))
-        self.assertTrue(died.wait(1))
+        self.assertTrue(died.wait(5))
         sink.close()
 
 

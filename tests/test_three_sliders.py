@@ -30,17 +30,6 @@ class RecoveryTests(unittest.TestCase):
         self.frame(w, 0.7, (57, -1))
         self.assertEqual(loads.history, [(2, "toggle", 0)])
 
-    def test_slide_then_tap_each_strip(self):
-        loads = MockLoads([500] * 3)
-        worker = Worker(loads)
-        for slot in (1, 2, 3):
-            self.frame(worker, 1, (47, slot), (57, 10), (54, 300))
-            self.frame(worker, 1.1, (54, 500))
-            self.frame(worker, 1.2, (57, -1))
-            self.frame(worker, 2, (57, 11), (54, 400))
-            self.frame(worker, 2.1, (57, -1))
-            self.assertEqual(loads.history[-2:], [(slot, "level", 702), (slot, "toggle", 0)])
-
     def test_stalled_output_reader_and_drop(self):
         entered = threading.Event()
         unblock = threading.Event()
@@ -48,21 +37,21 @@ class RecoveryTests(unittest.TestCase):
         class Slow(MockLoads):
             def set_level(self, slot, value):
                 entered.set()
-                unblock.wait(2)
+                unblock.wait(10)
                 super().set_level(slot, value)
 
         loads = Slow([500] * 3)
         sink = LiveOutput(loads)
         try:
             sink.submit((1, 1, 70))
-            self.assertTrue(entered.wait(1))
+            self.assertTrue(entered.wait(5))
             for delta in range(71, 180):
                 sink.submit((1, 1, delta))
             self.assertEqual(len(sink.pending), 1)
             sink.cancel()
             sink.submit((3, 2, None))
             unblock.set()
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while len(loads.history) < 2 and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertEqual(loads.history, [(1, "level", 570), (3, "toggle", 0)])

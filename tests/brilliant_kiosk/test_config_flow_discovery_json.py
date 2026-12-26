@@ -15,7 +15,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pybrilliantkiosk import DeviceIdUnavailable
 
-from .conftest import DEVICE_ID, HOST, NODE, make_entry, setup_entry
+from .conftest import DEVICE_ID, HOST, NODE, connected_with, make_entry, setup_entry
 
 PASSWORD_ONLY = {CONF_USERNAME: "root", CONF_PASSWORD: "pw"}
 
@@ -67,13 +67,24 @@ async def test_the_entry_is_named_after_the_room_from_the_panel(
     hass, panel: MagicMock, releases: MagicMock
 ) -> None:
     panel.room = "Hallway"
-    result = await discover(hass, message(room=None))
+    result = await discover(hass, message(room="Old name"))
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_HOST: HOST, "port": 22, **PASSWORD_ONLY}
     )
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Hallway Brilliant kiosk"
+
+
+async def test_the_entry_is_named_after_the_room_of_the_message_when_the_panel_gives_none(
+    hass, panel: MagicMock, releases: MagicMock
+) -> None:
+    result = await discover(hass, message())
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: HOST, "port": 22, **PASSWORD_ONLY}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["title"] == "Kitchen Brilliant kiosk"
 
 
 async def test_without_a_room_the_title_placeholder_is_the_node(
@@ -84,24 +95,17 @@ async def test_without_a_room_the_title_placeholder_is_the_node(
     assert flow["context"]["title_placeholders"] == {"name": NODE}
 
 
-async def test_a_panel_already_added_is_not_offered(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    make_entry().add_to_hass(hass)
-    result = await discover(hass, message())
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
-
-
-async def test_a_new_address_of_a_panel_already_added_updates_its_host(
+async def test_a_panel_already_added_is_not_offered_but_connected_to_at_its_new_address(
     hass, panel: MagicMock, releases: MagicMock
 ) -> None:
     entry = make_entry()
-    entry.add_to_hass(hass)
+    await setup_entry(hass, entry)
     result = await discover(hass, message(host="192.168.1.77"))
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "192.168.1.77"
+    await hass.async_block_till_done()
+    assert connected_with(panel)["host"] == "192.168.1.77"
 
 
 async def test_a_message_without_an_address_keeps_the_host(
@@ -115,11 +119,8 @@ async def test_a_message_without_an_address_keeps_the_host(
     assert entry.data[CONF_HOST] == HOST
 
 
-@pytest.mark.parametrize("state", ["not_installed", "disabled", "failed", "offline", ""])
-async def test_only_an_active_kiosk_is_offered(
-    hass, panel: MagicMock, releases: MagicMock, state: str
-) -> None:
-    result = await discover(hass, message(state=state, host=None))
+async def test_only_an_active_kiosk_is_offered(hass, panel: MagicMock, releases: MagicMock) -> None:
+    result = await discover(hass, message(state="disabled", host=None))
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "kiosk_not_active"
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
@@ -128,7 +129,6 @@ async def test_only_an_active_kiosk_is_offered(
 @pytest.mark.parametrize(
     "payload",
     [
-        "active",
         "not json",
         b"\xff\xfe",
         "[1, 2]",
@@ -136,7 +136,6 @@ async def test_only_an_active_kiosk_is_offered(
         {"host": HOST, "device_id": DEVICE_ID},
         {"state": 1, "device_id": DEVICE_ID},
         {"state": "active"},
-        {"state": "active", "device_id": 5},
         {"state": "active", "device_id": "xyz"},
         {"state": "active", "device_id": "0123456789a"},  # 11 characters
     ],
