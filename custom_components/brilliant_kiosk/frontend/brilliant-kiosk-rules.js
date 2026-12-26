@@ -133,7 +133,7 @@ export const SECTIONS = [
         options: {
           kiosk: "Controls right away",
           screensaver: "Photos until touched",
-          screensaver_then_kiosk: "Photos first, then controls if motion continues",
+          screensaver_then_kiosk: "Photos, then controls if motion continues",
         },
         hint: motionStory,
       },
