@@ -63,10 +63,8 @@ CPU_SLEEP_GOV=${CPU_SLEEP_GOV:-powersave}
 # Wake when someone walks up (faceplate motion sensor): day (default), always, or off
 MOTION_WAKE=${MOTION_WAKE:-day}
 # MOTION_ENDS_SCREENSAVER=1: motion also ends the photo screensaver (off by default, see
-# motion_wake_allowed). With MOTION_KEEPS_OPEN=0 motion in the first MOTION_SCREENSAVER_GRACE
-# seconds of it is ignored.
+# motion_wake_allowed).
 MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
-MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # IDLE_BRIGHTNESS: how bright the idle screen (the screensaver, or the dimmed screen with
 # SCREENSAVER=0) is while nobody is around, outside the night hours, in percent of its usual
 # brightness. 100 (default) = lit as always, 0 = off until someone walks up or touches it,
@@ -133,7 +131,6 @@ esac
 # MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 (default) = only a touch does.
 # Movement that may wake the screen does so again as soon as it has gone off or dimmed.
 MOTION_KEEPS_OPEN=${MOTION_KEEPS_OPEN:-0}
-MOTION_SCREENSAVER_GRACE=$(whole "$MOTION_SCREENSAVER_GRACE" 60)
 STAGED=$SAVER; [ "$IDLE_BRIGHTNESS" != 100 ] && STAGED=1
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
 # from the sun and ROOM_LIGHTS in HA, see ha-kiosk-ambient.py). Re-evaluated every AMBIENT_SECS.
@@ -394,19 +391,15 @@ brilliant_screen_on() {
 # Motion only wakes a dark or dimmed screen. The photo screensaver is itself the idle display, and
 # Brilliant's screen motion detection fires every few seconds near a lit panel, so letting motion
 # end the screensaver meant it never showed (v1.7.1). A touch still ends it.
-# MOTION_ENDS_SCREENSAVER=1 lets motion end it too, but only after MOTION_SCREENSAVER_GRACE seconds,
-# so the motion of whoever just walked away cannot end it at once (#28). With MOTION_KEEPS_OPEN=1
-# the photos start only once there is no movement: nothing to wait for.
-# Neither applies where MOTION_SHOWS has motion show the screensaver first ($SAVER), nor to an
-# idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
-PHOTOS_SINCE=0
+# MOTION_ENDS_SCREENSAVER=1 lets motion end it too (#28). With MOTION_KEEPS_OPEN=1 the photos start
+# only once there is no movement.
+# That setting does not matter where MOTION_SHOWS has motion show the screensaver first ($SAVER),
+# nor to an idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
 # $wake_ok keeps the answer for the rest of the pass (the idle loop's step).
 motion_wake_allowed() {  # motion_wake_allowed <idle state>
     wake_ok=""
     if [ "$1" = photos ] && [ -z "$SAVER" ]; then
         [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
-        [ "$MOTION_KEEPS_OPEN" = 1 ] ||
-            [ $(( $(date +%s) - PHOTOS_SINCE )) -ge "$MOTION_SCREENSAVER_GRACE" ] || return 1
     fi
     case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
     wake_ok=1
@@ -480,7 +473,7 @@ saver_stage() {
                 PASS_T=""               # a moment on: the time is asked for again from here
                 presence_signal; p=$got
             fi
-            cur=$SAVER; set_state "$cur"; PHOTOS_SINCE=0
+            cur=$SAVER; set_state "$cur"
         fi
         # The readings are judged on the pass that lit the screensaver too: by the next one a
         # short strong movement may be several readings back.
@@ -494,7 +487,7 @@ saver_stage() {
     [ "$age" -ge 0 ] && [ "$age" -lt 3 ] && step=1
     quiet=$((t - seen_at))              # (below 0: the clock was set back)
     if [ "$cur" != "$rest" ] && { [ "$quiet" -ge "$MOTION_CLEAR_SECS" ] || [ "$quiet" -lt 0 ]; }; then
-        cur=$rest; set_state "$cur"; PHOTOS_SINCE=$t
+        cur=$rest; set_state "$cur"
     fi
     return 0
 }
@@ -544,14 +537,14 @@ while true; do
     # pick up newly synced photos, wherever the screensaver shows now or motion may light it
     case "$cur:$SCREENSAVER:$SAVER" in photos:*|dimmed:1:*|*:photos) build_photos ;; esac
     set_state "$cur"
-    PHOTOS_SINCE=$(date +%s)
+    idle_at=$(date +%s)
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     # wake_at is not read again here: a request made while the screen was going idle still
     # wakes it on the first pass below.
     if [ -z "$STAGED" ]; then was_on=0; brilliant_screen_on && was_on=1; motion_signal; motion_at=$got; fi
     n=0; step=2
     if [ -n "$SAVER" ]; then
-        seen_at=$PHOTOS_SINCE; presence_signal; pres_at=$got
+        seen_at=$idle_at; presence_signal; pres_at=$got
         pres_held=$(held_of $pres_at); pres_motion=$motion_at; moved_at=0
         night=0; is_night && night=1
     fi
@@ -596,7 +589,7 @@ while true; do
                 motion_wake_allowed "$SAVER" && [ $(( ${PASS_T:-$(date +%s)} - seen_at )) -lt "$MOTION_CLEAR_SECS" ]; }; then
             cur=$nxt
         fi
-        rest=$nxt; set_state "$cur"; PHOTOS_SINCE=$(date +%s)
+        rest=$nxt; set_state "$cur"
     done
     PASS_T=""
 done

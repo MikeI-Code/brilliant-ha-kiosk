@@ -138,8 +138,8 @@ def _display(tmp_path: Path, settings: str, waits: list[str], shell: str = "/bin
     """What the display manager does with ``settings`` over the scripted ``waits``: one line
     "<seconds since start> <state it set>" per change, plus its own log lines."""
     script = (
-        "SCREENSAVER=1; MOTION_WAKE=day; MOTION_ENDS_SCREENSAVER=0; MOTION_SCREENSAVER_GRACE=60\n"
-        f"{settings}\n{SETTINGS}\n{STUBS}\n{SIGNALS}\n{FUNCTIONS}\nPHOTOS_SINCE=0\n{LOOP}"
+        "SCREENSAVER=1; MOTION_WAKE=day; MOTION_ENDS_SCREENSAVER=0\n"
+        f"{settings}\n{SETTINGS}\n{STUBS}\n{SIGNALS}\n{FUNCTIONS}\n{LOOP}"
     )
     plan = tmp_path / "waits"
     plan.write_text("".join(f"{wait}\n" for wait in waits))
@@ -391,16 +391,18 @@ def test_the_night_is_dark_whatever_the_idle_brightness(tmp_path: Path) -> None:
 
 
 def test_a_lit_idle_screen_still_needs_motion_ends_screensaver(tmp_path: Path) -> None:
-    waits = [*IDLE, *_quiet(2), "none 5000:0:77 5", *_quiet(31), "none 9000:0:77 6", *IDLE]
-    assert _display(tmp_path, "", waits) == ["0 awake", "300 photos listed", "300 photos"]
+    waits = [*IDLE, *_quiet(2), "none 5000:0:77 5", *IDLE]
+    (tmp_path / "off").mkdir()
+    off = _display(tmp_path / "off", "", waits)
+    assert off == ["0 awake", "300 photos listed", "300 photos"]
     assert _display(tmp_path, "MOTION_ENDS_SCREENSAVER=1; MOTION_KEEPS_OPEN=0", waits) == [
         "0 awake",
         "300 photos listed",
-        "300 photos",  # the first movement falls into the grace
+        "300 photos",
         "display: motion",
-        "370 awake",
-        "670 photos listed",
-        "670 photos",
+        "306 awake",
+        "606 photos listed",
+        "606 photos",
     ]
 
 
@@ -949,14 +951,14 @@ def test_the_kiosk_ui_stays_as_long_as_there_is_movement(
         ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "180 asleep", 181),
         ("IDLE_BRIGHTNESS=0", "300 asleep", 301),
         ("NIGHT=1; MOTION_WAKE=always", "180 asleep", 181),
-        ("MOTION_ENDS_SCREENSAVER=1", "300 photos", 360),  # photos get their turn first
+        ("MOTION_ENDS_SCREENSAVER=1", "300 photos", 301),
     ],
 )
 def test_with_motion_keeps_open_off_the_kiosk_ui_closes_and_movement_wakes_the_screen_again(
     tmp_path: Path, settings: str, closed: str, again: int
 ) -> None:
     """Someone moves strongly all the time, each reading a new movement as well. The kiosk UI
-    closes in front of them, and only lit photos make movement wait (MOTION_SCREENSAVER_GRACE)."""
+    closes in front of them, and the next movement opens it again, over photos too."""
     waits = [*(f"none {n}000:{n}:100:100 {n}" for n in range(1, 160)), *_quiet(1)]
     lines = _display(tmp_path, f"HOLD_LOOK=5; MOTION_KEEPS_OPEN=0; {settings}", waits)
     changes = [x for x in lines if x[0].isdigit() and not x.endswith("listed")]
@@ -991,16 +993,12 @@ def test_a_touch_or_a_wake_request_starts_the_time_again_too(tmp_path: Path, use
 
 
 def test_movement_opens_the_kiosk_ui_again_right_after_it_closed(tmp_path: Path) -> None:
-    """Whatever MOTION_SCREENSAVER_GRACE says: that is for MOTION_ENDS_SCREENSAVER."""
     waits = [*IDLE, *_quiet(1), "none 9000:0:100 6", "none 9001:1:100:100 -", *IDLE]
-    for folder, grace in (("a", "60"), ("b", "1m")):
-        (tmp_path / folder).mkdir()
-        settings = f"MOTION_SHOWS=screensaver_then_kiosk; MOTION_SCREENSAVER_GRACE={grace}"
-        assert _display(tmp_path / folder, settings, waits)[2:5] == [
-            "300 photos",
-            "display: motion continues (score 60 or more in 2 readings)",
-            "305 awake",
-        ]
+    assert _display(tmp_path, "MOTION_SHOWS=screensaver_then_kiosk", waits)[2:5] == [
+        "300 photos",
+        "display: motion continues (score 60 or more in 2 readings)",
+        "305 awake",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1584,12 +1582,12 @@ def _by_entity(tmp_path: Path, shows: str, word: str, waits: list[str]) -> list[
         _shell_function("ha-kiosk-display.sh", name) for name in ("night_entity", "is_night")
     )
     script = (
-        "SCREENSAVER=1; MOTION_WAKE=day; MOTION_ENDS_SCREENSAVER=0; MOTION_SCREENSAVER_GRACE=60\n"
+        "SCREENSAVER=1; MOTION_WAKE=day; MOTION_ENDS_SCREENSAVER=0\n"
         f"MOTION_SHOWS={shows}\n{SETTINGS}\n{STUBS}\n{SIGNALS}\n{FUNCTIONS}\n"
         "NIGHT_SOURCE=entity; NIGHT_ENTITY=switch.night; NIGHT_ENTITY_STALE=120\n"
         f"SLEEP_FROM=2100; SLEEP_TO=0630\n{night}\n"
         'date() { echo "$CLOCK $1" >> "$D/dates"; case "$1" in +%s) echo "$CLOCK" ;; *) echo 1200 ;; esac; }\n'
-        f"PHOTOS_SINCE=0\n{LOOP}"
+        f"{LOOP}"
     )
     plan = tmp_path / "waits"
     plan.write_text("".join(f"{wait}\n" for wait in waits))

@@ -1455,8 +1455,8 @@ The **`ha-kiosk-display`** service owns the screen:
   touch opened too, also with `MOTION_WAKE=off` or `day`.
 
   With it off the kiosk UI can close in front of someone who is moving. Movement that may wake the
-  screen wakes it again right away. Only where **Motion ends screensaver** lets it end lit photos
-  do these show for `MOTION_SCREENSAVER_GRACE` (60 s) first.
+  screen wakes it again right away, and so does movement that may end lit photos
+  (**Motion ends screensaver**).
 
   With `screensaver` and `screensaver_then_kiosk` the screensaver also shows first after you
   have used the kiosk UI by day, until `MOTION_CLEAR_SECS` after the last movement. At night the
@@ -1586,8 +1586,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_COLOR` | `#000000` | For `STOCK_ART=color`: a color, or two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes) |
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off`. Also **Motion wake mode** in HA |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
+| `MOTION_SCREENSAVER_GRACE` | | No longer used: motion that may end the photo screensaver does so at once. Still accepted, so that an older settings file keeps working |
 | `MOTION_KEEPS_OPEN` | `0` | `0` = the kiosk UI closes `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after the last touch, even if someone is moving. `1` = motion keeps it up as a touch does, whatever opened it: it closes once nobody has touched the screen or moved for that long |
-| `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1` and `MOTION_KEEPS_OPEN=0`: seconds the photo screensaver shows before motion ends it |
 | `IDLE_BRIGHTNESS` | `100` | The idle screen while nobody is around, in percent of its usual brightness: `100` = on all the time, `0` = off until motion is detected (or a touch), `1`–`99` = dimmed until then (to the nearest of the 15 levels: the highest values dim nothing) |
 | `MOTION_SHOWS` | `kiosk` | What motion brings up: `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver only with `MOTION_ENDS_SCREENSAVER=1`), `screensaver` (it then waits for a touch) or `screensaver_then_kiosk` (the kiosk UI follows on strong movement) |
 | `MOTION_STAY_SCORE` | `60` | With `MOTION_SHOWS=screensaver_then_kiosk`: the motion score (15–100; 0–12 at rest) from which movement counts as strong. Lower = the kiosk UI opens on smaller movements |
@@ -1887,7 +1887,7 @@ that offers the newest release of that channel ([home-assistant-integration.md](
 | **Three-finger volume** does nothing | Set `ROOM_SPEAKERS` to your Sonos `media_player` entity IDs. |
 | **Motion wake** never fires | With `MOTION_WAKE=day` it only wakes outside the night hours, and it does not end the photo screensaver unless `MOTION_ENDS_SCREENSAVER=1`. To check the sensor, run `tools/brilliant_bus.py watch faceplate_peripheral movement_detected` on the panel and wave at it: it should print `'1'`. If it stays `'0'`, look at `tools/brilliant_bus.py get faceplate_peripheral` (one of the three `enable_…motion…` switches must be `1`; on an i350 the bridge holds `enable_pir_motion_score` on) and at `journalctl -u ha-kiosk-bridge`. Use `MOTION_WAKE=off` if it misfires. |
 | The screen **stays dark by day** | `IDLE_BRIGHTNESS=0` keeps it off until the motion sensor reports movement; a touch always wakes it. If walking up does not, see **Motion wake never fires** above. `cat /run/ha-kiosk-shadow/presence` changes about once a second while the sensor reports movement: `<stamp> <seconds> <motion scores, newest first>` (`-` = this panel reports no score). |
-| The kiosk UI **does not open when you walk up**, or opens for every small movement | With `MOTION_SHOWS=screensaver_then_kiosk`, lower or raise the panel's **Kiosk motion strength** (`MOTION_STAY_SCORE`); the new value counts from the next reading on, without a restart. To find the value, watch `/run/ha-kiosk-shadow/presence` while you walk up and while you only move a little: the kiosk UI opens when two neighbouring scores (`MOTION_STRONG_SECS` + 1) are at or above it. `journalctl -u ha-kiosk-display` shows `motion continues (...)` each time it does. After you have used the kiosk UI (or after the display service was restarted, as changing **Idle brightness** or **Motion shows** does) the screensaver shows for `MOTION_SCREENSAVER_GRACE` (60 s) before a walk-up counts. It cannot open for someone standing still, and it opens when you walk away (section 6). |
+| The kiosk UI **does not open when you walk up**, or opens for every small movement | With `MOTION_SHOWS=screensaver_then_kiosk`, lower or raise the panel's **Kiosk motion strength** (`MOTION_STAY_SCORE`); the new value counts from the next reading on, without a restart. To find the value, watch `/run/ha-kiosk-shadow/presence` while you walk up and while you only move a little: the kiosk UI opens when two neighbouring scores (`MOTION_STRONG_SECS` + 1) are at or above it. `journalctl -u ha-kiosk-display` shows `motion continues (...)` each time it does. It cannot open for someone standing still, and it opens when you walk away (section 6). |
 | **Screensaver shows the wrong photos** | Add your own (`.private/photos/` or HA **Media → My media**); then only yours are shown. `journalctl -u ha-kiosk-display` says which source is in use, e.g. `54 screensaver photos (Brilliant app photos)`. |
 | New HA photos don't appear | Wait up to `PHOTO_SYNC_MINS`, or restart the bridge (`systemctl restart ha-kiosk-bridge`). `journalctl -u ha-kiosk-bridge` shows `photos: N from HA, +added -removed`. |
 | **Favorites empty** on the Music tab | Sonos: star stations and playlists in the Sonos app. Other players: check the player's media browser in HA (Media → pick the player); the tab shows what HA shows there. |

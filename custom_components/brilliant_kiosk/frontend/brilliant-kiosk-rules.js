@@ -486,7 +486,7 @@ export function motionStory(v) {
         "Photos stay until you touch the screen." +
         (v.night_mode === "on" && v.motion_wake_mode === "always" ? " At night, when the screen is off, movement opens the controls." : "")
       );
-    return "Any movement opens the controls." + (photosShow(v) && !moving(v) ? " Photos show for at least a minute first." : "");
+    return "Any movement opens the controls.";
   }
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
   if (v.motion_shows === "screensaver") return `Any movement lights ${lit}. A touch opens the controls.`;

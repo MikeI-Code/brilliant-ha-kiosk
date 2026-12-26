@@ -63,6 +63,7 @@ EXIT = {"ok": 0, "error": 1, "usage": 2, "verify": 3, "config": 4,
         "rolled_back": 5, "stock_restored": 6, "not_installed": 7, "busy": 8, "in_progress": 9}
 
 # Settings kiosk.env may contain. Anything else is rejected, so a typo is an error, not a no-op.
+# (Nothing reads MOTION_SCREENSAVER_GRACE any more: a kiosk.env that still has it must not stop an update.)
 KEYS = set("""
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
