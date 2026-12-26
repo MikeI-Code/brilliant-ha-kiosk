@@ -1400,7 +1400,7 @@ export class BrilliantKioskSettings extends Base {
 
   /* What of `wanted` the panel does not have yet. */
   differing(from, target, titles) {
-    return this.wanted(from, target, titles).all.filter((pair) => this.differs(target, pair));
+    return this.wanted(from, target, titles).all.filter((pair) => !this.away(target, pair[0]) && this.differs(target, pair));
   }
 
   differs(target, [key, want]) {
@@ -1414,9 +1414,16 @@ export class BrilliantKioskSettings extends Base {
     for (const until = Date.now() + SAVE_WAIT; gone().length && Date.now() < until; ) await pause(300);
     job.missed.push(...gone());
     const { all, offs } = this.wanted(from, target, titles);
-    const left = () => all.filter((pair) => this.differs(target, pair));
+    // While the panel restarts something its settings are away: what it had before that, it still has.
+    const has = new Set();
+    const left = () =>
+      all.filter((pair) => {
+        const [key] = pair;
+        if (!this.away(target, key)) has[this.differs(target, pair) ? "delete" : "add"](key);
+        return !has.has(key);
+      });
     const count = () => {
-      job.left = left().length;
+      job.left = Math.min(left().length, job.total);
       tell();
     };
     job.total = left().length;

@@ -371,6 +371,33 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
 MQTT = _load()
 
 
+def test_the_progress_of_a_copy_goes_on_while_a_panel_restarts(tmp_path: Path) -> None:
+    """All its settings are away then, also those that it had from the start."""
+    code = """await (async () => {
+      const keys = ["day_level", "photo_level", "idle_dim_secs", "photo_secs"];
+      const panels = {}, states = {};
+      const show = (p, all) => keys.forEach((k, i) => (states[`number.${p}_${k}`] = {state: all[i]}));
+      for (const p of ["a", "b"]) {
+        panels[p] = {settings_change: `sensor.${p}`};
+        for (const k of keys) panels[p][k] = `number.${p}_${k}`;
+        states[`sensor.${p}`] = {state: "none", attributes: {settings_topic: `kiosk/${p}/settings/set`}};
+      }
+      show("a", ["9", "7", "120", "20"]);
+      show("b", ["15", "7", "120", "15"]);
+      const page = Object.create(m.BrilliantKioskSettings.prototype), told = [];
+      Object.assign(page, {panels, deviceName: (id) => id});
+      page._hass = {states, callService: async () => {
+        setTimeout(() => show("b", ["9", "7", "120", "15"]), 100);
+        setTimeout(() => show("b", keys.map(() => "unavailable")), 700);
+        setTimeout(() => show("b", ["9", "7", "120", "20"]), 1500);
+      }};
+      const said = await page.copy("a", ["b"], ["Screen & Screensaver"], (_, done) => told.push(done));
+      return {said, told: [...new Set(told)]};
+    })()"""
+    got = _node(tmp_path, "brilliant-kiosk-settings", code)
+    assert got == {"said": "2 settings changed.", "told": [0, 0.5, 1]}
+
+
 def test_what_a_panel_does_not_take_together_is_copied_by_itself(tmp_path: Path) -> None:
     """Every setting the page copies is one of SETTINGS, or named in ALONE."""
     code = """(m.COPIED_KEYS)"""
