@@ -27,7 +27,6 @@ calibration, HomeKit or BLE variable is ever written.
 import json
 import os
 import re
-import struct
 import subprocess
 import threading
 import time
@@ -462,7 +461,7 @@ class KioskMqtt:
                     self.control.apply(self._load_request(payload), f"gangbox_peripheral_{n}")
                     self.last.pop(f"{self._load_key(n)}/state", None)
             elif topic == f"{self.base}/wake/press":
-                wake_screen()
+                common.wake_screen()
             elif topic == f"{self.base}/text_scale/set":
                 if payload in TEXT_SCALES:
                     set_override("TEXT_SCALE", payload)
@@ -700,9 +699,3 @@ def set_override(var, value):
     os.replace(OVERRIDES + ".tmp", OVERRIDES)
     print(f"mqtt: {var}={value}", flush=True)
     subprocess.run(["systemctl", "restart", "ha-kiosk-display"], check=False)
-
-
-def wake_screen():
-    """Wake the display the same way a touch does: one harmless sync event on the touchscreen."""
-    with open("/dev/input/event0", "wb", buffering=0) as f:
-        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))

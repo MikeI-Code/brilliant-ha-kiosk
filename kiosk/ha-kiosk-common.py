@@ -1,6 +1,6 @@
 """Shared by the kiosk's Python services (installed flat next to them in /etc/ha-kiosk/).
 
-Two small things every reader and publisher needs to agree on:
+Small things every reader and publisher needs to agree on:
 
 * ``parse_env``: how kiosk.env / overrides.env are read. The rules of parse_env in ha-kiosk-setup,
   which writes kiosk.env as ``KEY="value"`` (the setup tool also checks key names and a few value
@@ -8,12 +8,14 @@ Two small things every reader and publisher needs to agree on:
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
+* ``wake_screen``: wakes the display through the touchscreen, found by its name.
 
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
 ``importlib.util.spec_from_file_location("ha_kiosk_common", <dir of this script>/ha-kiosk-common.py)``.
 """
 import os
 import re
+import struct
 import tempfile
 import threading
 
@@ -74,6 +76,43 @@ def read_settings(paths=None):
     for path in paths or (KIOSK_ENV, OVERRIDES_ENV):
         out.update(read_env(path))
     return out
+
+
+# ---------- touchscreen ----------
+SYS_INPUT = "/sys/class/input"
+DEV_INPUT = "/dev/input"
+
+
+def touchscreen():
+    """The touchscreen's input device: TOUCH_DEVICE if set, else found by its name.
+
+    ``synaptics_dsx`` on i.MX6 panels, ``Goodix Capacitive TouchScreen`` on the i350, where event0
+    is the power key. The slider strips (``brilliant_captouch``) are another device. event0 when
+    nothing matches. find_touchscreen in ha-kiosk-display.sh follows the same rules: the display
+    service must listen on the device ``wake_screen`` writes to.
+    """
+    configured = read_settings().get("TOUCH_DEVICE", "")
+    if configured:
+        return configured
+    try:
+        events = sorted(e for e in os.listdir(SYS_INPUT) if e.startswith("event"))
+    except OSError:
+        events = []
+    for event in events:
+        try:
+            with open(os.path.join(SYS_INPUT, event, "device", "name"), encoding="utf-8") as f:
+                name = f.read().lower()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if "synaptics" in name or "touchscreen" in name:
+            return DEV_INPUT + "/" + event
+    return DEV_INPUT + "/event0"
+
+
+def wake_screen():
+    """Same as a touch: one harmless sync event on the touchscreen (the display manager wakes)."""
+    with open(touchscreen(), "r+b", buffering=0) as f:      # never creates a file
+        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
 
 
 # ---------- retained discovery configs ----------

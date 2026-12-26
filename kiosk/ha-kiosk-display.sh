@@ -47,7 +47,19 @@ AMBIENT_SECS=${AMBIENT_SECS:-60}
 export TZ=${TZ_LOCAL:-EST5EDT,M3.2.0,M11.1.0}
 
 BL=/sys/class/backlight/backlight_lcd
-TOUCH=${TOUCH_DEVICE:-/dev/input/event0}
+# The touchscreen, found by its name (event0 is the power key on the i350). Same rules as
+# touchscreen() in ha-kiosk-common.py, which writes the wake event this service waits for.
+find_touchscreen() {
+    for n in /sys/class/input/event*/device/name; do
+        case "$(tr 'A-Z' 'a-z' 2>/dev/null < "$n")" in
+            *synaptics*|*touchscreen*) n=${n%/device/name}; echo "/dev/input/${n##*/}"; return ;;
+        esac
+    done 2>/dev/null
+    echo /dev/input/event0
+}
+TOUCH=${TOUCH_DEVICE:-$(find_touchscreen)}
+# One input event: 16 bytes on a 32-bit panel, 24 on a 64-bit one. The kernel refuses smaller reads.
+case "$(uname -m)" in aarch64) EVENT_BYTES=24 ;; *) EVENT_BYTES=16 ;; esac
 STATE_DIR=/run/ha-kiosk-display
 mkdir -p "$STATE_DIR"
 
@@ -135,7 +147,7 @@ is_night() {
 }
 
 # Returns 0 if the touchscreen produced an event within $1 seconds.
-touched_within() { timeout "$1" head -c 16 "$TOUCH" >/dev/null 2>&1; }
+touched_within() { timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1; }
 
 idle_state() {
     if is_night; then echo asleep

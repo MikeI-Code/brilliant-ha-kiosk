@@ -17,6 +17,12 @@ These changes will be part of the next stable release.
   new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
   of the integration too. It installs nothing.
 
+### Changed
+- **The touchscreen is found by its name** instead of always being `/dev/input/event0`, and
+  `TOUCH_DEVICE` now also applies to waking the screen for motion, doorbells and Home Assistant.
+  Touches are also read correctly on a 64-bit panel. First step towards the i350
+  ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)), which is not supported yet.
+
 ## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
 
 The Brilliant Kiosk integration v0.5.6 installs it.

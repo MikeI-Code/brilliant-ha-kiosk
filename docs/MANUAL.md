@@ -1063,7 +1063,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off` |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
 | `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1`: seconds after the screensaver starts during which motion is ignored |
-| `TOUCH_DEVICE` | `/dev/input/event0` | The touchscreen input device the display service watches for touches. Change only if your panel differs |
+| `TOUCH_DEVICE` | found by name | The touchscreen's input device (`/dev/input/event0` on current panels), used to notice touches and to wake the screen. Set only if the wrong one is found |
 
 ### Smart dimming
 

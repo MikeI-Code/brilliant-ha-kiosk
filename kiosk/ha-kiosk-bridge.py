@@ -15,7 +15,6 @@ The bus protocol is described in docs/hardware-and-services.md (section 6).
 import json
 import os
 import re
-import struct
 import sys
 import threading
 import time
@@ -241,9 +240,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(400, {"error": str(e)[:160]})
             return self._reply(200, {"ok": True})
         if self.path == "/wake":             # the UI wakes the screen (doorbell pop-up)
-            try:                             # same as a touch: one harmless sync event on the touchscreen
-                with open("/dev/input/event0", "wb", buffering=0) as f:
-                    f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+            try:
+                common.wake_screen()
                 return self._reply(200, {"ok": True})
             except OSError as e:
                 return self._reply(503, {"error": str(e)})
@@ -321,12 +319,6 @@ class SecurityAccess:
 
 
 access = SecurityAccess({})            # replaced with the real settings in main()
-
-
-def wake_screen():
-    """Same as a touch: one harmless sync event on the touchscreen (the display manager wakes)."""
-    with open("/dev/input/event0", "wb", buffering=0) as f:
-        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
 
 
 class RingWatch:
@@ -440,7 +432,7 @@ class RingWatch:
                             self.devices[pid]["last_press"] = ts
                     if access.device_ok(name):         # only doorbells this panel may see wake it
                         try:
-                            wake_screen()
+                            common.wake_screen()
                         except OSError:
                             pass
                         with self.lock:
