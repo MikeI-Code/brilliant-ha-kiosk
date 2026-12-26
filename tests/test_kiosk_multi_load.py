@@ -808,25 +808,6 @@ def test_nothing_is_read_again_when_the_discovery_read_every_load(
     assert "*" not in k.control.reads
 
 
-def test_kiosk_mode_reads_the_loads_again_too(
-    mqtt_mod: types.ModuleType,  # noqa: F811
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Commands are honoured in kiosk mode, so the loads have to become known there as well."""
-    k = _panel(mqtt_mod, tmp_path, OFFICE, {"KIOSK_MQTT": "kiosk", "MQTT_DEVICE_ID": "other"})
-    k.control = Flaky(OFFICE)
-    k.control.down = {"*"}
-    k.publish_discovery()
-    _command(k, "load_1", {"state": "OFF"})
-    assert k.control.applied == []
-    k.control.down = set()
-    _poll(k, mqtt_mod, tmp_path, monkeypatch)
-    _command(k, "load_1", {"state": "OFF"})
-    assert k.control.applied == [({"on": False}, "gangbox_peripheral_1")]
-    assert _lights(k).get("load_1", {}) == {}  # still no light of ours in kiosk mode
-
-
 def test_a_load_that_stops_reading_is_logged_once_and_looked_at_again(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,

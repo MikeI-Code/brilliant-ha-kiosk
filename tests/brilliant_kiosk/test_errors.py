@@ -7,7 +7,7 @@ from pathlib import Path
 
 import custom_components.brilliant_kiosk as package
 import pytest
-from custom_components.brilliant_kiosk.const import DOMAIN
+from custom_components.brilliant_kiosk.const import BUG_REPORT_URL, DOMAIN
 from custom_components.brilliant_kiosk.errors import InstallRefused, to_ha_error
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pybrilliantkiosk import (
@@ -60,9 +60,10 @@ def test_every_error_has_its_own_translated_message(error: PanelError, key: str)
     assert type(result) is HomeAssistantError
     assert result.translation_domain == DOMAIN
     assert result.translation_key == key
-    assert result.translation_placeholders == {
-        "error": "x" if key != "command_failed" else str(error)
-    }
+    expected = {"error": "x" if key != "command_failed" else str(error)}
+    if "{report_url}" in TEXTS[key]["message"]:
+        expected["report_url"] = BUG_REPORT_URL
+    assert result.translation_placeholders == expected
     assert TEXTS[key]["message"].strip()  # and there is text for it
 
 
@@ -83,6 +84,14 @@ def test_the_five_setup_failures_are_distinct_and_say_what_happened() -> None:
     assert "nothing was installed" in TEXTS["verification_failed"]["message"]
     assert "nothing was changed" in TEXTS["settings_rejected"]["message"]
     assert "Install it first" in TEXTS["not_installed"]["message"]
+
+
+def test_failures_of_the_kiosk_say_how_to_report_them() -> None:
+    reportable = {key for key, text in TEXTS.items() if "{report_url}" in text["message"]}
+    assert reportable == {"activation_rolled_back", "stock_ui_restored", "setup_failed"}
+    form = Path(__file__).parents[2] / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml"
+    assert BUG_REPORT_URL.endswith(f"template={form.name}")
+    assert form.is_file()
 
 
 def test_invalid_arguments_and_refused_installs_are_validation_errors() -> None:

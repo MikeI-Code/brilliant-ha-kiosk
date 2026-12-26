@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import voluptuous as vol
 from custom_components.brilliant_kiosk.const import (
+    BUG_REPORT_URL,
     CONF_EXPECTED_FINGERPRINT,
     CONF_HA_URL,
     CONF_HOST_KEY,
@@ -407,7 +408,10 @@ async def test_install_failure_after_progress_returns_to_the_form(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "install"
     assert result["errors"] == {"base": "install_failed"}
-    assert result["description_placeholders"] == {"error": "activation failed"}
+    assert result["description_placeholders"] == {
+        "error": "activation failed",
+        "report_url": BUG_REPORT_URL,
+    }
     # What the user typed is kept (except secrets); retrying works.
     assert _defaults(result)[CONF_HA_URL] == "http://ha.local:8123"
     assert _defaults(result)[CONF_MQTT_HOST] == "broker.local"
@@ -521,7 +525,7 @@ async def test_install_step_release_download_error(hass, bare_panel, releases) -
     releases.download.side_effect = ReleaseError("404")
     result = await install(hass, result["flow_id"], INSTALL_INPUT)
     assert result["errors"] == {"base": "unknown"}
-    assert result["description_placeholders"] == {"error": "404"}
+    assert result["description_placeholders"] == {"error": "404", "report_url": BUG_REPORT_URL}
 
 
 async def test_internal_url_missing_is_blank(

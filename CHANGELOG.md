@@ -13,14 +13,13 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 
 ### New features at a glance
 - **Support for all 2nd generation hardware.** The kiosk now runs on Brilliant's newer panels (i350) and takes full advantage of the new hardware.
-- **Support for all 1st generation hardware.** Including multi-gang panels and the plug-in panel, as well as Brilliant smart plugs & dimmers through the Brilliant mesh network.
+- **Support for all 1st generation hardware.** Including the plug-in panel, as well as Brilliant smart plugs & dimmers through the Brilliant mesh network.
 - **Performance improvements** for 1st gen panels, with many interactions and updates running 2x to 4x faster.
 - **Brilliant Panels dashboard.** See and control all your panels on one page in Home Assistant, drawn as they look on your wall.
 - **Change almost any setting from Home Assistant**, and copy settings from one panel to others.
 - **Choose a UI theme** or make your own, with accurate previews before you save it. Save themes to multiple panels at once.
 - **Watch a panel's camera live** in Home Assistant, not just a recording. Enable in Settings.
 - **Better camera brightness and colors.** Pictures no longer turn yellow under warm lights, and darker rooms are easier to see.
-- **Control every light wired to a panel** from Home Assistant, not only the first one, even if they aren't tied to a slider.
 - **Gesture to control groups of lights** by swiping two fingers on the screen; even a mix of hardwired and smart lights.
 - **Enhanced Night Mode.** Optional red tint at night, and integration with Adaptive Lighting or other night switches.
 - **Enhanced Backlight Control.** More control over backlight states in multiple scenarios, like time of day or length & intensity of motion detected.
@@ -31,6 +30,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 - **Disable firmware updates** (experimental).
 
 ### Added
+- **Integration 0.5.7: Check for updates button** on each panel's device in Home Assistant. It looks for new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version of the integration too. It installs nothing.
 - **Support for 2nd generation panels (i350).** Before, the kiosk could not run on these panels and installing it stopped Brilliant's own software, which runs the light switches and the Brilliant app. Now the same download works on both generations.
   - **Installing:** the screen's system files are in different places on these panels. The installer now looks them up, so Brilliant's services, which also run the light switches, keep working.
   - **Screen:** these panels have a different graphics chip, so the kiosk draws to the screen in a different way.
@@ -60,16 +60,16 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
   - Sound is optional and off by default. Only the devices you list can connect.
   - The video is not encrypted on your home network. Please read section 2.11 of the manual before you turn it on.
 - **Better camera colors.** Both 1st and 2nd gen cameras adjust to the light in the room and brighten dark pictures. This applies to the live view, snapshots, and video clips.
-- **A light in Home Assistant for every light wired to a panel.** Before, only the first one appeared. You can give them your own names (`LOAD_NAMES`). Your existing "Wired light" stays as it is.
+- **Name the lights wired to a panel.** Give the "Wired light" entities your own names (`LOAD_NAMES`).
 - **Two-finger gestures for the lights you choose.** Tap with two fingers to turn them on or off, or slide to dim them together. They can be any lights in Home Assistant (`GESTURE_LIGHTS`), or all the lights wired to the panel (`LOAD_ENTITIES`). Before, the gestures only worked for one wired light.
 - **Red tint at night.** An optional red tint over the screen after waking is easier on the eyes during night hours. Enable it and set the level of tint in Settings. (`NIGHT_TINT`)
 - **Let Home Assistant decide when it is night.** Choose a switch (like one from Adaptive Lighting), and the panel enters Night Mode while that switch is on. If the panel can't read it, the panel uses its own start and end times like before. (`NIGHT_SOURCE`, `NIGHT_ENTITY`)
 - **A darker screen when nobody is around.** The screensaver can dim or turn off until someone moves or touches the screen. (`IDLE_BRIGHTNESS`)
   - On the Brilliant Panels page, this and all other brightness settings are percentages of the full backlight.
   - **Keep screensaver on for** (`SCREENSAVER_SECS`) sets how long the screensaver stays on after the controls close, before the screen dims or turns off. Choose 0 to skip the screensaver.
-- **Choose what happens when you walk up to a panel.** There are three settings now:
+- **Choose what happens when you walk up to a panel.** There are three settings now, two of them new:
   - **Motion shows** (`MOTION_SHOWS`, called **Movement brings up** on the Brilliant Panels page) picks what appears on an idle screen: nothing, the controls, your photos, or, on 2nd gen panels, photos first and then the controls if the motion continues.
-  - **Motion ends screensaver** (`MOTION_ENDS_SCREENSAVER=1`, #28) makes walking up end a photo screensaver that is already showing. It is off by default: normally only a touch ends the screensaver. It is only used when **Motion shows** is set to the controls; on the Brilliant Panels page, choosing "Controls right away" turns it on. Works best on 2nd gen panels as they have more precise motion reporting.
+  - **Motion ends screensaver** (`MOTION_ENDS_SCREENSAVER=1`, from v1.7.4) is only used when **Motion shows** is set to the controls; on the Brilliant Panels page, choosing "Controls right away" turns it on. Works best on 2nd gen panels as they have more precise motion reporting.
   - **Motion keeps controls open** (`MOTION_KEEPS_OPEN=1`) lets movement restart the timer that closes the controls, just as a touch does. It is off by default: only a touch restarts it.
 - **Separate settings for day and night.** Before, the screen was always off at night. Now you can choose how bright the screen is, how long the controls and the screensaver stay on, whether the screen then turns off or only dims, and what movement brings up, for the night as well as for the day. If you change nothing, nights stay as they were. (`NIGHT_LEVEL`, `NIGHT_SCREENSAVER_SECS`, `NIGHT_IDLE_BRIGHTNESS`, `NIGHT_MOTION_SHOWS`, `NIGHT_PHOTO_LEVEL`)
   - On the Brilliant Panels page they are side by side, as **Day Mode** and **Night Mode**.
@@ -77,11 +77,14 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
   - The screensaver has its own night brightness either way, so it can be darker than smart dimming would make it.
 - **Choose how easily movement wakes the screen.** The new **Motion wake strength** slider (`MOTION_WAKE_SCORE`, called **Movement strength for wake** on the Brilliant Panels page) sets how strong a movement must be before the panel notices it. A lower setting reacts to smaller movements, and usually sooner as you walk up. If you don't change it, the panel keeps the level Brilliant set for it.
 - **A color or gradient as the screensaver** instead of photos (`STOCK_ART=color`, `SCREENSAVER_COLOR`). This replaces the old "off" choice for Brilliant's stock photos. If you used "off", you will still see your own photos, or a black screen if you have none.
+- **Choose whether sliding down turns a light off.** Turn off **Slide down to turn off** (`SLIDER_SLIDE_OFF=0`) and a touch slider stops at the lowest brightness, so only a tap turns the light off.
+- **Turn the slider pop-up on or off in Home Assistant.** The **Slider pop-up** switch is on by default. The pop-up from v1.7.4 (#32) shows each slider's name and level while you use one.
 - **Hide the Capture or Security tab.** The live view, the alarm status on the Home screen, and the doorbell pop-up keep working. (`CAPTURE_HIDE_TAB`, `SECURITY_HIDE_TAB`)
 - **A switch that turns off Brilliant's firmware updates** (experimental). They stay off even if you remove the kiosk, so the uninstaller asks whether to turn them on again.
 - **A sensor that shows which kind of panel you have**, with its model and number of light switches.
 
 ### Changed
+- **Motion ends the screensaver at once.** With **Motion ends screensaver** on, the panel no longer waits for the screensaver's first 60 seconds. `MOTION_SCREENSAVER_GRACE` is still accepted but does nothing.
 - **Settings check what you send them.** If a value isn't allowed, the panel keeps the old one, and the **Last settings change** sensor shows why. Before, some settings ignored a wrong value without saying so, and a wrong value for an on/off setting turned it off.
 - **Some dashboard buttons ask for a second tap.** To prevent accidents, they now say "Tap again" and do nothing unless you tap a second time within 3 seconds. These are buttons that unlock a door, buttons that open or close a garage door or gate, and buttons with confirmation turned on in your Home Assistant dashboard. Before, they worked on the first tap.
 - **Panels ignore saved (retained) MQTT commands.** Lights wired to a panel still accept saved commands. If an automation or tool sends a different kind of command with MQTT's "retain" option, the broker saves it and sends it again each time a panel connects, which could undo a setting you changed, or start the microphone or camera in unwanted situations. Panels now act only on new commands, lights exempted.
@@ -91,7 +94,6 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 **All panels**
 - **Panels losing their connection after Home Assistant restarted.** Each panel asked for every change of every entity in your home, all at once. While Home Assistant starts, that is sometimes more than a panel can keep up with. Home Assistant then disconnects it ("Client unable to keep up with pending messages"), the panel connects again 5 seconds later, and it starts over. Now a panel first asks for what its own screens show, and for the rest in small groups once Home Assistant has started. It also receives only what changed, not everything about an entity each time.
 - **The Music page loaded pictures even if nobody looked at them.** Every panel loaded the pictures of all your music favorites each time it connected to Home Assistant, even while asleep. With many favorites and many panels in a house, it could cause temporary performance and network issues. Now it loads them when you open the page.
-- **The Motion sensor never updated on some panels.** This happened if the first light circuit is set to Always On (for smart bulbs), or if nothing is wired to the panel. The kiosk stopped at the missing light, before it got to the motion sensor. The two are now separate.
 - **Dashboard buttons ignored rooms.** If a button in your Home Assistant dashboard controls a room, floor, device, or label, the panel left that part out, so only lights and other entities you had picked one by one reacted. The panel now sends everything you set.
 - **A typo could leave the microphone, camera, alarm, or locks open.** With a mistake such as `ALLOW_MIC=locked`, the microphone was not locked, because only `0`, `off`, `false`, and `no` counted. Now anything other than a clear yes locks the microphone or camera. With a typo in `SECURITY_ACCESS`, you can see the alarm and locks but not use them.
 - **Smart dimming did nothing without Home Assistant's sun entity.** The panel asked for the sun entity first and gave up if there was none. Now it goes by the room's lights or a light sensor, if you have set one.
@@ -122,10 +124,49 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 - **"Install SSH guard" could leave out your key.** If your key had no line break at its end, it was skipped without a message, and you couldn't log in with it. If you already use the guard, run **Install SSH guard** again to get this fix.
 - **Some private details could be read in the integration's logs and diagnostics.** The filter missed passwords written as `MQTT_PASSWORD=...` or inside a web address, and the names of some lights. It now hides them.
 
-**Reported by users**
-- **Installs no longer fail with "UI never reported in" when the first switch is on/off only** ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)). Such a load has `on` but no `intensity` variable, and the bridge kept retrying to read it instead of starting its local server. It is now controlled as an on/off load, and Home Assistant gets a **Wired light** without brightness. Any other load the bridge can't make sense of no longer holds up the start.
+## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
+
+The Brilliant Kiosk integration v0.5.6 installs it.
+
+### Added
+- **Motion can end the photo screensaver** (#28). Set `MOTION_ENDS_SCREENSAVER=1` and walking up
+  ends the screensaver as well as waking a dark screen. Motion in the first
+  `MOTION_SCREENSAVER_GRACE` seconds (default 60) of the screensaver is ignored, so it still gets
+  to show. Off by default: normally only a touch ends the screensaver. The panel's device in Home
+  Assistant has a **Motion ends screensaver** switch for it.
+- **A Home Assistant light for every wired load on multi-gang panels.** Only the first load had one.
+  The others now appear as **Wired light 2**, **3** and **4**, with brightness if the load is a
+  dimmer. A load set to always-on gets no light, so Home Assistant can't cut a smart bulb's power.
+  Not with `KIOSK_MQTT=kiosk`, where brilliant-mqtt publishes the loads.
+- **On-screen overlay for the physical strips**
+  ([#32](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/32)). Touching a strip briefly shows
+  every strip's name and level, up to four, with the one in use highlighted and following your
+  finger. On/off lights show On or Off. On by default when strips are set up; `SLIDER_OVERLAY=0`
+  turns it off.
+- **Fourth slider strip.** `SLIDER_TARGET_4` works without setting `SLIDER_SLOTS`. Not tested on a
+  real four-gang panel yet.
+- **Bug reports with everything in them.** **Download diagnostics** on a panel's device in Home
+  Assistant now also has the panel's logs (with the slider service), its wired loads, and what the
+  last failed install saw, which is saved before the panel goes back to the previous version or to
+  Brilliant's own screen. Passwords, tokens, addresses, entity names and lock, alarm and doorbell
+  events are removed, and nothing is sent anywhere: you check the file and attach it to the new bug
+  report form on GitHub. From the command line, `scripts/report.sh panel1` saves the same. The Home
+  Assistant part needs integration v0.5.6.
+
+### Fixed
+- **Installs no longer fail with "UI never reported in" when the first switch is on/off only**
+  ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)). Such a load has `on` but no
+  `intensity` variable, and the bridge kept retrying to read it instead of starting its local
+  server. It is now controlled as an on/off load, and Home Assistant gets a **Wired light**
+  without brightness. Any other load the bridge can't make sense of no longer holds up the start.
 - **Light tiles for on/off lights no longer show a brightness bar or percentage** (#31).
-- **The full-screen weather page loads its forecast again** (#31). It asked for the forecast before its weather entity was set, so it stayed empty and Home Assistant logged "Entity ID is an invalid entity ID". The kiosk also never sends a forecast request without an entity now.
+- **The full-screen weather page loads its forecast again** (#31). It asked for the forecast before
+  its weather entity was set, so it stayed empty and Home Assistant logged "Entity ID is an invalid
+  entity ID". The kiosk also never sends a forecast request without an entity now.
+- **Sliding a physical strip all the way down turns the light off** (#31). It stopped at 1%, for
+  Home Assistant lights and wired loads alike; an on/off wired load could not be slid off at all.
+- **The Motion sensor in Home Assistant works when the first load is always-on.** It was offered but
+  never updated on such a panel.
 
 ## [v1.7.3](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.3) — 2026-12-19 — Motion wake fix
 

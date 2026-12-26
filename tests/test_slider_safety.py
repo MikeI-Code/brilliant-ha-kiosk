@@ -187,7 +187,12 @@ class Bus:
         self.values.update(variables)
 
 
-def test_sliding_to_the_bottom_dims_a_light_and_does_not_switch_it_off() -> None:
+@pytest.mark.parametrize(
+    ("slide_off", "written"), [(True, {"on": "0"}), (False, {"intensity": "10"})]
+)
+def test_sliding_to_the_bottom_switches_a_light_off_or_only_dims_it(
+    slide_off: bool, written: dict[str, str]
+) -> None:
     bus = Bus()
 
     class Loads:
@@ -197,9 +202,9 @@ def test_sliding_to_the_bottom_dims_a_light_and_does_not_switch_it_off() -> None
         def set_level(self, _slot: int, level: int) -> None:
             WiredStrip(bus, 0, "Hall").set_level(level)
 
-    out = GestureOutput(Loads())
+    out = GestureOutput(Loads(), slide_off=slide_off)
     out.apply((1, 1, -1000))
-    assert bus.written == [{"intensity": "10"}]
+    assert bus.written == [written]
 
 
 def test_a_level_is_not_sent_again_after_an_unclear_failure() -> None:
@@ -365,7 +370,7 @@ def test_the_fingers_down_at_the_start_are_read_from_the_kernel(
     if fits:
         assert slider_worker.snapshot_slots(stream) == (2, {1: 40})
     else:
-        with pytest.raises(ValueError, match="slot count"):
+        with pytest.raises(SetupError, match="input slots up to"):
             slider_worker.snapshot_slots(stream)
 
 

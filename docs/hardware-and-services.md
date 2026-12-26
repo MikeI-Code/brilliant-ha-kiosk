@@ -214,7 +214,7 @@ recorded only if something else has `enable_pir_motion_score` on.
 
 * **Touch**: Synaptics DSX (`dsx-i2c`, I2C bus 0 `0-0020`), events on `/dev/input/event0` (the kiosk reads it for wake-on-touch; to wake the screen from
   software it writes one sync event to it and rewrites `/run/ha-kiosk-display/wake`, which the display service checks every 1 to 2 s).
-* **No physical slider on single-gang panels** (two- and three-gang panels expose their sliders
+* **No physical slider on single-gang panels** (two- to four-gang panels expose their sliders
   as `brilliant_captouch` input slots; see the manual's dimming section): `brilliant_captouch` (I2C bus 1, `1-000a`) has no driver
   bound ("waiting for supplier") and `hardware_peripheral` reports `num_cap_touch_sliders = 0`.
   Dimming is done on the touchscreen (Synaptics DSX, 720×1280, **10 touch points**).

@@ -140,6 +140,7 @@ def make_panel() -> MagicMock:
     panel.reboot = AsyncMock()
     panel.logs = AsyncMock(return_value="line1\nline2")
     panel.install = AsyncMock(return_value=SetupStatus(state="active"))
+    panel.setup_diagnostics = AsyncMock(return_value={"state": "active", "logs": []})
     panel.setup_command = AsyncMock(return_value=SetupStatus(state="active"))
     panel.install_ssh_guard = AsyncMock()
     panel.remove_ssh_guard = AsyncMock()
@@ -295,10 +296,10 @@ def _check_values(
     """Placeholders in ``texts`` without a value, and values shown neither there nor ``elsewhere``.
 
     A value that is empty right now (no error yet) need not be shown, nor the ``name`` that Home
-    Assistant itself adds in a re-authentication.
+    Assistant itself adds in a re-authentication, nor the link that only some errors have.
     """
     given, used = given or {}, _placeholders(texts)
-    passed = {name for name, value in given.items() if value and name != "name"}
+    passed = {name for name, value in given.items() if value and name not in ("name", "report_url")}
     return [f"{where}: {{{name}}} has no value" for name in used - set(given)] + [
         f"{where}: {name} is not shown" for name in passed - used - _placeholders(elsewhere)
     ]

@@ -63,8 +63,8 @@ def off(unit: str) -> list[list[str]]:
 
 @pytest.fixture
 def panel(mqtt_mod: types.ModuleType, tmp_path: Path) -> Any:  # noqa: F811
-    """A panel with one dimmer and no touch sliders; kiosk.env is ``panel.kiosk_env``."""
-    return _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER})
+    """A panel with one dimmer and a touch slider; kiosk.env is ``panel.kiosk_env``."""
+    return _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, strips=True)
 
 
 def _panel(
@@ -262,6 +262,8 @@ UNSET = {
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
     "gesture_lights": "",
+    "slider_slide_off": "ON",
+    "slider_overlay": "ON",
 }
 # What a change of each setting runs when the unit it belongs to is wanted (ON / a new value) and
 # when it is not (OFF). With an empty kiosk.env: no lock, and no other feature switched on.
@@ -326,6 +328,8 @@ RUNS = {
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
     "gesture_lights": [UI],
+    "slider_slide_off": off("sliders"),  # no slider is set
+    "slider_overlay": off("sliders"),  # the same
 }
 # What a switch needs in the settings before Home Assistant may switch it on.
 NEEDS = {
@@ -380,7 +384,7 @@ def test_every_setting_is_offered_on_the_panels_device(
     tmp_path: Path,
     env: dict[str, str],
 ) -> None:
-    k = _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, env)
+    k = _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, env, strips=True)
     configs = _configs(k)
     device = configs[("sensor", "display_state")]["device"]
     for s in TABLE:
@@ -1266,7 +1270,8 @@ def test_clock_and_weather_can_be_read_on_the_color_behind_them(
 
 
 def _slider_keys(k: Any) -> set[str]:
-    return {key for (_, key), config in _configs(k).items() if key.startswith("slider_") and config}
+    strip = re.compile(r"slider_[a-z]+_\d")
+    return {key for (_, key), config in _configs(k).items() if strip.fullmatch(key) and config}
 
 
 def test_a_panel_without_strips_gets_no_slider_entities(
@@ -1275,6 +1280,7 @@ def test_a_panel_without_strips_gets_no_slider_entities(
 ) -> None:
     k = _panel(mqtt_mod, tmp_path, OFFICE)  # two gangs, but no strips' input device
     assert _slider_keys(k) == set()
+    assert not {("switch", key) for key in mqtt_mod.SLIDER_ONLY} & set(_configs(k))
     _send(k, "slider_target_1", "light.office")
     assert not Path(mqtt_mod.OVERRIDES).exists()
     assert _change(k) == ("refused", "slider_target_1", "no_such_strip")
@@ -1282,7 +1288,7 @@ def test_a_panel_without_strips_gets_no_slider_entities(
 
 @pytest.mark.parametrize(
     ("gangs", "slots", "strips"),
-    [(1, None, 1), (2, None, 2), (3, None, 3), (4, None, 3), (4, "1,2,3,4", 4), (3, "2,1", 2)],
+    [(1, None, 1), (2, None, 2), (3, None, 3), (4, None, 4), (4, "1,2,3", 3), (3, "2,1", 2)],
 )
 def test_a_strip_per_gang_and_no_more_than_the_slider_service_reads(
     mqtt_mod: types.ModuleType,  # noqa: F811
@@ -1290,6 +1296,7 @@ def test_a_strip_per_gang_and_no_more_than_the_slider_service_reads(
     gangs: int,
     slots: str | None,
     strips: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     loads = {
         f"gangbox_peripheral_{n}": {**DIMMER, "display_name": f"Load {n}"} for n in range(gangs)
@@ -1320,9 +1327,11 @@ def test_a_strip_per_gang_and_no_more_than_the_slider_service_reads(
         assert re.fullmatch(target["pattern"], "")
         assert not re.fullmatch(target["pattern"], "$(reboot)")
     # The slider service's own limits.
-    worker = (KIOSK / "slider_worker.py").read_text(encoding="utf-8")
-    assert 'settings.get("SLIDER_SLOTS", "1,2,3")' in worker
-    assert "if len(order) < count or len(set(order)) != len(order):" in worker
+    monkeypatch.syspath_prepend(str(KIOSK))
+    import slider_worker  # type: ignore[import-not-found]
+
+    settings = {"SLIDER_SLOTS": slots} if slots else {}
+    assert len(slider_worker.slot_map_for(settings, range(1, strips + 1))) == strips
 
 
 def test_slider_slots_that_are_not_numbers_offer_no_strip(
@@ -1337,6 +1346,16 @@ def test_slider_slots_that_are_not_numbers_offer_no_strip(
 def office(mqtt_mod: types.ModuleType, tmp_path: Path) -> Any:  # noqa: F811
     """Two gangs with strips: "Back steps" on gang 1, "Office" on gang 2."""
     return _panel(mqtt_mod, tmp_path, OFFICE, strips=True)
+
+
+@pytest.mark.parametrize("key", ["slider_slide_off", "slider_overlay"])
+def test_a_choice_for_all_sliders_restarts_only_their_service(office: Any, key: str) -> None:
+    _send(office, "slider_target_2", "light.office_lamp")
+    office.mod.restarts.clear()
+    _send(office, key, "OFF")
+    assert _overrides(office)[key.upper()] == "0"
+    assert office.mod.restarts == on("sliders")
+    assert _state(office, key) == "OFF"
 
 
 def test_a_strip_can_control_a_home_assistant_light(office: Any) -> None:
@@ -2200,8 +2219,10 @@ def test_a_panel_without_wired_loads_can_still_set_its_sliders(
     tmp_path: Path,
 ) -> None:
     k = _panel(mqtt_mod, tmp_path, PLUG_IN, strips=True)
-    sliders = {key for _, key in _configs(k) if key.startswith("slider_")}
-    assert sliders == {"slider_target_1", "slider_target_2"}  # no gang to choose, nothing to feed
+    assert _slider_keys(k) == {
+        "slider_target_1",
+        "slider_target_2",
+    }  # no gang to choose, nothing to feed
     assert not [key for (kind, key), v in _configs(k).items() if kind == "light" and v]
     _send(k, "slider_target_2", "light.wall_lamp_left")
     assert _overrides(k) == {"SLIDER_TARGET_2": "light.wall_lamp_left"}

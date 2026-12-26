@@ -8,7 +8,9 @@ Strip 1 is the leftmost.
   SLIDER_GANG_<n>   which gang that wired load is on (default n)
   SLIDER_FEED_<n>   for a light: the wired load that powers its bulbs, switched on when needed.
                     Unset: the wired load is never touched.
-  SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3")
+  SLIDER_SLIDE_OFF  0 = sliding all the way down stops at the lowest level; only a tap switches off
+  SLIDER_OVERLAY    0 = no on-screen overlay while a strip is used
+  SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3,4")
 """
 
 import argparse
@@ -19,9 +21,11 @@ import subprocess
 import sys
 import time
 
+import slider_overlay
 from slider_output import GestureOutput, LiveOutput
 
-DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3}   # input slot -> strip number
+# Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
+DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3, 4: 4}
 
 # The kernel's input_event in this panel's own layout: 16 bytes on the 32-bit i.MX6, 24 on the
 # 64-bit i350 (its two time fields are 8 bytes each).
@@ -71,8 +75,10 @@ class Contact:
 
 class Worker:
     def __init__(
-        self, loads, slot=None, observer=None, live_output=None, snapshot=None, slot_map=None
+        self, loads, slot=None, observer=None, live_output=None, snapshot=None, slot_map=None,
+        touched=None
     ):
+        self.touched = touched   # called with the strip number when a finger lands on it
         self.slot_map = dict(slot_map or DEFAULT_SLOTS)
         self.live_output = live_output
         self.submit = (
@@ -165,6 +171,8 @@ class Worker:
                     touch.blocked = True
                     for previous in self.active.values():
                         previous.blocked = True
+                elif self.touched is not None:
+                    self.touched(self.slot_map[self.slot])
                 self.active[self.slot] = touch
         elif code == 54 and self.slot in self.active:
             self.active[self.slot].move(value)
@@ -198,7 +206,8 @@ def snapshot_slots(stream, slots=DEFAULT_SLOTS):
     fcntl.ioctl(stream.fileno(), 0x8018456F, absolute)
     slot, _, maximum_slot = struct.unpack_from("<3i", absolute)
     if not max(slots) <= maximum_slot <= 31:
-        raise ValueError("Unexpected multi-touch slot count")
+        raise SetupError("This panel's touch strips have input slots up to {}, not {}: check "
+                         "SLIDER_TARGET_<n> and SLIDER_SLOTS".format(maximum_slot, max(slots)))
     # EVIOCGMTSLOTS(ABS_MT_TRACKING_ID) returns the IDs still in contact.
     tracking = bytearray(4 * (maximum_slot + 2))
     struct.pack_into("<I", tracking, 0, 57)
@@ -247,6 +256,22 @@ def configured_strips(settings):
     if not numbers:
         raise SetupError("No SLIDER_TARGET_<n> is set")
     return numbers
+
+
+def slot_map_for(settings, strips):
+    """{input slot: strip number} of the configured strips, from SLIDER_SLOTS or the default order."""
+    try:
+        order = [int(x) for x in (settings.get("SLIDER_SLOTS") or ",".join(map(str, DEFAULT_SLOTS))).split(",")]
+    except ValueError:
+        order = []
+    if len(order) < max(strips) or len(set(order)) != len(order):
+        raise SetupError("SLIDER_SLOTS must name one distinct input slot per strip")
+    return {order[strip - 1]: strip for strip in strips}
+
+
+def slide_off(settings):
+    """SLIDER_SLIDE_OFF (default on): sliding all the way down switches the light off."""
+    return str(settings.get("SLIDER_SLIDE_OFF", "")).strip().lower() not in slider_overlay.OFF
 
 
 def _checked(wired, strip):
@@ -316,15 +341,8 @@ def device_run(apply):
             raise RuntimeError("Custom kiosk is not active yet")
     settings = read_settings()
     strips = configured_strips(settings)
-    count = max(strips)
-    try:
-        order = [int(x) for x in settings.get("SLIDER_SLOTS", "1,2,3").split(",")]
-    except ValueError:
-        order = []
-    if len(order) < count or len(set(order)) != len(order):
-        raise SetupError("SLIDER_SLOTS must name one distinct input slot per strip")
-    slot_map = {order[strip - 1]: strip for strip in strips}
-    live_output = bus = None
+    slot_map = slot_map_for(settings, strips)
+    live_output = bus = overlay = touched = None
     if apply:
         sys.path.insert(0, "/etc/ha-kiosk")
         from brilliant_bus import Bus
@@ -336,14 +354,20 @@ def device_run(apply):
             settings.get("SLIDER_TARGET_{}".format(n), "").strip().startswith("light.")
             for n in strips) else None
         loads = Strips(build_strips(settings, bus, say, lambda entity: HaLight(base, ha_token(), entity)))
-        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1))
+        show = None
+        if slider_overlay.enabled(settings):
+            overlay = slider_overlay.OverlayFeed(slider_overlay.describe(settings, strips), report=say)
+            show = overlay.show
+            touched = lambda strip: show(strip, "touch")
+        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1), show=show,
+                                 slide_off=slide_off(settings))
     else:
-        loads = MockLoads([0] * count)
+        loads = MockLoads([0] * max(strips))
     with path.open("rb", buffering=0) as stream:
         snapshot = lambda: snapshot_slots(stream, slot_map)
         slot, inherited = snapshot()
         seen = lambda tid, strip, kind: print("strip {} {}".format(strip, kind), flush=True)
-        worker = Worker(loads, slot, seen, live_output, snapshot, slot_map)
+        worker = Worker(loads, slot, seen, live_output, snapshot, slot_map, touched)
         worker.inherited = inherited
         try:
             while True:
@@ -356,6 +380,8 @@ def device_run(apply):
         finally:
             if live_output is not None:
                 live_output.close()
+            if overlay is not None:
+                overlay.close()
             if bus is not None:
                 bus.close()
 

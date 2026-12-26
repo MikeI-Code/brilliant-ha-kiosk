@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from custom_components.brilliant_kiosk.const import DOMAIN
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pybrilliantkiosk import CannotConnect, InvalidArgument, SettingsRejected
+from pybrilliantkiosk import CannotConnect, InvalidArgument, ReleaseError, SettingsRejected
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .conftest import (
     HEALTH,
@@ -117,6 +119,69 @@ async def test_buttons(hass: HomeAssistant, panel: MagicMock, releases: MagicMoc
     panel.restart.side_effect = CannotConnect("down")
     with pytest.raises(HomeAssistantError, match="Cannot connect"):
         await press("restart_kiosk")
+
+
+async def _check_for_updates(hass: HomeAssistant) -> None:
+    await hass.services.async_call(
+        "button",
+        "press",
+        {ATTR_ENTITY_ID: entity_id(hass, "button", "check_for_updates")},
+        blocking=True,
+    )
+
+
+async def test_check_for_updates_offers_a_new_release_at_once(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock
+) -> None:
+    releases.list = AsyncMock(return_value=())
+    releases.latest_stable = AsyncMock(return_value=None)
+    await setup_entry(hass, make_entry(channel="nightly"))
+    assert _state(hass, "update", "kiosk") == STATE_OFF
+    releases.list = AsyncMock(return_value=(NIGHTLY,))
+    await _check_for_updates(hass)
+    assert _state(hass, "update", "kiosk") == STATE_ON
+    panel.setup_command.assert_not_awaited()
+
+    releases.list = AsyncMock(side_effect=ReleaseError("rate limit"))
+    with pytest.raises(HomeAssistantError, match="rate limit"):
+        await _check_for_updates(hass)
+
+
+@pytest.mark.parametrize(
+    ("platform", "update_state", "entry_state", "reloads"),
+    [
+        ("marketplace", STATE_OFF, ConfigEntryState.LOADED, 1),
+        ("marketplace", STATE_ON, ConfigEntryState.LOADED, 0),  # already offered
+        ("marketplace", STATE_OFF, ConfigEntryState.SETUP_RETRY, 0),
+        ("hacs", STATE_OFF, ConfigEntryState.LOADED, 0),
+    ],
+)
+async def test_check_for_updates_also_refreshes_the_marketplace(
+    hass: HomeAssistant,
+    panel: MagicMock,
+    releases: MagicMock,
+    platform: str,
+    update_state: str,
+    entry_state: ConfigEntryState,
+    reloads: int,
+) -> None:
+    await setup_entry(hass, make_entry())
+    store = MockConfigEntry(domain=platform, state=entry_state)
+    store.add_to_hass(hass)
+    registered = er.async_get(hass).async_get_or_create(
+        "update", platform, "repo", suggested_object_id=DOMAIN, config_entry=store
+    )
+    hass.states.async_set(registered.entity_id, update_state)
+    with patch.object(hass.config_entries, "async_reload", return_value=True) as reload:
+        await _check_for_updates(hass)
+    assert [call.args for call in reload.await_args_list] == [(store.entry_id,)] * reloads
+
+    if reloads:
+        with (
+            patch.object(hass.config_entries, "async_reload", return_value=False),
+            pytest.raises(HomeAssistantError, match="Marketplace could not check"),
+        ):
+            await _check_for_updates(hass)
 
 
 async def test_managed_buttons_absent_when_installs_not_managed(

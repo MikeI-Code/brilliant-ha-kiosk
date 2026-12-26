@@ -34,6 +34,28 @@ class SwipeDownWhenOff(unittest.TestCase):
         self.assertEqual(loads.history, [(1, "level", 300)])
 
 
+class SlideOff(unittest.TestCase):
+    def slide_down(self, start, **settings):
+        loads = MockLoads([start])
+        out = GestureOutput(loads, slide_off=slider_worker.slide_off(settings))
+        out.apply((1, 7, -100))
+        out.apply((1, 7, -900))
+        return loads
+
+    def test_sliding_all_the_way_down_turns_the_light_off(self):
+        for settings in ({}, {"SLIDER_SLIDE_OFF": "1"}):
+            self.assertEqual(self.slide_down(500, **settings).levels[1], 0)
+
+    def test_with_the_setting_off_it_stops_at_the_lowest_level_and_a_tap_turns_off(self):
+        loads = self.slide_down(500, SLIDER_SLIDE_OFF="0")
+        self.assertEqual(loads.levels[1], 10)
+        GestureOutput(loads, slide_off=False).apply((1, 8, None))
+        self.assertEqual(loads.levels[1], 0)
+
+    def test_with_the_setting_off_an_off_light_stays_off(self):
+        self.assertEqual(self.slide_down(0, SLIDER_SLIDE_OFF="0").history, [])
+
+
 class SlideFeel(unittest.TestCase):
     def test_no_jump_when_the_slide_starts(self):
         loads = MockLoads([500] * 3)

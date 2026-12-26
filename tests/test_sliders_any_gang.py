@@ -268,6 +268,18 @@ class WiredTests(unittest.TestCase):
             bus.gangs["gangbox_peripheral_1"], {"display_name": "Fan light", "on": "1"}
         )
 
+    def test_slide_to_the_bottom_turns_off(self):
+        bus = office_bus(ceiling_on="1", fan_on="1")
+        out = GestureOutput(
+            Strips({1: WiredStrip(bus, 0, "Ceiling"), 2: WiredStrip(bus, 1, "Fan light")})
+        )
+        out.apply((1, 1, -900))
+        out.apply((2, 2, -1000))
+        self.assertEqual(
+            bus.calls,
+            [("gangbox_peripheral_0", {"on": "0"}), ("gangbox_peripheral_1", {"on": "0"})],
+        )
+
 
 class HaOnlyStripTests(unittest.TestCase):
     def strip(self, ha):
@@ -289,6 +301,14 @@ class HaOnlyStripTests(unittest.TestCase):
         self.assertEqual(ha.posts[-1][1]["brightness_pct"], 60)
         self.assertEqual(bus.calls, [])
 
+    def test_slide_to_the_bottom_turns_off_and_back_up_turns_on(self):
+        ha = FakeHA(brightness=128)
+        out = GestureOutput(Strips({1: self.strip(ha)}))
+        for delta in (-480, -495, -900, -300):
+            out.apply((1, 7, delta))
+        self.assertEqual([p[0] for p in ha.posts], ["turn_on", "turn_off", "turn_on"])
+        self.assertEqual(ha.posts[0][1]["brightness_pct"], 2)
+
     def test_ha_down_or_bulbs_offline_is_an_error_not_a_circuit_cut(self):
         with self.assertRaises(OSError):
             self.strip(FakeHA(fail=True)).toggle()
@@ -297,6 +317,12 @@ class HaOnlyStripTests(unittest.TestCase):
 
 
 class HaStripTests(unittest.TestCase):
+    def test_slide_to_the_bottom_turns_bulbs_off_but_keeps_the_circuit_on(self):
+        bus, ha = office_bus(fan_on="1"), FakeHA()
+        fan_strip(bus, ha).set_level(0)
+        self.assertEqual([p[0] for p in ha.posts], ["turn_off"])
+        self.assertEqual(bus.calls, [])
+
     def test_tap_with_circuit_off_powers_circuit_only(self):
         bus, ha = office_bus(fan_on="0"), FakeHA()
         fan_strip(bus, ha).toggle()
@@ -323,7 +349,10 @@ class HaStripTests(unittest.TestCase):
         out = GestureOutput(Strips({1: WiredStrip(bus, 0, "Ceiling"), 2: fan_strip(bus, ha)}))
         out.apply((2, 9, 300))
         out.apply((2, 9, -2000))
-        self.assertEqual([p[1].get("brightness_pct") for p in ha.posts], [80, 1])
+        self.assertEqual(
+            [(p[0], p[1].get("brightness_pct")) for p in ha.posts],
+            [("turn_on", 80), ("turn_off", None)],
+        )
         self.assertEqual(bus.calls, [])
         out.apply((1, 10, 100))
         self.assertEqual(bus.calls[-1], ("gangbox_peripheral_0", {"intensity": "500"}))

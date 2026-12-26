@@ -171,6 +171,8 @@ KNOWN_KEYS = frozenset(
         "WEATHER_FX",
         "SLIDER_DEBUG",
         "SLIDER_SLOTS",
+        "SLIDER_SLIDE_OFF",
+        "SLIDER_OVERLAY",
         "TEXT_SCALE",
         "TAB_LABELS",
         "UI_THEME",

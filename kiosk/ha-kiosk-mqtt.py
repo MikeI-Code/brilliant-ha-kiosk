@@ -283,6 +283,7 @@ STYLE_PATTERN = f"({_STYLE_ITEM}(; {_STYLE_ITEM})*)?"
 MOTION_BRINGS = ("nothing", "kiosk", "screensaver", "screensaver_then_kiosk")
 MOTION_SAYS = ("nothing: only a touch counts. kiosk: the controls. screensaver: the photos, until you touch the screen. "
                "screensaver_then_kiosk: the photos, then the controls if the movement is strong for long enough.")
+SLIDER_ONLY = ("slider_slide_off", "slider_overlay")     # only offered on a panel that has touch sliders
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
@@ -547,6 +548,14 @@ SETTINGS = (
           (UI_UNIT,),
             says=("The lights that a two-finger tap switches and a two-finger slide dims, up to eight, "
                   "separated by commas. Empty = the lights wired to this panel.")),
+    _switch("slider_slide_off", "SLIDER_SLIDE_OFF", "Slide down to turn off", "mdi:gesture-swipe-down", (SLIDERS_UNIT,),
+            default="1",
+            says=("Sliding a touch slider all the way down turns its light off. Off: the light stays on at its "
+                  "lowest brightness, and only a tap turns it off.")),
+    _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
+            default="1",
+            says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
+                  "light. Turned on, it can take half a minute until the first one shows.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 # The first generation's motion sensor does not say how strong a movement is, and reports each for
@@ -1256,12 +1265,11 @@ class KioskMqtt:
         """(strips, gangs): how many physical touch sliders Home Assistant is offered, and how many
         gangs the panel has. As many strips as the panel says it has (a plug-in panel has two and
         no gang at all), else one per gang; on a panel that has the strips' input device, and no
-        more than the slider service can read: one per entry of SLIDER_SLOTS (three by default; a
-        fourth strip needs that setting in the panel's settings file)."""
+        more than the slider service can read: one per entry of SLIDER_SLOTS (four by default)."""
         numbers = [int(m.group(1)) for m in map(GANGBOX.fullmatch, self.peripherals) if m]
         gangs = max(numbers) + 1 if numbers else 0
         try:
-            slots = len([int(x) for x in str(self.env.get("SLIDER_SLOTS") or "1,2,3").split(",")])
+            slots = len([int(x) for x in str(self.env.get("SLIDER_SLOTS") or "1,2,3,4").split(",")])
         except ValueError:
             slots = 0
         if not common.slider_strips_present():
@@ -1283,7 +1291,10 @@ class KioskMqtt:
     @property
     def offered(self):
         """The lines of SETTINGS this panel has, by key."""
-        return FIRST_GEN_SETTINGS if self.generation == "i.MX6" else SETTING_BY_KEY
+        offered = FIRST_GEN_SETTINGS if self.generation == "i.MX6" else SETTING_BY_KEY
+        if common.slider_strips_present():
+            return offered
+        return {key: s for key, s in offered.items() if key not in SLIDER_ONLY}
 
     def _publish_panel(self):
         """For the pages in Home Assistant, what the panel knows of itself: what a strip can be set
@@ -1754,7 +1765,8 @@ class KioskMqtt:
         that carries a LIGHT_KEY). A command for a load that has no light is logged and dropped."""
         key = self._command_key(topic)
         n = load_number(primary_load()) if key == "load" else int(key[len("load_"):])
-        if n in self.lights and light_key(n) == key:
+        # KIOSK_MQTT=kiosk: the other gangs are the other integration's to switch.
+        if n in self.lights and light_key(n) == key and (key == "load" or not self.kiosk_only):
             return load_peripheral(n)
         print(f"mqtt: {topic}: no light for {load_peripheral(n)}, command dropped", flush=True)
         return None

@@ -8,8 +8,11 @@ from strips import BusLost
 
 
 class GestureOutput:
-    def __init__(self, loads):
+    def __init__(self, loads, show=None, slide_off=True):
         self.loads = loads
+        self.slide_off = slide_off  # SLIDER_SLIDE_OFF
+        # The on-screen strip overlay (slider_overlay.py), if any.
+        self.show = show if show is not None else (lambda strip, kind, level=None: None)
         self.anchors = {}
 
     def apply(self, command):
@@ -17,6 +20,7 @@ class GestureOutput:
         if delta is None:
             self.loads.toggle(slot)
             self.anchors.pop(slot, None)
+            self.show(slot, "tap")
             return
         anchor = self.anchors.get(slot)
         if anchor is None or anchor[0] != contact_id:
@@ -26,15 +30,18 @@ class GestureOutput:
         if start == 0 and delta <= 0 and last is None:
             return  # sliding down on a light that is off must not turn it on
         value = int(round(start + delta * maximum / 1000.0))
-        value = max(max(1, maximum // 100), min(maximum, value))
+        # Below 1% is the bottom of the strip: off, or the lowest level if only a tap may switch off.
+        lowest = max(1, maximum // 100)
+        value = min(maximum, value) if value >= lowest else 0 if self.slide_off else lowest
         if value != last:
+            self.show(slot, "slide", int(round(value * 1000.0 / maximum)))
             self.loads.set_level(slot, value)
             self.anchors[slot] = (contact_id, start, maximum, value)
 
 
 class LiveOutput:
-    def __init__(self, loads, report=print, fatal=None):
-        self.output = GestureOutput(loads)
+    def __init__(self, loads, report=print, fatal=None, show=None, slide_off=True):
+        self.output = GestureOutput(loads, show, slide_off)
         self.report = report
         self.fatal = fatal  # called when output cannot continue; the service exits and restarts
         self.pending = deque()
@@ -100,8 +107,10 @@ class LiveOutput:
             except RuntimeError as err:
                 # A failed toggle is deliberately never resent. Subsequent touches remain usable.
                 self.report("Local load request rejected: " + str(err))
+                self.output.show(command[0], "error")
             except (OSError, ValueError, KeyError) as err:
                 self.report("Local load unavailable: " + str(err))
+                self.output.show(command[0], "error")
                 self.cancel()
             except Exception as err:  # never leave the reader running with no output thread
                 self._die("Slider output failed: {!r}".format(err))

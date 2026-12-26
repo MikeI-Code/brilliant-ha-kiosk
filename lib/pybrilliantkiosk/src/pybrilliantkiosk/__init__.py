@@ -39,7 +39,7 @@ from .releases import Releases
 from .setup import SetupStatus
 from .versions import KioskVersion, is_newer, parse_version
 
-__version__ = "0.1.8"
+__version__ = "0.1.9"
 
 __all__ = [
     "OVERRIDE_KEYS",

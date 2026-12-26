@@ -145,6 +145,16 @@ export const SECTIONS = [
         under: 1,
         hint: "The slider switches it on when the smart bulbs need power.",
       },
+      {
+        key: "slider_slide_off",
+        label: "Slide all the way down to turn off",
+        hint: "Off: sliding down stops at the lowest brightness, and only a tap turns the light off.",
+      },
+      {
+        key: "slider_overlay",
+        label: "Show slider names and levels on the screen",
+        hint: "While you use a touch slider, a pop-up on the panel shows each slider's light and how bright it is.",
+      },
     ],
   },
   {

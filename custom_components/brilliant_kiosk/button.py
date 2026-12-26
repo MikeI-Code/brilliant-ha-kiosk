@@ -1,4 +1,4 @@
-"""Buttons: restart units, reboot, and (when installs are managed) reapply and rollback."""
+"""Buttons: check for updates, restart units, reboot, and (managed installs) reapply, rollback."""
 
 from __future__ import annotations
 
@@ -10,17 +10,25 @@ from homeassistant.components.button import (
     ButtonEntityDescription,
 )
 from homeassistant.components.button.const import ButtonDeviceClass
-from homeassistant.const import EntityCategory
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from pybrilliantkiosk import Panel
 
 from . import BrilliantKioskConfigEntry
+from .const import DOMAIN
 from .coordinator import BrilliantKioskCoordinator
 from .entity import BrilliantKioskEntity
 from .errors import panel_errors
+from .repairs import find_integration_update_entity
 
 PARALLEL_UPDATES = 1
+
+#: Home Assistant's built-in store, which keeps its own list of available integration versions.
+MARKETPLACE = "marketplace"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,6 +87,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the buttons."""
     coordinator = entry.runtime_data
+    async_add_entities([CheckForUpdatesButton(coordinator)])
     async_add_entities(
         BrilliantButton(coordinator, description)
         for description in BUTTONS
@@ -103,3 +112,44 @@ class BrilliantButton(BrilliantKioskEntity, ButtonEntity):
         with panel_errors():
             await self.entity_description.press_fn(self.coordinator.panel)
         await self.coordinator.async_request_refresh()
+
+
+async def async_check_integration_update(hass: HomeAssistant) -> None:
+    """Make the Marketplace look for a newer version of this integration now.
+
+    It has no action for that and its update entity only re-reads the cached list, but it fetches
+    the list when its config entry loads. Nothing to do when it already offers an update, or when
+    this integration was not installed from the Marketplace.
+    """
+    entity_id = find_integration_update_entity(hass)
+    registered = er.async_get(hass).async_get(entity_id) if entity_id else None
+    if registered is None or registered.platform != MARKETPLACE or not registered.config_entry_id:
+        return
+    state = hass.states.get(registered.entity_id)
+    if state is not None and state.state == STATE_ON:
+        return
+    entry = hass.config_entries.async_get_entry(registered.config_entry_id)
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        return
+    if not await hass.config_entries.async_reload(entry.entry_id):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="marketplace_check_failed"
+        )
+
+
+class CheckForUpdatesButton(BrilliantKioskEntity, ButtonEntity):
+    """Look for new kiosk releases and a new version of this integration now."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: BrilliantKioskCoordinator) -> None:
+        """Initialise."""
+        super().__init__(coordinator, "check_for_updates")
+
+    async def async_press(self) -> None:
+        """Refresh the release list shared by all panels, then the Marketplace's."""
+        releases = self.coordinator.releases
+        await releases.async_refresh()
+        if releases.last_exception is not None:
+            raise releases.last_exception
+        await async_check_integration_update(self.hass)

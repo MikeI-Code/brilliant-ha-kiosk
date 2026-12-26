@@ -26,7 +26,10 @@ from pybrilliantkiosk import (
     VerificationFailed,
 )
 
-from .const import DOMAIN
+from .const import BUG_REPORT_URL, DOMAIN
+
+#: Failures of the kiosk itself: the message says how to report them.
+_REPORTABLE = {"activation_rolled_back", "stock_ui_restored", "setup_failed"}
 
 
 class InstallRefused(PanelError):
@@ -70,10 +73,11 @@ def to_ha_error(err: PanelError) -> HomeAssistantError:
         (CommandFailed, "command_failed"),
     )
     key = next((k for cls, k in keys if isinstance(err, cls)), "unknown_error")
+    placeholders = {"error": str(err)}
+    if key in _REPORTABLE:
+        placeholders["report_url"] = BUG_REPORT_URL
     return HomeAssistantError(
-        translation_domain=DOMAIN,
-        translation_key=key,
-        translation_placeholders={"error": str(err)},
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
     )
 
 

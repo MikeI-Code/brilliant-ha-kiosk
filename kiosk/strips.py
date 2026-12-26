@@ -188,6 +188,9 @@ class HaLightStrip:
         self.circuit.switch(False)
 
     def set_level(self, level):
+        if not level:                          # slid to the bottom: bulbs off, circuit stays powered
+            self._send(False)
+            return
         if self.circuit is not None:
             self.circuit.switch(True)
         self._send(True, level)

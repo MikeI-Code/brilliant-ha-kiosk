@@ -23,7 +23,7 @@ it keeps working as a light switch.**
 <p align="center"><sub>Control and configure nearly every aspect of your panels in Home Assistant.</sub></p>
 <p align="center">
   <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch sliders, and camera picture">
-  <img src="docs/images/ha-settings.png" width="33.8%" alt="Settings page of one panel in Home Assistant, with the Night Mode section open">
+  <img src="docs/images/ha-settings.png" width="30%" alt="Settings page of one panel in Home Assistant, with the Backlight section open">
   <img src="docs/images/ha-appearance.png" width="29.7%" alt="Appearance page in Home Assistant: theme and colors beside a preview of the panel's Home screen">
 </p>
 <p align="center"><sub>In Home Assistant: all panels, the settings of one, and its appearance beside a preview.</sub></p>
@@ -296,7 +296,7 @@ examples, repairs, polling, automations, known limitations, supported devices, t
 native/        Native UI (Qt Quick): main.qml, tiles, Music and Security pages, gestures, HA client
 kiosk/         On-panel services: display manager, local bridge, smart dimming, swap, web-mode UI
 systemd/       Units and drop-ins installed on the panel
-scripts/       install / uninstall / logs, plus publishing layouts to Home Assistant
+scripts/       install / uninstall / logs / bug report, plus publishing layouts to Home Assistant
 tools/         Message-bus CLI, touch injector for testing, icon map generator
 custom_components/brilliant_kiosk/  The Home Assistant integration (distributed as MikeI-Code/ha-brilliant-kiosk)
 lib/pybrilliantkiosk/               The Python library the integration uses (on PyPI)

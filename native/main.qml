@@ -524,6 +524,9 @@ Window {
         // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
         AlarmPad { anchors.fill: parent; z: 115 }
 
+        // Physical touch sliders: names and levels while one is touched (also over the photos).
+        StripOverlay { anchors.centerIn: parent; z: 118; opacity: win.displayState === "asleep" ? 0 : 1 }
+
         // "Camera live" bar (see liveEnabled above): the notice a viewing in Home Assistant needs, with
         // Stop. Whether it shows depends on the capture service's file alone, never on the tab, the
         // display state or an overlay; Stop ends the viewing and blocks live view for 30 minutes.

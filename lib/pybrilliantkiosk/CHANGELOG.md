@@ -10,6 +10,7 @@
 - `kiosk_env_from_bundle()` raises `ReleaseError` for a bundle that is cut short or damaged.
 - A command whose call is cancelled is stopped on the panel and its channel closed, as after a
   timeout. Before, it went on unseen and could keep the setup tool's lock.
+- `SLIDER_SLIDE_OFF` is accepted: whether sliding a touch slider all the way down turns the light off.
 - `CAPTURE_HIDE_TAB` is accepted: no Capture tab on the panel's screen.
 - `SECURITY_HIDE_TAB` is accepted: no Security tab on the panel's screen.
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `STOCK_ART=color`.
@@ -54,6 +55,14 @@
   Idle brightness, Motion shows and Kiosk motion strength entities write them as runtime
   overrides, so `get_settings()` now shows such a value and `set_env()` for the same key removes
   it. Before, a value set from one of those entities stayed in force after `set_env()`.
+
+## 0.1.9
+
+- The settings new in kiosk v1.7.4 are accepted: `MOTION_ENDS_SCREENSAVER`,
+  `MOTION_SCREENSAVER_GRACE` and `SLIDER_OVERLAY`.
+- `Panel.setup_diagnostics()` also works after a failed install: it runs the copy of
+  `ha-kiosk-setup` the failure left behind when that is newer than the installed one or the only
+  one. A panel without the tool returns `{"state": "not_installed"}` instead of raising.
 
 ## 0.1.8
 

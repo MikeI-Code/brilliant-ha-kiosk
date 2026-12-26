@@ -310,6 +310,8 @@ so they have no effect with the kiosk installed.
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
+| **Slide down to turn off** | On a panel with physical touch sliders, `SLIDER_SLIDE_OFF`: on (the default), sliding all the way down turns the light off; off, it stops at the lowest brightness and only a tap turns the light off |
+| **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Name for load #*n*** | One per wired light: its name in Home Assistant (that load's entry in `LOAD_NAMES`; empty = `Wired light`, `Wired light 2`, …). The light keeps its entity id. Nothing is restarted |
 | **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_an_entity`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `capture_is_off`, `capture_camera_is_off`, `microphone_locked_and_camera_off`, `retained_command`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Disable firmware updates (experimental)** | Switch, only on panels that have Brilliant's updater (`update_manager.service`). **On** disables and stops it, so a Brilliant firmware update can no longer replace the system files the kiosk lives in; the panel then gets **no Brilliant fixes, security fixes included**. **Off** enables and starts it again. The panel keeps the choice when the kiosk, or its Home Assistant integration, is removed; uninstalling the kiosk asks whether to turn updates on again (section 8). Tried on one i350 panel only; what the Brilliant app shows for a panel that stops updating is not known. Installing the kiosk also stops the camera in the Brilliant app, whatever this switch says: that live view is served by Brilliant's own UI, which the kiosk replaces |
@@ -327,7 +329,7 @@ so they have no effect with the kiosk installed.
 
 <p align="center">
   <img src="images/ha-panels.jpg" width="32%" alt="Brilliant Panels page">
-  <img src="images/ha-settings.png" width="33.8%" alt="Settings page of one panel">
+  <img src="images/ha-settings.png" width="30%" alt="Settings page of one panel">
   <img src="images/ha-appearance.png" width="29.7%" alt="Appearance page">
 </p>
 
@@ -1249,12 +1251,12 @@ dashboard looks in a browser or the phone app.
 
 <img src="images/dim.png" width="30%" align="right" alt="Two-finger dimming readout">
 
-On a **two- or three-gang panel**, an optional service handles the physical touch sliders: tap to toggle,
+On a **two-, three-, or four-gang panel**, an optional service handles the physical touch sliders: tap to toggle,
 slide to dim. Set one `SLIDER_TARGET_<n>` per slider in the per-panel kiosk.env (slider 1 is the
 leftmost) and run the normal installer; the service starts when any target is set. With MQTT
 (section 2.7) the same three settings per slider are on the panel's device in Home Assistant
 (**Slider *n* controls**, **gang**, **feed**; a plug-in panel without wired loads has only the first), where a change starts or restarts the service by
-itself. A fourth slider is offered there only with four entries in `SLIDER_SLOTS`.
+itself.
 
 * **A wired load** of this panel: use the name Brilliant shows for it. Tap toggles it; slide dims
   it if it is a dimmer. This works with Home Assistant offline. If the load sits on a different
@@ -1268,10 +1270,18 @@ itself. A fourth slider is offered there only with four entries in `SLIDER_SLOTS
   the load on again. Leave `SLIDER_FEED_<n>` empty if you don't want that: the wired load is then
   never touched.
 
+Sliding all the way down turns the light off. If you want only a tap to do that, set
+`SLIDER_SLIDE_OFF=0` or turn off **Slide down to turn off** in Home Assistant: the slide then stops at the
+lowest brightness. With `SLIDER_FEED_<n>`, the bulbs' power stays on.
+
+While a slider is touched, a small popup on the screen shows every slider's name and level, with the
+one in use highlighted. `SLIDER_OVERLAY=0`, or **Slider pop-up** in Home Assistant, turns it off.
+
 Before enabling it, confirm in stock mode which circuit each slider operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a
-name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, and on a two-gang i350
-with v26.12.02.1. To disable, clear the
+name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1 on panels with up to three
+gangs, and on a two-gang i350 with v26.12.02.1. The fourth slider of a four-gang panel is supported but not
+tested yet (if it does not respond, set `SLIDER_SLOTS`, the input slot of each slider in order). To disable, clear the
 targets and reinstall. Returning to stock stops the service.
 `journalctl -u ha-kiosk-sliders` shows each tap and slide.
 
@@ -1755,7 +1765,7 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
 | `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where **Disable firmware updates** is on: turn Brilliant's updates on again, or leave them off; asked on a terminal, otherwise they stay off |
-| `diagnostics` | Status plus the last 250 journal and setup-log lines, secrets removed |
+| `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
 
@@ -1892,6 +1902,13 @@ that offers the newest release of that channel ([home-assistant-integration.md](
 ---
 
 ## 9. Troubleshooting
+
+**Reporting a problem.** In Home Assistant, open the panel's device, select **Download diagnostics**
+and attach the file to a [bug report](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/new?template=bug_report.yml).
+From the command line, `scripts/report.sh panel1` saves the panel's part of it as
+`kiosk-report-panel1.json`. Nothing is sent by itself. Secrets, addresses and entity names are
+removed, but issues are public and a log line can still hold a name you gave something, so read the
+file first.
 
 | Symptom | Fix |
 |---|---|
