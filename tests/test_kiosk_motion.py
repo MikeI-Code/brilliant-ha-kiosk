@@ -435,7 +435,7 @@ def test_the_keepalive_does_not_follow_the_wall_clock(
     }
     retry = _bridge["MOTION_RETRY_SECS"]
     sets, _ = _watch(
-        monkeypatch, tmp_path, DETECTION_OFF, polls=retry + 5, clock=clock, clocks=clocks
+        monkeypatch, tmp_path, DETECTION_OFF, polls=2 * retry + 5, clock=clock, clocks=clocks
     )
     assert sets == [("faceplate_peripheral", {"enable_pir_motion_score": "1"})] * 2
 
@@ -510,7 +510,7 @@ def _signals(
 
     def clock(slept: float) -> None:
         elapsed[0] += slept
-        if slept != 1:  # the extra wait after a reading that failed
+        if slept == 5:  # the extra wait after a reading that failed
             return
         for name, held in (("presence", presence), ("motion", motion)):
             file = tmp_path / "shadow" / name
@@ -549,21 +549,21 @@ def test_the_bridge_says_while_someone_is_there_and_how_strongly_they_move(
     presence, motion = _signals(monkeypatch, tmp_path, HELD_ON, readings)
     assert presence == [
         "",  # nobody yet: no file, and nothing is written while nobody moves
-        "5001000 0 77",
-        "5002000 1 100 77",  # rewritten with every reading while the movement goes on
-        "5003000 2 52 100 77",
-        "5003000 2 52 100 77",  # over: left as it was
-        "5005000 0 80",  # a new movement starts from nothing
+        "5000500 0 77",  # read twice a second until someone moves, then once a second
+        "5001500 1 100 77",  # rewritten with every reading while the movement goes on
+        "5002500 2 52 100 77",
+        "5002500 2 52 100 77",  # over: left as it was
+        "5004000 0 80",  # a new movement starts from nothing
     ]
     # The wake signal is what it was: one new value at the start of each movement, none while
     # it goes on, none when it ends.
     assert motion == [
         "",
-        "1800000001000",
-        "1800000001000",
-        "1800000001000",
-        "1800000001000",
-        "1800000005000",
+        "1800000000500",
+        "1800000000500",
+        "1800000000500",
+        "1800000000500",
+        "1800000004000",
     ]
 
 
@@ -583,7 +583,7 @@ def test_a_reading_that_fails_ends_the_movement_it_was_counting(
 ) -> None:
     readings: list[tuple[bool, str] | None] = [(True, "90"), (True, "95"), None, (True, "97")]
     presence, motion = _signals(monkeypatch, tmp_path, HELD_ON, readings)
-    assert presence == ["5000000 0 90", "5001000 1 95 90", "5001000 1 95 90", "5008000 0 97"]
+    assert presence == ["5000000 0 90", "5001000 1 95 90", "5001000 1 95 90", "5007500 0 97"]
     assert motion[2] == motion[0] != motion[3]  # and, as before, the next reading is a new start
 
 
@@ -617,7 +617,7 @@ def test_a_reading_the_presence_signal_cannot_take_does_not_end_motion_wake(
         "5000000 0 90",  # left as it was
         "5002000 2 95",  # the scores start again; the movement has not stopped
         "5002000 2 95",
-        "5004000 0 97",
+        "5003500 0 97",
     ]
     assert motion[0] == motion[3] != motion[4]
     assert capsys.readouterr().out.count("bridge: presence signal: ") == 1

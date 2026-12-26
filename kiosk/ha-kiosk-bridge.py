@@ -911,7 +911,9 @@ def watch_motion():
                 scores = []
                 print(f"bridge: presence signal: {e}", flush=True)
         seen = moved
-        time.sleep(1)
+        # Once a second while it moves (MOTION_STRONG_SECS counts those readings); sooner while
+        # it does not, so that a dark screen wakes sooner.
+        time.sleep(1 if moved else 0.5)
 
 
 # ---------- night from a Home Assistant entity (NIGHT_SOURCE=entity) ----------

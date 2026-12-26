@@ -450,7 +450,7 @@ def test_the_display_manager_waits_for_a_touch_with_a_read_that_fits_any_event(
     script = f'touch_said=; {function}\nfind_touch() {{ echo "$2"; }}\nTOUCH="$1"'
     script += '; touched_within "$3" && echo touched || echo "not touched"'
 
-    def wait_for_touch(touch: Path, secs: int = 2, found: Path | None = None) -> list[str]:
+    def wait_for_touch(touch: Path, secs: float = 2, found: Path | None = None) -> list[str]:
         """What it says; the pauses it made are in ``slept``."""
         (tmp_path / "slept").write_text("")
         out = subprocess.run(  # noqa: S603
@@ -484,6 +484,9 @@ def test_the_display_manager_waits_for_a_touch_with_a_read_that_fits_any_event(
             "not touched",
         ]
         assert slept() == [10, 10, 5]
+    # So is half a second, which the shell cannot count with.
+    assert wait_for_touch(tmp_path / "missing", 0.5)[-1] == "not touched"
+    assert (tmp_path / "slept").read_text() == "0.5\n"
     # A touchscreen that comes up late is found on the way.
     assert wait_for_touch(tmp_path / "missing", 300, found=device)[-1] == "touched"
     assert slept() == [10]

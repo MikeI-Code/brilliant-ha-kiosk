@@ -279,7 +279,9 @@ set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
         echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null   # undo any blanking (Brilliant's own screen-off)
         echo 0 > "$BL/bl_power"; raw_level "$lvl" > "$BL/brightness"
     fi
-    [ "$1" = awake ] && { sleep 1; echo awake > "$STATE_DIR/state"; }
+    # The second swallows the tap that woke the screen. Movement that opens the kiosk UI over a
+    # screensaver that is already lit ($LIT) brings no such tap, so there it opens at once.
+    [ "$1" = awake ] && { [ -n "$LIT" ] || sleep 1; echo awake > "$STATE_DIR/state"; }
     echo "display: $1 (level $lvl, cpu $gov)"
 }
 
@@ -328,7 +330,7 @@ night_loop() {
 # i350) and refuses a read shorter than one event, so asking for 16 never sees a touch on the i350.
 # This read is also the main loop's only pause, so a touchscreen that cannot be read (missing at
 # boot, a wrong TOUCH_DEVICE) must not end it early: the time is slept, and the device looked for
-# again on the way.
+# again on the way. A wait of less than a second ("0.5") is one read, or slept where there is none.
 touch_said=
 touched_within() {
     tw_left=$1
@@ -340,6 +342,7 @@ touched_within() {
         esac
         [ -n "$touch_said" ] || echo "display: cannot read the touchscreen ($TOUCH): looking for it again"
         touch_said=1
+        case "$tw_left" in 0.*) sleep "$tw_left"; return 1 ;; esac    # $(( )) knows no fractions
         tw_nap=$tw_left; [ "$tw_nap" -le 10 ] || tw_nap=10
         sleep "$tw_nap"
         TOUCH=${TOUCH_DEVICE:-$(find_touch)}
@@ -385,12 +388,15 @@ brilliant_screen_on() {
 # Neither applies where MOTION_SHOWS has motion show the screensaver first ($SAVER), nor to an
 # idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
 PHOTOS_SINCE=0
+# $wake_ok keeps the answer for the rest of the pass (the idle loop's step).
 motion_wake_allowed() {  # motion_wake_allowed <idle state>
+    wake_ok=""
     if [ "$1" = photos ] && [ -z "$SAVER" ]; then
         [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
         [ $(( $(date +%s) - PHOTOS_SINCE )) -ge "$MOTION_SCREENSAVER_GRACE" ] || return 1
     fi
-    case "$MOTION_WAKE" in always) return 0 ;; off|0) return 1 ;; *) ! is_night ;; esac
+    case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
+    wake_ok=1
 }
 # MOTION_SHOWS=screensaver_then_kiosk: is whoever lit the screensaver coming up to the panel? The
 # faceplate has no distance reading. Its motion score says how much someone moves, wherever they
@@ -454,14 +460,14 @@ saver_stage() {
         seen_at=$t
         if [ "$cur" != "$SAVER" ]; then
             echo "display: motion"
-            # From a dark screen the UI is told first and given a second (it reads the state every
+            # From a dark screen the UI is told first and given half a second (it reads the state every
             # 300 ms) to cover the Home screen, which would otherwise light up before the photos.
-            # That second is spent waiting for a touch: a tap in it opens the kiosk UI like any
+            # That time is spent waiting for a touch: a tap in it opens the kiosk UI like any
             # other, where a plain pause would have lost it.
             if [ "$cur" = asleep ] && [ "$SAVER" = photos ]; then
                 set_gov "$CPU_IDLE_GOV"; echo photos > "$STATE_DIR/state"
-                touched_within 1 && return 1
-                PASS_T=""               # a second on: the time is asked for again from here
+                touched_within 0.5 && return 1
+                PASS_T=""               # a moment on: the time is asked for again from here
                 presence_signal; p=$got
             fi
             cur=$SAVER; set_state "$cur"; PHOTOS_SINCE=0
@@ -470,7 +476,7 @@ saver_stage() {
         # short strong movement may be several readings back.
         if [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && [ "$p" != "$pres_at" ]; then
             moved_at=$t; new_readings $p
-            if motion_continues "$fresh" $p; then pres_at=$p; return 1; fi
+            if motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
         fi
     fi
     pres_at=$p
@@ -499,9 +505,10 @@ if [ "$SMART_DIM" = 1 ]; then ambient_loop & AMB_PID=$!; fi
 NIGHT_PID=""
 if [ "$NIGHT_TINT" = 1 ]; then night_loop & NIGHT_PID=$!; fi
 
+LIT=""      # 1: movement opens the kiosk UI over a lit screensaver (set_state)
 wake_signal; wake_at=$got
 while true; do
-    set_state awake
+    set_state awake; LIT=""
     # This wake serves every request made so far, whatever ended the idle wait. The services send
     # a touch event with each request: where it arrives (the i.MX6) the touch wakes the screen and
     # the request behind it must not start a second hold when this one runs out. Nor must one
@@ -539,7 +546,7 @@ while true; do
         night=0; is_night && night=1
     fi
     while ! touched_within "$step"; do
-        PASS_T=""
+        PASS_T=""; n=$((n + step))
         wake_signal
         if [ "$got" != "$wake_at" ]; then
             wake_signal; wake_at=$got; echo "display: wake requested"; break
@@ -552,7 +559,12 @@ while true; do
         fi
         [ -n "$SAVER" ] && { saver_stage || break; }
         motion_at=$now_motion; was_on=$now_on
-        n=$((n + 1)); [ $n -lt 15 ] && continue; n=0
+        # A screen that is off or dimmed looks every second where movement may wake it.
+        case "$cur:$wake_ok" in
+            asleep:1|dimmed:1) step=1 ;;
+            *) [ -n "$SAVER" ] || step=2 ;;      # (saver_stage has set it)
+        esac
+        [ $n -lt 30 ] && continue; n=0
         nxt=$(idle_state)
         # A screensaver that motion lit is shown at the hour's brightness (idle_level). Where the
         # idle screen is the same by day and by night (IDLE_BRIGHTNESS=0: off) the hour changes

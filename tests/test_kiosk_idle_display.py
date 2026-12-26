@@ -86,7 +86,7 @@ STATE_DIR="$D"; SHADOW="$D"; OVERRIDES="$D/overrides.env"
 date() { echo "$CLOCK"; }
 sleep() { echo "$((CLOCK - 1000)) pause $1"; }
 set_gov() { :; }
-set_state() { echo "$((CLOCK - 1000)) $1"; echo "$1" > "$D/state"; TOLD=$1; }
+set_state() { [ -z "$LIT" ] || echo "$1" >> "$D/no_pause"; echo "$((CLOCK - 1000)) $1"; echo "$1" > "$D/state"; TOLD=$1; }
 touched_within() {
     told=$(cat "$D/state" 2>/dev/null)
     [ "$told" = "$TOLD" ] || { TOLD=$told; echo "$((CLOCK - 1000)) ui told $told"; }
@@ -103,7 +103,7 @@ touched_within() {
         noscreen) SCREEN=0 ;;
         strength=*) echo "MOTION_STAY_SCORE=\\"${what#strength=}\\"" > "$OVERRIDES" ;;
     esac
-    CLOCK=$((CLOCK + $1))
+    case "$1" in 0.*) ;; *) CLOCK=$((CLOCK + $1)) ;; esac      # half a second does not move it
     return 1
 }
 is_night() { [ "$NIGHT" = 1 ]; }
@@ -176,14 +176,14 @@ def _movement(
 ) -> list[str]:
     """The waits of the idle loop during a movement the faceplate reports for ``seconds``, as
     the bridge writes it. The first pass falls ``first_pass`` s after it began. With ``pause``
-    the second of waiting for a touch follows in which a dark screen's screensaver is lit. Then
+    the half second of waiting for a touch follows in which a dark screen's screensaver is lit. Then
     one pass every ``step`` s (1 with screensaver_then_kiosk while movement is reported, else 2)
     up to the one that finds the bridge's last line. ``scores`` are the motion scores per second,
     or None on a panel that records none. ``motion`` is what the motion file changes to."""
     if seconds is None:
         assert scores is not None
         seconds = len(scores)
-    times = [first_pass, first_pass + 1] if pause else [first_pass]
+    times = [first_pass, first_pass] if pause else [first_pass]
     while times[-1] < seconds - 1:
         times.append(times[-1] + step)
     return [
@@ -278,7 +278,7 @@ def test_every_setting_is_one_the_setup_tool_accepts() -> None:
         ("NIGHT=1", ["0 awake", "180 asleep"]),
         (
             "NIGHT=1; MOTION_WAKE=always",
-            ["0 awake", "180 asleep", "display: motion", "186 awake", "366 asleep"],
+            ["0 awake", "180 asleep", "display: motion", "184 awake", "364 asleep"],
         ),
         ("MOTION_WAKE=off; SCREENSAVER=0", ["0 awake", "300 dim"]),
         ("MOTION_WAKE=0; SCREENSAVER=0", ["0 awake", "300 dim"]),
@@ -313,11 +313,11 @@ def test_an_idle_screen_that_is_off_wakes_on_motion_and_on_a_touch(tmp_path: Pat
         "0 awake",
         "302 asleep",  # by day: no screensaver, and no photo list to build
         "display: motion",  # the old rule: the start of a movement wakes a dark screen
-        "308 awake",
-        "610 asleep",
-        "614 touch",
-        "614 awake",
-        "916 asleep",
+        "306 awake",
+        "608 asleep",
+        "611 touch",
+        "611 awake",
+        "913 asleep",
     ]
 
 
@@ -330,9 +330,9 @@ def test_a_dimmed_idle_screen_wakes_on_motion_without_motion_ends_screensaver(
         "302 photos listed",
         "302 dimmed",
         "display: motion",
-        "308 awake",
-        "610 photos listed",
-        "610 dimmed",
+        "306 awake",
+        "608 photos listed",
+        "608 dimmed",
     ]
 
 
@@ -343,8 +343,8 @@ def test_brilliants_own_screen_coming_on_wakes_an_idle_screen_that_is_off(tmp_pa
         "0 awake",
         "302 asleep",
         "display: motion",
-        "308 awake",
-        "610 asleep",
+        "306 awake",
+        "608 asleep",
     ]
 
 
@@ -470,19 +470,19 @@ def test_motion_lights_the_screensaver_and_it_goes_dark_when_nobody_is_left(tmp_
         "300 photos",  # the screensaver follows the kiosk UI
         "360 asleep",  # nobody seen for MOTION_CLEAR_SECS
         "display: motion",
-        "364 ui told photos",  # the UI is told first: no Home screen lighting up before the photos
-        "365 photos",  # a second later, spent waiting for a touch
-        "431 asleep",  # 60 s after the last pass (every 2 s) that saw the faceplate report movement
-        "451 touch",
-        "451 awake",
-        "751 photos listed",
-        "751 photos",
-        "811 asleep",
+        "362 ui told photos",  # the UI is told first: no Home screen lighting up before the photos
+        "362 photos",  # half a second later, spent waiting for a touch
+        "430 asleep",  # 60 s after the last pass (every 2 s) that saw the faceplate report movement
+        "440 touch",
+        "440 awake",
+        "740 photos listed",
+        "740 photos",
+        "800 asleep",
     ]
 
 
 def test_a_tap_while_the_screensaver_is_being_lit_opens_the_kiosk_ui(tmp_path: Path) -> None:
-    """The second between telling the UI and lighting the backlight is when someone who has just
+    """The half second between telling the UI and lighting the backlight is when someone who has just
     been noticed at a dark panel is likely to tap it. It is spent reading the touchscreen, so the
     tap opens the kiosk UI; during a plain pause nothing would have read it."""
     waits = [*IDLE, *_quiet(31), "none 5000:0:77 5", "touch - -", *IDLE]
@@ -492,11 +492,11 @@ def test_a_tap_while_the_screensaver_is_being_lit_opens_the_kiosk_ui(tmp_path: P
         assert _display(tmp_path / folder, settings, waits)[3:] == [
             "360 asleep",
             "display: motion",
-            "364 ui told photos",
-            "364 touch",
-            "364 awake",
-            "664 photos listed",
-            "664 photos",
+            "362 ui told photos",
+            "362 touch",
+            "362 awake",
+            "662 photos listed",
+            "662 photos",
         ]
 
 
@@ -508,8 +508,8 @@ def test_a_dimmed_screensaver_brightens_for_whoever_comes_and_dims_again(tmp_pat
         "300 photos",
         "360 dimmed",
         "display: motion",
-        "364 photos",  # the same screensaver, brighter: no pause
-        "430 dimmed",
+        "362 photos",  # the same screensaver, brighter: no pause
+        "428 dimmed",
     ]
 
 
@@ -530,8 +530,8 @@ def test_without_the_photo_screensaver_the_dimmed_screen_takes_its_place(tmp_pat
         "300 dim",
         "360 asleep",
         "display: motion",
-        "364 dim",  # the UI itself, dimmed: nothing to cover, no pause
-        "424 asleep",
+        "362 dim",  # the UI itself, dimmed: nothing to cover, no pause
+        "422 asleep",
     ]
 
 
@@ -545,9 +545,9 @@ def test_at_night_motion_counts_only_if_motion_wake_says_so(tmp_path: Path) -> N
         "180 photos",  # after the kiosk UI, as by day
         "240 asleep",
         "display: motion",
-        "244 ui told photos",
-        "245 photos",
-        "311 asleep",
+        "242 ui told photos",
+        "242 photos",
+        "310 asleep",
     ]
 
 
@@ -560,9 +560,9 @@ def test_a_screensaver_that_motion_lit_outlasts_nightfall_by_its_own_time(tmp_pa
         "300 photos",
         "360 dimmed",
         "display: motion",
-        "364 photos",
+        "362 photos",
         "390 photos",  # the schedule check: the same screensaver at the night's brightness
-        "424 asleep",
+        "422 asleep",
     ]
 
 
@@ -615,10 +615,10 @@ def test_a_screensaver_lit_over_an_idle_screen_that_is_off_follows_the_hour_too(
     assert _display(tmp_path, settings, waits)[3:] == [
         f"{hold + 60} asleep",
         "display: motion",
-        f"{hold + 64} ui told photos",
-        f"{hold + 65} photos",
-        f"{hold + 91} photos",  # the schedule check after the hour changed
-        f"{hold + 163} asleep",  # 60 s after the last movement
+        f"{hold + 62} ui told photos",
+        f"{hold + 62} photos",
+        f"{hold + 90} photos",  # the schedule check after the hour changed
+        f"{hold + 160} asleep",  # 60 s after the last movement
     ]
     # nobody there: an idle screen that is off stays as it is
     (tmp_path / "empty").mkdir()
@@ -631,9 +631,9 @@ def test_a_wake_request_opens_the_kiosk_ui_from_a_dark_idle_screen(tmp_path: Pat
     assert _display(tmp_path, "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver", waits)[3:] == [
         "360 asleep",
         "display: wake requested",
-        "364 awake",
-        "664 photos listed",
-        "664 photos",
+        "362 awake",
+        "662 photos listed",
+        "662 photos",
     ]
 
 
@@ -647,10 +647,10 @@ def test_with_no_word_from_the_bridge_the_idle_display_stays_and_a_touch_wakes(
         "300 photos listed",
         "300 photos",
         "360 asleep",
-        "420 touch",
-        "420 awake",
-        "720 photos listed",
-        "720 photos",
+        "390 touch",
+        "390 awake",
+        "690 photos listed",
+        "690 photos",
     ]
 
 
@@ -662,9 +662,9 @@ def test_an_older_bridge_still_lights_the_screensaver(tmp_path: Path) -> None:
     assert _display(tmp_path, settings, waits)[3:] == [
         "360 asleep",
         "display: motion",
-        "364 ui told photos",
-        "365 photos",
-        "445 asleep",  # 60 s after the second start, at 385
+        "362 ui told photos",
+        "362 photos",
+        "442 asleep",  # 60 s after the second start, at 382
     ]
 
 
@@ -675,28 +675,28 @@ def test_brilliants_own_screen_coming_on_counts_as_someone_seen(tmp_path: Path) 
     assert _display(tmp_path, "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver", waits)[3:] == [
         "360 asleep",
         "display: motion",
-        "364 ui told photos",
-        "365 photos",
+        "362 ui told photos",
+        "362 photos",
     ]
     lit = [*IDLE, *_quiet(31), "screen - -", *_quiet(31)]
     assert _display(tmp_path, "IDLE_BRIGHTNESS=20; MOTION_SHOWS=screensaver", lit)[3:] == [
         "360 dimmed",
         "display: motion",
-        "364 photos",
-        "424 dimmed",
+        "362 photos",
+        "422 dimmed",
     ]
 
 
 # ---------- then the kiosk UI for whoever comes up to the panel ----------
 STAGED = "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver_then_kiosk"
 # motion lit the screensaver
-LIT = ["360 asleep", "display: motion", "364 ui told photos", "365 photos"]
+LIT = ["360 asleep", "display: motion", "362 ui told photos", "362 photos"]
 
 
 def _walk_up(tmp_path: Path, settings: str, scores: list[int] | None, first_pass: int) -> list[str]:
     """What follows the screensaver that a movement lit from a dark idle screen. The movement's
-    first reading is ``first_pass`` s before the pass that notices it, at 364; the screensaver is
-    lit a second later, and while the movement goes on the display manager looks every second."""
+    first reading is ``first_pass`` s before the pass that notices it, at 362; the screensaver is
+    lit half a second later, and while the movement goes on the display manager looks every second."""
     moving = _movement(scores, first_pass=first_pass, pause=True, step=1)
     waits = [*IDLE, *_quiet(31), *moving, *_quiet(2), *IDLE]
     lines = _display(tmp_path, settings, waits)
@@ -743,7 +743,7 @@ def test_strong_movement_opens_the_kiosk_ui_and_small_movement_does_not(
     """The recordings, at the default motion strength and at two others, wherever the pass that
     notices the movement falls on the bridge's readings (one a second). Where the kiosk UI opens
     it does so with the reading that makes two strong ones in a row, or once the screensaver is
-    lit (a second after the movement was noticed) if that is later. In this scripted loop, in
+    lit (half a second after the movement was noticed) if that is later. In this scripted loop, in
     which the passes themselves take no time."""
     settings = f"{STAGED}; MOTION_STAY_SCORE={strength}"
     scores = _readings(recording)
@@ -752,8 +752,8 @@ def test_strong_movement_opens_the_kiosk_ui_and_small_movement_does_not(
         assert after == []
         return
     assert after[0].startswith(f"display: motion continues (score {strength} or more in ")
-    first_reading = 364 - first_pass
-    opened = first_reading + max(_strong_at(scores, strength), first_pass + 1)
+    first_reading = 362 - first_pass
+    opened = first_reading + max(_strong_at(scores, strength), first_pass)
     assert after[1:] == [
         f"{opened} awake",
         f"{opened + 300} photos listed",
@@ -763,9 +763,9 @@ def test_strong_movement_opens_the_kiosk_ui_and_small_movement_does_not(
 
 def test_the_log_says_what_opened_the_kiosk_ui(tmp_path: Path) -> None:
     """Walking in read 56, then 100 for four readings. Noticed at once, the kiosk UI opens with
-    the second 100; noticed 2 s in, three strong readings are there when the screensaver is
+    the second 100; noticed 3 s in, three strong readings are there when the screensaver is
     lit."""
-    for first_pass, readings in ((0, 2), (2, 3)):
+    for first_pass, readings in ((0, 2), (3, 3)):
         folder = tmp_path / str(first_pass)
         folder.mkdir()
         assert _walk_up(folder, STAGED, _readings(WALK_IN), first_pass)[0] == (
@@ -774,7 +774,7 @@ def test_the_log_says_what_opened_the_kiosk_ui(tmp_path: Path) -> None:
 
 
 # The seconds of the movement at which the display manager looks at the presence signal: when
-# it notices the movement, after the second in which the screensaver is lit, then pass by pass.
+# it notices the movement, after the half second in which the screensaver is lit, then pass by pass.
 # Not one a second: a look comes late when the panel is busy, or where a pass takes time.
 LATE_LOOKS = [
     (0, 0, 5),  # nothing new while the screensaver was lit, then five readings at once
@@ -887,10 +887,10 @@ def test_the_motion_strength_can_be_moved_without_restarting_the_display(tmp_pat
     moved = [*IDLE, *_quiet(30), "strength=20 - -", *step, *IDLE]
     assert _display(tmp_path / "moved", STAGED, moved)[3:] == [
         *LIT,
-        "display: motion continues (score 20 or more in 3 readings)",  # 23, 41, 41
-        "365 awake",
-        "665 photos listed",
-        "665 photos",
+        "display: motion continues (score 20 or more in 2 readings)",  # 23, 41
+        "362 awake",
+        "662 photos listed",
+        "662 photos",
     ]
     (tmp_path / "back").mkdir()
     back = [*IDLE, *_quiet(30), "strength=50 - -", *step, *_quiet(2)]
@@ -919,9 +919,9 @@ def test_without_a_motion_score_movement_has_to_outlast_the_sensors_own_hold(
     opened = [
         *LIT,
         "display: motion continues (13 s)",
-        "376 awake",
-        "676 photos listed",
-        "676 photos",
+        "374 awake",
+        "674 photos listed",
+        "674 photos",
     ]
     assert _display(tmp_path, STAGED, stays)[3:] == opened
     # The time Home Assistant sets for a strong movement is the time here too.
@@ -939,6 +939,31 @@ def test_a_motion_score_takes_the_place_of_the_seconds(tmp_path: Path) -> None:
     half a minute of small movement, with MOTION_STAY_SECS and MOTION_HOLD_SECS at nothing."""
     settings = STAGED + "; MOTION_STAY_SECS=0; MOTION_HOLD_SECS=0"
     assert _walk_up(tmp_path, settings, [30] * 30, 1) == []
+
+
+def test_only_movement_over_a_lit_screensaver_opens_the_kiosk_ui_without_the_pause(
+    tmp_path: Path,
+) -> None:
+    """After a tap the kiosk UI waits a second, so that the tap presses nothing in it. Movement
+    brings no tap. The touch that opens it the next time gets its second again."""
+    waits = [*IDLE, *_quiet(31), *_movement([100] * 5, pause=True, step=1)[:3], *IDLE, "touch - -"]
+    lines = _display(tmp_path, STAGED, waits)
+    assert [line for line in lines if line.endswith((" awake", " touch"))] == [
+        "0 awake",
+        "362 awake",
+        "664 touch",
+        "664 awake",
+    ]
+    assert (tmp_path / "no_pause").read_text() == "awake\n"
+    real = tmp_path / "real"
+    real.mkdir()
+    script = (
+        f"{_display_manager(real, '100', 'levels', 'idle_level', 'set_state')}\n"
+        'sleep() { echo "pause $1"; }\n'
+        "for LIT in '' 1; do echo photos > \"$STATE_DIR/state\"; set_state awake; "
+        'cat "$STATE_DIR/state"; done | grep -v display:\n'
+    )
+    assert _sh(script).split("\n")[:3] == ["pause 1", "awake", "awake"]
 
 
 def test_whoever_lingers_after_using_the_panel_gets_the_screensaver_first(tmp_path: Path) -> None:
@@ -1030,7 +1055,7 @@ def test_a_clock_set_back_neither_holds_the_screen_lit_nor_keeps_the_kiosk_ui_aw
     waits = [*IDLE, *_quiet(31), "none 5000:0:77 5", "none - -", "back - -", *_quiet(2)]
     assert _display(tmp_path, "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver", waits)[3:] == [
         *LIT,
-        "-3233 asleep",
+        "-3236 asleep",
     ]
     script = (
         f"{SETTINGS}\nMOTION_SCREENSAVER_GRACE=60; OVERRIDES=/nonexistent\ndate() {{ echo 1000; }}\n"

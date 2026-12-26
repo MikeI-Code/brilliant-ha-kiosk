@@ -106,7 +106,8 @@ switch on (statistics only, nothing was kept; longer recordings have not been ma
 microphones (`plug_dsnoop_48000`) idle around -48 dBFS above 100 Hz with a DC offset near 9 % of
 full scale, the two channels nearly identical; through `default` (DC removal and the 30 dB
 amplifier) the same room is around -19 dBFS, and through `dsnoop_filtered` around -21 dBFS.
-Speech levels and the speaker have not been tried yet. What the voice satellite, the intercom and
+The intercom works between an i350 and an i.MX6 in both directions. Speech to the voice satellite
+has not been tried yet. What it, the intercom and
 Capture's voice clips rely on is there, as on the i.MX6: `alsaaudio` in Brilliant's Python,
 `ffmpeg` (MP3 and WAV, files and pipes only), `nft` with Brilliant's `inet firewall` table, and
 `hardware_peripheral.output_volume` (50 on that panel, with `dmix_filtered`'s `Speaker-Gain`
@@ -212,7 +213,7 @@ service has not been run with them on a panel. Not measured on an i.MX6, where t
 recorded only if something else has `enable_pir_motion_score` on.
 
 * **Touch**: Synaptics DSX (`dsx-i2c`, I2C bus 0 `0-0020`), events on `/dev/input/event0` (the kiosk reads it for wake-on-touch; to wake the screen from
-  software it writes one sync event to it and rewrites `/run/ha-kiosk-display/wake`, which the display service checks every 2 s).
+  software it writes one sync event to it and rewrites `/run/ha-kiosk-display/wake`, which the display service checks every 1 to 2 s).
 * **No physical slider on single-gang panels** (two- and three-gang panels expose their sliders
   as `brilliant_captouch` input slots; see the manual's dimming section): `brilliant_captouch` (I2C bus 1, `1-000a`) has no driver
   bound ("waiting for supplier") and `hardware_peripheral` reports `num_cap_touch_sliders = 0`.
