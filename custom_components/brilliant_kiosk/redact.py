@@ -110,6 +110,14 @@ _ASSIGNED_SECRET_RE = re.compile(
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[\w.~+/=-]{8,}")
 #: A JSON web token, which is what a Home Assistant long-lived access token is.
 _JWT_RE = re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")
+#: The host in a URL.
+_URL_HOST_RE = re.compile(r"(?i)\b((?:https?|wss?|rtsps?|mqtts?)://)[^\s/\"'<>]+")
+#: Entity ids: the object id usually names a room or a person. Actions (``light.turn_on``) stay.
+_ENTITY_RE = re.compile(
+    r"\b(alarm_control_panel|automation|binary_sensor|button|camera|climate|cover|device_tracker"
+    r"|event|fan|input_\w+|light|lock|media_player|number|person|scene|script|sensor|switch"
+    r"|vacuum|weather)\.(?!turn_o|toggle|set_|service)[a-z0-9_]+"
+)
 #: Any long unbroken run of key-like characters (hex or base64 keys, hashes, opaque tokens).
 _OPAQUE_RE = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{32,}(?![\w-])")
 
@@ -126,3 +134,19 @@ def scrub_logs(text: str, entry: ConfigEntry[Any], env: Mapping[str, str]) -> st
     for pattern in (_BEARER_RE, _JWT_RE, _OPAQUE_RE):
         result = pattern.sub(REDACTED, result)
     return result
+
+
+def scrub_panel_report(value: Any, entry: ConfigEntry[Any], env: Mapping[str, str]) -> Any:
+    """``ha-kiosk-setup diagnostics`` made fit for a public bug report.
+
+    The tool removes names and addresses itself, but one from an older kiosk release only removes
+    secrets. So every string gets the log scrub, and loses entity ids and the hosts of URLs.
+    """
+    if isinstance(value, Mapping):
+        return {key: scrub_panel_report(item, entry, env) for key, item in value.items()}
+    if isinstance(value, list):
+        return [scrub_panel_report(item, entry, env) for item in value]
+    if not isinstance(value, str):
+        return value
+    text = _URL_HOST_RE.sub(rf"\1{REDACTED}", value)
+    return scrub_logs(_ENTITY_RE.sub(rf"\1.{REDACTED}", text), entry, env)

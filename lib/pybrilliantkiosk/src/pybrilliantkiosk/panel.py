@@ -62,6 +62,7 @@ from .setup import (
     HEARTBEAT_PATH,
     JOB_UNIT,
     RESULT_PATH,
+    SAVED_SETUP_PATH,
     SECRET_PATHS,
     SETUP_PATH,
     SETUP_PYTHON,
@@ -136,6 +137,8 @@ def _state_command(nonce: str) -> str:
 
 SETUP_COMMANDS = ("reapply", "enable", "disable", "rollback", "uninstall", "purge")
 WAIT_TIMEOUT = 100
+#: ``diagnostics`` reads several journals and the message bus on a slow CPU.
+DIAGNOSTICS_TIMEOUT = 60
 #: Worst case of one detached job, from the timeouts in ``kiosk/ha-kiosk-setup``: activating the
 #: new release (``install-local.sh`` up to 400 s, then 60 s for the UI to report in), activating
 #: the previous one after a failure (the same), and restoring the stock UI (400 s). The contract
@@ -572,6 +575,16 @@ async def fetch_host_key(
         raise CannotConnect(f"cannot connect to {host}: {err}") from err
     conn.close()  # pragma: no cover - the scan always rejects the key
     raise CannotConnect(f"unexpected SSH session to {host}")  # pragma: no cover
+
+
+def diagnostics_script() -> str:
+    """Shell that runs ``diagnostics`` with the newest copy of ha-kiosk-setup on the panel."""
+    return (
+        f"t={SETUP_PATH}; s={SAVED_SETUP_PATH}; "
+        'if [ -f "$s" ] && { [ ! -f "$t" ] || [ "$s" -nt "$t" ]; }; then t="$s"; fi; '
+        f'if [ -f "$t" ]; then {SETUP_PYTHON} "$t" diagnostics; '
+        'else echo \'{"state": "not_installed"}\'; fi'
+    )
 
 
 class Panel:
@@ -1177,8 +1190,13 @@ class Panel:
         return parse_status(parse_json_object(result.stdout))
 
     async def setup_diagnostics(self) -> dict[str, Any]:
-        """``ha-kiosk-setup diagnostics`` (status plus recent logs, secrets redacted)."""
-        result = await self._setup_run("diagnostics")
+        """``ha-kiosk-setup diagnostics``: status, recent logs and loads for a bug report.
+
+        A failed install leaves a copy of its own tool and what it saw. That copy is used when it
+        is newer than the installed one (an update that was rolled back) or the only one (a first
+        install that failed). A panel with neither reports only ``{"state": "not_installed"}``.
+        """
+        result = await self._run(diagnostics_script(), time_limit=DIAGNOSTICS_TIMEOUT, check=False)
         if result.exit_status != 0:
             raise error_for_exit(result.exit_status or 1, result.stdout)
         return parse_json_object(result.stdout)

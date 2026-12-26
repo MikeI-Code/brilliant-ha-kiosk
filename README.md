@@ -289,7 +289,7 @@ examples, repairs, polling, automations, known limitations, supported devices, t
 native/        Native UI (Qt Quick): main.qml, tiles, Music and Security pages, gestures, HA client
 kiosk/         On-panel services: display manager, local bridge, smart dimming, swap, web-mode UI
 systemd/       Units and drop-ins installed on the panel
-scripts/       install / uninstall / logs, plus publishing layouts to Home Assistant
+scripts/       install / uninstall / logs / bug report, plus publishing layouts to Home Assistant
 tools/         Message-bus CLI, touch injector for testing, icon map generator
 custom_components/brilliant_kiosk/  The Home Assistant integration (distributed as MikeI-Code/ha-brilliant-kiosk)
 lib/pybrilliantkiosk/               The Python library the integration uses (on PyPI)

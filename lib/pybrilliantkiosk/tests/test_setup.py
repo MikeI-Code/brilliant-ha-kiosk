@@ -1,6 +1,8 @@
 import hashlib
 import io
 import json
+import os
+import subprocess
 import tarfile
 from typing import Any
 
@@ -23,7 +25,7 @@ from pybrilliantkiosk import (
     VerificationFailed,
     kiosk_env_from_bundle,
 )
-from pybrilliantkiosk.panel import INSTALL_PREFIX
+from pybrilliantkiosk.panel import INSTALL_PREFIX, diagnostics_script
 from pybrilliantkiosk.setup import error_for_exit, parse_json_object, parse_status
 from test_panel import FakeSFTP, Net, out
 
@@ -121,10 +123,35 @@ async def test_setup_status_error(net: Net):
 async def test_setup_diagnostics(net: Net):
     net.conn.handler = lambda c, i: out(json.dumps({"state": "active", "logs": ["a"]}))
     assert (await Panel("h").setup_diagnostics())["logs"] == ["a"]
-    assert net.conn.calls[0][0].endswith("ha-kiosk-setup diagnostics")
+    command = net.conn.calls[0][0]
+    assert "/var/lib/ha-kiosk/ha-kiosk-setup;" in command
+    assert "/var/lib/ha-kiosk/diagnostics/ha-kiosk-setup;" in command
     net.conn.handler = lambda c, i: out("{}", 1)
     with pytest.raises(SetupError):
         await Panel("h").setup_diagnostics()
+
+
+def test_setup_diagnostics_picks_the_newer_tool(tmp_path, monkeypatch):
+    """The real shell line, against files: installed, failed update, failed first install, bare."""
+    installed, saved = tmp_path / "installed", tmp_path / "saved"
+    monkeypatch.setattr("pybrilliantkiosk.panel.SETUP_PATH", str(installed))
+    monkeypatch.setattr("pybrilliantkiosk.panel.SAVED_SETUP_PATH", str(saved))
+    monkeypatch.setattr("pybrilliantkiosk.panel.SETUP_PYTHON", "cat")
+    script = diagnostics_script().replace('" diagnostics;', '";')
+
+    def run() -> str:
+        return subprocess.run(  # noqa: S603
+            ["/bin/sh", "-c", script], capture_output=True, text=True, check=True
+        ).stdout
+
+    assert json.loads(run()) == {"state": "not_installed"}
+    saved.write_text("saved")
+    assert run() == "saved"
+    installed.write_text("installed")
+    os.utime(saved, (1000, 1000))
+    assert run() == "installed"
+    os.utime(installed, (500, 500))
+    assert run() == "saved"
 
 
 async def test_check_env(net: Net):

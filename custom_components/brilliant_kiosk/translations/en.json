@@ -100,7 +100,7 @@
       "host_key_mismatch": "The panel's SSH host key does not match the pinned key.",
       "invalid_value": "A value is not allowed in kiosk.env: {error}",
       "settings_rejected": "The panel rejected the settings: {error}",
-      "install_failed": "The installation failed: {error}",
+      "install_failed": "The installation failed: {error}. If it keeps failing, please report it: untick Install the kiosk now to add the panel for monitoring only, select Download diagnostics on its device page, check the file, and attach it at {report_url}",
       "unknown": "Unexpected error",
       "auth_required": "Enter a password or paste a private key.",
       "invalid_characters": "This value must not contain quotes, backslash, $ or a backtick.",
@@ -304,16 +304,16 @@
       "message": "The panel rejected the kiosk settings, so nothing was changed: {error}"
     },
     "activation_rolled_back": {
-      "message": "The update failed and the panel rolled back to the previous kiosk version, which is running again: {error}"
+      "message": "The update failed and the panel rolled back to the previous kiosk version, which is running again: {error}. If it keeps failing, please report it: open the panel's device in Home Assistant, select Download diagnostics, check the file, and attach it at {report_url}"
     },
     "stock_ui_restored": {
-      "message": "The update failed and no earlier kiosk version could be started, so the panel shows Brilliant's own screen again: {error} Check the panel, then install the kiosk again."
+      "message": "The update failed and no earlier kiosk version could be started, so the panel shows Brilliant's own screen again: {error} Check the panel, then install the kiosk again. If it keeps failing, please report it: open the panel's device in Home Assistant, select Download diagnostics, check the file, and attach it at {report_url}"
     },
     "not_installed": {
       "message": "The kiosk is not installed on this panel with ha-kiosk-setup, so this cannot be done: {error} Install it first: a first install is only offered by the setup dialog, so remove this panel and add it again, then choose to install the kiosk."
     },
     "setup_failed": {
-      "message": "ha-kiosk-setup failed on the panel: {error}"
+      "message": "ha-kiosk-setup failed on the panel: {error}. If it keeps failing, please report it: open the panel's device in Home Assistant, select Download diagnostics, check the file, and attach it at {report_url}"
     },
     "device_id_unavailable": {
       "message": "Cannot read the Brilliant device id from the panel: {error}"

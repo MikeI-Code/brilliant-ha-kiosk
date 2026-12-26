@@ -1190,7 +1190,7 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
 | `uninstall` / `purge` | Remove the kiosk and every secret (keep / also delete photos and preferences) |
-| `diagnostics` | Status plus the last 250 journal and setup-log lines, secrets removed |
+| `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
 
@@ -1321,6 +1321,13 @@ that offers the newest release of that channel ([home-assistant-integration.md](
 ---
 
 ## 9. Troubleshooting
+
+**Reporting a problem.** In Home Assistant, open the panel's device, select **Download diagnostics**
+and attach the file to a [bug report](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/new?template=bug_report.yml).
+From the command line, `scripts/report.sh panel1` saves the panel's part of it as
+`kiosk-report-panel1.json`. Nothing is sent by itself. Secrets, addresses and entity names are
+removed, but issues are public and a log line can still hold a name you gave something, so read the
+file first.
 
 | Symptom | Fix |
 |---|---|

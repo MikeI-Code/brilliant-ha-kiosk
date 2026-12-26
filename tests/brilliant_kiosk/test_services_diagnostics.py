@@ -590,3 +590,41 @@ async def test_a_user_who_is_not_an_administrator_cannot_call_the_actions(
         await hass.services.async_call(
             DOMAIN, name, data, blocking=True, context=context, return_response=response
         )
+
+
+async def test_diagnostics_include_the_panels_own_report_scrubbed(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    """Also what an older ha-kiosk-setup, which only removes secrets, leaves in."""
+    panel.setup_diagnostics.return_value = {
+        "state": "failed",
+        "mqtt": {"mode": "1", "base": NODE},
+        "loads": {"gangbox_peripheral_0": {"type": 45, "variables": {"on": "1"}}},
+        "logs": [
+            f"{HOST} ws://ha.myhome.example:8123/api/websocket",
+            "light.toms_bedroom: light.turn_on at 12:30:45",
+            "token=abcdef123456",
+        ],
+        "last_failure": {"version": "v1.5.0", "reason": "UI never reported in", "time": 5},
+    }
+    entry = await loaded(hass, panel, releases)
+    diag = (await get_diagnostics_for_config_entry(hass, hass_client, entry))["panel"]
+    text = json.dumps(diag)
+    for private in (HOST, NODE, "myhome", "toms_bedroom", "abcdef123456"):
+        assert private not in text, private
+    assert diag["loads"]["gangbox_peripheral_0"] == {"type": 45, "variables": {"on": "1"}}
+    assert diag["logs"][0].endswith("/api/websocket")
+    assert diag["logs"][1].endswith("light.turn_on at 12:30:45")
+    assert diag["last_failure"]["reason"] == "UI never reported in"
+    assert diag["last_failure"]["time"] == 5
+
+
+async def test_diagnostics_work_without_the_panel(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    entry = await loaded(hass, panel, releases)
+    panel.setup_diagnostics.side_effect = CannotConnect(f"no route to {HOST}")
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert diag["panel"]["unavailable"].startswith("CannotConnect: no route to")
+    assert HOST not in json.dumps(diag)
+    assert diag["health"]["version"] == "v1.4.0"

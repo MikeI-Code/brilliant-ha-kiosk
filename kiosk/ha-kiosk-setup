@@ -15,7 +15,8 @@ lines on stderr, and exits with a documented code (see EXIT below and docs/INTEG
   ha-kiosk-setup purge        uninstall and also delete photos and preferences
   ha-kiosk-setup wait [--timeout SECS]   wait for a --detach job (default 100 s); exit 9 if still running
   ha-kiosk-setup status       JSON status
-  ha-kiosk-setup diagnostics  JSON status plus recent logs, secrets redacted
+  ha-kiosk-setup diagnostics  JSON for a bug report: status, recent logs, the panel's loads and the
+                              last failed install, without secrets, addresses or names
   ha-kiosk-setup check-env FILE   validate a settings file without installing
 
   --detach (any changing command): run in the background and return at once; then call `wait`
@@ -49,6 +50,11 @@ LOCK = "/run/ha-kiosk-setup.lock"
 LOG = f"{VAR}/setup.log"
 RESULT = "/run/ha-kiosk/setup-result.json"
 JOB = "ha-kiosk-setup-job"
+# What a bug report needs after a failed install, when the kiosk itself may be gone again: a copy of
+# this tool and of brilliant_bus.py, and what was going on at the moment it failed. A copy, not
+# VAR/ha-kiosk-setup: that one marks the kiosk as installed.
+REPORT = f"{VAR}/diagnostics"
+FAILURE = f"{REPORT}/last-failure.json"
 CHECK_SECS = 60
 KEEP_RELEASES = 2
 
@@ -330,6 +336,7 @@ def switch_to(version, allow_offline):
         log(f"{version} active: {why}")
         return
     log(f"{version} did not come up ({why})")
+    save_failure(version, why)              # before the rollback replaces what failed
     if prev and prev != version and os.path.isdir(f"{REL}/{prev}"):
         ok2, why2 = activate(prev, True)
         if ok2:
@@ -524,7 +531,7 @@ def status():
     except ValueError:
         hb = {}
     units = ["ha-kiosk", "ha-kiosk-bridge", "ha-kiosk-display", "ha-kiosk-voice", "ha-kiosk-intercom",
-             "ha-kiosk-capture", "switch_ui_app"]
+             "ha-kiosk-capture", "ha-kiosk-sliders", "switch_ui_app"]
     env, _ = parse_env(read(f"{CFG}/kiosk.env") or read(f"{ETC}/kiosk.env"))
     return {
         "schema": 1,
@@ -553,19 +560,163 @@ def job_running():
     return active(f"{JOB}.service")
 
 
+# ---------- bug reports ----------
+LOG_UNITS = ("ha-kiosk", "ha-kiosk-bridge", "ha-kiosk-display", "ha-kiosk-sliders")
+LOG_LINES = 60                              # per service, so a chatty one can't push out the others
+# Settings whose values name a person's home, network or login. Lists are split at commas.
+PRIVATE_KEYS = re.compile(r"HA_URL|MQTT_(HOST|USER|BASE|DEVICE_ID)|PANEL_GROUP|SECURITY_DEVICES|HA_PHOTO_FOLDER|"
+                          r"VOICE_NAME|SLIDER_(TARGET|FEED)_[1-9]")
+COMMON_WORDS = {"admin", "brilliant", "brilliant_kiosk", "homeassistant", "kiosk", "light", "load", "mqtt", "off",
+                "panel", "root", "switch", "user"}      # hiding these would only garble the logs
+HIDDEN = "**redacted**"
+PATTERNS = (
+    (re.compile(r"(Bearer\s+|access_token\W+)[A-Za-z0-9._-]{20,}"), r"\1" + HIDDEN),
+    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*"), HIDDEN),                              # a Home Assistant token
+    (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"), HIDDEN),                                   # IPv4
+    (re.compile(r"(?<![\w:.])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]*:){7})[0-9A-Fa-f:]{3,}(?![\w:.])"), HIDDEN),  # IPv6
+    (re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b"), HIDDEN),                      # MAC
+    (re.compile(r"\bbrilliant_[0-9a-f]{8,}"), "brilliant_" + HIDDEN),
+    (re.compile(r"\b(alarm_control_panel|automation|binary_sensor|button|camera|climate|cover|device_tracker|event|"
+                r"fan|input_\w+|light|lock|media_player|number|person|scene|script|sensor|switch|vacuum|weather)\.(?!turn_o|toggle|set_|service)[a-z0-9_]+"), r"\1." + HIDDEN),
+)
+
+
+def redactor(names=()):
+    """A function that removes secrets, addresses and names from every string in a JSON value.
+
+    The result is meant to be attached to a public bug report. ``names`` are extra words to hide
+    (the panel's room and loads, as Brilliant calls them).
+    """
+    secrets, private = set(), set(names)
+    for path in (f"{CFG}/kiosk.env", f"{ETC}/kiosk.env"):
+        for k, v in parse_env(read(path))[0].items():
+            if k in SECRET_KEYS:
+                secrets.add(v)
+            elif PRIVATE_KEYS.fullmatch(k):
+                private.update(re.sub(r"^https?://|[:/].*$", "", v) if k == "HA_URL" else x for x in v.split(","))
+    secrets |= {read(f"{CFG}/token"), read(f"{ETC}/token")}
+    secrets = sorted(filter(None, secrets), key=len, reverse=True)
+    private = sorted({p.strip() for p in private if len(p.strip()) > 2 and p.strip().lower() not in COMMON_WORDS
+                      and not p.strip().isdigit()}, key=len, reverse=True)
+    words = [re.compile(rf"(?<![A-Za-z0-9]){re.escape(p)}(?![A-Za-z0-9])", re.I) for p in private]
+
+    def redact(value):
+        if isinstance(value, dict):
+            return {k: redact(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [redact(v) for v in value]
+        if not isinstance(value, str):
+            return value
+        for s in secrets:
+            value = value.replace(s, HIDDEN)
+        for w in words:
+            value = w.sub(HIDDEN, value)
+        for pattern, to in PATTERNS:
+            value = pattern.sub(to, value)
+        return value
+
+    return redact
+
+
+# Runs apart from this tool: Brilliant's bus library may be missing, or the bus may not answer.
+BUS_SCRIPT = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from brilliant_bus import Bus
+bus, out = Bus(name="ha_kiosk_diagnostics"), {}
+for name in sorted(bus.device().peripherals or {}):
+    if name.startswith("gangbox") or name in ("hardware_peripheral", "art_config_peripheral"):
+        p = bus.peripheral(name)
+        out[name] = {"type": getattr(p, "peripheral_type", None), "status": getattr(p, "status", None),
+                     "variables": {k: v.value for k, v in (p.variables or {}).items()}}
+print(json.dumps(out, default=str))
+"""
+
+
+def read_bus():
+    """The panel's loads and hardware from Brilliant's message bus: (peripherals, error)."""
+    where = [ETC, REPORT] + [f"{REL}/{v}/ha-kiosk" for v in reversed(releases())]
+    folder = next((d for d in where if os.path.isfile(f"{d}/brilliant_bus.py")), None)
+    if not folder:
+        return {}, "brilliant_bus.py is not on the panel"
+    try:
+        r = subprocess.run([sys.executable, "-c", BUS_SCRIPT, folder], capture_output=True, text=True, timeout=20)
+        if r.returncode == 0:
+            return json.loads(r.stdout.strip().splitlines()[-1]), None
+        return {}, (r.stderr.strip().splitlines() or ["no answer"])[-1]
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+        return {}, f"{type(e).__name__}: {e}"
+
+
+def describe_bus(peripherals):
+    """(report, names). Numbers are shown as they are. Any other value (names, ids, encoded
+    settings) is replaced by its length: a load's variables matter, not what it is called."""
+    def shown(key, value):
+        text = "" if value is None else str(value)
+        private = re.search(r"name|room|ulid|serial|(^|_)id$", key)
+        if key == "current_release_tag" or not text or (not private and re.fullmatch(r"-?\d{1,12}(\.\d+)?", text)):
+            return text
+        return f"({len(text)} characters)"
+
+    names, loads, hardware = set(), {}, {}
+    for name, p in peripherals.items():
+        variables = p.get("variables") or {}
+        names.add(str(variables.get("display_name") or "").strip())
+        if name.startswith("gangbox"):
+            loads[name] = {"type": p.get("type"), "status": p.get("status"),
+                           "variables": {k: shown(k, v) for k, v in sorted(variables.items())}}
+        elif name == "hardware_peripheral":
+            hardware = {k: shown(k, v) for k, v in sorted(variables.items())
+                        if k in ("current_release_tag", "num_cap_touch_sliders", "num_gangboxes")}
+    return {"loads": loads, "hardware": hardware}, names - {""}
+
+
+def service_logs():
+    out = []
+    for unit in LOG_UNITS:
+        try:
+            r = subprocess.run(["journalctl", "-o", "cat", "-n", str(LOG_LINES), "-u", unit],
+                               capture_output=True, text=True, errors="replace", timeout=10)
+            lines = r.stdout.splitlines()
+        except (OSError, subprocess.SubprocessError) as e:
+            lines = [f"(no log: {type(e).__name__})"]
+        out += [f"== {unit} =="] + [ln[:500] for ln in lines]
+    return out
+
+
+def panel_report():
+    """Loads, hardware and service logs, redacted; the function that redacts goes along."""
+    peripherals, error = read_bus()
+    report, names = describe_bus(peripherals)
+    if error:
+        report["bus_error"] = error
+    report["logs"] = service_logs()
+    redact = redactor(names)
+    return redact(report), redact
+
+
+def save_failure(version, why):
+    """Keep what a bug report needs about a failed activation. Never gets in the rollback's way."""
+    try:
+        report, redact = panel_report()
+        units = {u: active(f"{u}.service") for u in LOG_UNITS}
+        os.makedirs(REPORT, mode=0o700, exist_ok=True)
+        write_secret(FAILURE, json.dumps({"version": version, "reason": redact(why), "time": int(time.time()),
+                                          "services_active": units, **report}))
+        shutil.copy(os.path.abspath(__file__), f"{REPORT}/ha-kiosk-setup")
+        bus = f"{REL}/{version}/ha-kiosk/brilliant_bus.py"
+        if os.path.isfile(bus):
+            shutil.copy(bus, f"{REPORT}/brilliant_bus.py")
+        log("details of the failure are saved for a bug report (ha-kiosk-setup diagnostics)")
+    except Exception as e:
+        log(f"could not save details of the failure: {type(e).__name__}: {e}")
+
+
 def diagnostics():
-    d = status()
-    r = subprocess.run(["journalctl", "-o", "cat", "-n", "150", "-u", "ha-kiosk", "-u", "ha-kiosk-bridge",
-                        "-u", "ha-kiosk-display"], capture_output=True, text=True)
-    redact = [v for k, v in parse_env(read(f"{CFG}/kiosk.env"))[0].items() if k in SECRET_KEYS and v]
-    tok = read(f"{CFG}/token")
-    redact += [tok] if tok else []
-    text = (r.stdout + "\n" + read(LOG)[-6000:])
-    for s in redact:
-        text = text.replace(s, "**redacted**")
-    text = re.sub(r"(Bearer\s+|access_token\W+)[A-Za-z0-9._-]{20,}", r"\1**redacted**", text)
-    d["logs"] = text.splitlines()[-250:]
-    return d
+    report, redact = panel_report()
+    setup_log = redact(read(LOG)[-6000:].splitlines()[-100:])
+    return {**redact(status()), **report, "logs": report["logs"] + ["== setup.log =="] + setup_log,
+            "last_failure": _json(read(FAILURE))}
 
 
 def parse_args(argv):

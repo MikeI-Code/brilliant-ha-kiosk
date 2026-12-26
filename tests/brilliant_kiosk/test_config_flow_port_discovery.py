@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from custom_components.brilliant_kiosk.config_flow import BrilliantKioskConfigFlow
-from custom_components.brilliant_kiosk.const import CONF_NODE, DOMAIN
+from custom_components.brilliant_kiosk.const import BUG_REPORT_URL, CONF_NODE, DOMAIN
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -348,6 +348,9 @@ async def test_a_failing_install_in_an_open_flow_is_still_shown_on_the_form(
         result = await install(hass, result["flow_id"], INSTALL_INPUT)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "install_failed"}
-    assert result["description_placeholders"] == {"error": "activation failed"}
+    assert result["description_placeholders"] == {
+        "error": "activation failed",
+        "report_url": BUG_REPORT_URL,
+    }
     await asyncio.sleep(0)  # the task's done callback (the log line) runs on the next loop pass
     assert f"The kiosk install on {HOST} failed: activation failed" in caplog.text

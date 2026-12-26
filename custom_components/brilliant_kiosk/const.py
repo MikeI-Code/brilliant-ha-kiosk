@@ -7,6 +7,10 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "brilliant_kiosk"
+#: The bug report form, which asks for the diagnostics file.
+BUG_REPORT_URL: Final = (
+    "https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/new?template=bug_report.yml"
+)
 
 CONF_HOST_KEY: Final = "host_key"
 CONF_PRIVATE_KEY: Final = "private_key"

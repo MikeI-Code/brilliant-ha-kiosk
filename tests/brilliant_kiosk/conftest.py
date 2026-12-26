@@ -125,6 +125,7 @@ def make_panel() -> MagicMock:
     panel.reboot = AsyncMock()
     panel.logs = AsyncMock(return_value="line1\nline2")
     panel.install = AsyncMock(return_value=SetupStatus(state="active"))
+    panel.setup_diagnostics = AsyncMock(return_value={"state": "active", "logs": []})
     panel.setup_command = AsyncMock(return_value=SetupStatus(state="active"))
     panel.install_ssh_guard = AsyncMock()
     panel.remove_ssh_guard = AsyncMock()

@@ -19,6 +19,8 @@ from .exceptions import (
 
 SETUP_PYTHON = "/data/switch-embedded/env/bin/python"
 SETUP_PATH = "/var/lib/ha-kiosk/ha-kiosk-setup"
+#: The copy of the tool a failed install leaves behind for ``diagnostics``.
+SAVED_SETUP_PATH = "/var/lib/ha-kiosk/diagnostics/ha-kiosk-setup"
 #: Files and unit ``ha-kiosk-setup status`` reads (VAR, ETC, HEARTBEAT, RESULT and JOB there).
 VAR_DIR = "/var/lib/ha-kiosk"
 ETC_DIR = "/etc/ha-kiosk"

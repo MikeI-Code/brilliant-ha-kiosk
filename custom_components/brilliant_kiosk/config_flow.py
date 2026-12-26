@@ -55,6 +55,7 @@ from pybrilliantkiosk import (
 
 from . import BrilliantKioskConfigEntry
 from .const import (
+    BUG_REPORT_URL,
     CONF_EXPECTED_FINGERPRINT,
     CONF_HA_URL,
     CONF_HOST_KEY,
@@ -569,7 +570,7 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             ),
             errors=errors,
-            description_placeholders={"error": error_text},
+            description_placeholders={"error": error_text, "report_url": BUG_REPORT_URL},
         )
 
     async def async_step_installing(

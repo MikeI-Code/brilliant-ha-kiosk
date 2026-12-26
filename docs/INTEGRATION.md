@@ -168,7 +168,7 @@ After a successful activation the tool copies itself to `/var/lib/ha-kiosk/ha-ki
 | `purge` | `uninstall` without the keep copy, and `/var/lib/ha-kiosk-keep` removed | yes |
 | `wait [--timeout SECS]` | Wait for a detached job (default 100 s, at most 3600), then print `status` | no |
 | `status` | Status JSON (0.5) | no |
-| `diagnostics` | Status JSON plus redacted recent logs (0.13) | no |
+| `diagnostics` | Status JSON plus redacted logs, loads and the last failed install (0.13) | no |
 | `check-env FILE` or `check-env -` | Validate a settings file without installing; `{"ok": bool, "errors": [...]}` | no |
 | `-h`, `--help`, `help` | Usage text | no |
 
@@ -221,7 +221,7 @@ and are appended to `/var/lib/ha-kiosk/setup.log` while that directory exists.
 | `--detach` accepted | `{"state": "in_progress", "job": "ha-kiosk-setup-job", "next": "ha-kiosk-setup wait"}` |
 | Any failure (exit 1 to 8) | `{"error": "<message>", "exit": <code>}` |
 | `check-env` | `{"ok": true|false, "errors": ["line 3: unknown setting FOO", ...]}` |
-| `diagnostics` | The status object plus `"logs": [...]` |
+| `diagnostics` | The status object plus the fields in 0.13 |
 
 Status object (`schema` 1; fields are only added within a schema):
 
@@ -530,12 +530,25 @@ command; `pybrilliantkiosk.Panel.set_env` purges an override when the same key i
 
 ### 0.13 Diagnostics
 
-`diagnostics` returns the status object plus `logs`: the last 150 lines (`-o cat`) of
-`journalctl -u ha-kiosk -u ha-kiosk-bridge -u ha-kiosk-display`, then the last 6000 characters of
-`setup.log`, cut to the last 250 lines. Before output, every occurrence of `MQTT_PASSWORD` and the
-token is replaced by `**redacted**`, and `Bearer <token>` / `access_token=<token>` patterns are
-masked. Nothing else is scrubbed: hostnames, `HA_URL` and IP literals may appear. The integration
-applies its own redaction on top (`custom_components/brilliant_kiosk/redact.py`).
+`diagnostics` returns the status object (0.5) plus:
+
+| Field | Meaning |
+|---|---|
+| `loads` | Per `gangbox_peripheral_*`: `type`, `status` and `variables`. Numbers are shown; any other value, and anything named like a name, room or id, is replaced by its length |
+| `hardware` | Firmware tag, number of gang boxes and of slider strips |
+| `bus_error` | Only when the message bus could not be read: why |
+| `logs` | The last 60 lines (`-o cat`) of each of `ha-kiosk`, `ha-kiosk-bridge`, `ha-kiosk-display` and `ha-kiosk-sliders`, then the last 100 of `setup.log`, each under a `== name ==` line |
+| `last_failure` | `null`, or what was seen when a release last failed to come up: `version`, `reason`, `time`, `services_active`, `loads`, `hardware`, `logs` |
+
+`last_failure` is written before the rollback, to `/var/lib/ha-kiosk/diagnostics/` (mode 0600), with
+a copy of the tool and of `brilliant_bus.py`, because a failed first install leaves neither. Run that
+copy when it is newer than `/var/lib/ha-kiosk/ha-kiosk-setup` or the only one, as
+`Panel.setup_diagnostics` and `scripts/report.sh` do. `uninstall` removes the directory.
+
+The output is meant for a public bug report. The MQTT password, the token, IP and MAC addresses,
+entity ids, the hosts and logins in the settings, and Brilliant's names for the room and the loads
+are replaced by `**redacted**`. Free text can still hold other names. The integration applies its own
+redaction on top (`custom_components/brilliant_kiosk/redact.py`).
 
 ### 0.14 How the Home Assistant integration uses this
 
