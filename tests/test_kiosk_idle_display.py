@@ -125,6 +125,7 @@ FUNCTIONS = "\n".join(
         "motion_wake_allowed",
         "motion_continues",
         "new_readings",
+        "watch_presence",
         "saver_ends",
         "saver_stage",
         "stay_while_used",
@@ -225,9 +226,9 @@ def test_the_settings_as_the_display_manager_reads_them(settings: str, read_as: 
     """Empty SAVER and STAGED mean the old code runs. A number that is not one must not end the
     shell (``$(( ))`` on 08 would) nor print an error on every pass."""
     script = (
-        f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
+        f"SCREENSAVER=1\n{settings}\n{SETTINGS}\nis_night() {{ return 1; }}\ntake_hour\n"
         'echo "$IDLE_BRIGHTNESS $MOTION_SHOWS [$SAVER] [$STAGED] $MOTION_STAY_SCORE '
-        '$MOTION_STRONG_SECS $MOTION_STAY_SECS $MOTION_HOLD_SECS $LIT_SECS"'
+        '$MOTION_STRONG_SECS $MOTION_STAY_SECS $MOTION_HOLD_SECS $lit_secs"'
     )
     assert _sh(script) == read_as + "\n"
 
@@ -542,7 +543,7 @@ def test_without_the_photo_screensaver_the_dimmed_screen_takes_its_place(tmp_pat
 def test_at_night_motion_counts_only_if_motion_wake_says_so(tmp_path: Path) -> None:
     waits = [*IDLE, *_quiet(31), *_movement(_readings(WALK_IN)), *_quiet(31)]
     settings = "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver; NIGHT=1"
-    assert _display(tmp_path, settings, waits) == ["0 awake", "180 photos listed", "180 asleep"]
+    assert _display(tmp_path, settings, waits) == ["0 awake", "180 asleep"]
     assert _display(tmp_path, settings + "; MOTION_WAKE=always", waits) == [
         "0 awake",
         "180 photos listed",
@@ -551,6 +552,47 @@ def test_at_night_motion_counts_only_if_motion_wake_says_so(tmp_path: Path) -> N
         "213 photos",
         "281 asleep",
     ]
+
+
+def test_the_night_can_have_the_same_steps_as_the_day(tmp_path: Path) -> None:
+    """The photos for a time, then a dimmed screen that movement lights: all of the night's own,
+    whatever the day has."""
+    waits = [*IDLE, *_quiet(31), *_movement(_readings(WALK_IN)), *_quiet(31)]
+    settings = (
+        "NIGHT=1; MOTION_SHOWS=kiosk; NIGHT_IDLE_BRIGHTNESS=20; NIGHT_SCREENSAVER_SECS=20; "
+        "NIGHT_MOTION_SHOWS=screensaver"
+    )
+    got = _display(tmp_path, settings, waits)
+    assert got[:4] == ["0 awake", "180 photos listed", "180 photos", "200 dimmed"]
+    assert [line.split(" ", 1)[1] for line in got[4:]] == ["motion", "photos", "dimmed"]
+    # and the settings of the night do nothing by day
+    (tmp_path / "day").mkdir()
+    day = _display(tmp_path / "day", settings.replace("NIGHT=1; ", ""), waits)
+    assert day == ["0 awake", "300 photos listed", "300 photos"]
+
+
+@pytest.mark.parametrize(
+    ("settings", "wakes"),
+    [
+        ("MOTION_SHOWS=nothing; NIGHT_MOTION_SHOWS=kiosk", False),
+        ("MOTION_SHOWS=nothing; NIGHT_MOTION_SHOWS=kiosk; NIGHT=1", True),
+        ("MOTION_WAKE=off; NIGHT_MOTION_SHOWS=kiosk; NIGHT=1", False),  # off is for both
+        ("MOTION_WAKE=off; MOTION_SHOWS=kiosk", False),
+    ],
+)
+def test_movement_can_be_for_the_night_alone_or_for_nothing(
+    tmp_path: Path, settings: str, wakes: bool
+) -> None:
+    waits = [*IDLE, *_quiet(3), *_movement(_readings(WALK_IN))]
+    got = _display(tmp_path, f"IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=0; {settings}", waits)
+    assert ("display: motion" in got) is wakes
+
+
+def test_the_screen_takes_up_the_night_settings_at_nightfall(tmp_path: Path) -> None:
+    """The photos that stay by day go to the night's dimmed screen, and back in the morning."""
+    waits = [*IDLE, *_quiet(5), "night - -", *_quiet(15), "day - -", *_quiet(15)]
+    got = _display(tmp_path, "NIGHT_IDLE_BRIGHTNESS=20", waits)
+    assert [line.split()[1] for line in got] == ["awake", "photos", "photos", "dimmed", "photos"]
 
 
 def test_a_screensaver_that_motion_lit_outlasts_nightfall_by_its_own_time(tmp_path: Path) -> None:
@@ -1145,7 +1187,7 @@ def _levels(tmp_path: Path, maximum: str, settings: str, states: str) -> list[st
         f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
         f"{_display_manager(tmp_path, maximum, 'levels', 'idle_level', 'set_state')}\n"
         f"{settings}\n"
-        'is_night() { [ "$NIGHT" = 1 ]; }\n'
+        'is_night() { [ "$NIGHT" = 1 ]; }\ntake_hour\n'
         f"for state in {states}; do\n"
         '    set_state "$state" > /dev/null\n'
         '    mark=no; [ -e "$STATE_DIR/dimmed" ] && mark=mark\n'
@@ -1206,7 +1248,7 @@ def test_at_night_the_screensaver_motion_lit_is_no_brighter_than_the_dim_level(
     for folder, settings, level in (
         ("day", "MOTION_SHOWS=screensaver; NIGHT=0", "12"),
         ("off", night + "; DIM_LEVEL=0", "1"),  # lit means lit
-        ("kiosk", "IDLE_BRIGHTNESS=20; NIGHT=1", "12"),  # nothing lights photos at night there
+        ("own", night + "; NIGHT_PHOTO_LEVEL=9", "9"),  # a level of its own
     ):
         (tmp_path / folder).mkdir()
         assert _levels(tmp_path / folder, "15", settings, "photos") == [
@@ -1232,7 +1274,7 @@ def test_smart_dimming_keeps_a_dimmed_or_night_screensaver_low(
         f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
         f"{_display_manager(tmp_path, '15', 'idle_level', 'ambient_loop')}\n"
         f"{settings}\n"
-        'is_night() { [ "$NIGHT" = 1 ]; }\n'
+        'is_night() { [ "$NIGHT" = 1 ]; }\ntake_hour\n'
         'python3() { echo "9 7 dusk 2 lights"; }\n'
         "sleep() { exit 0; }\n"
         'echo photos > "$STATE_DIR/state"\necho 12 > "$BL/brightness"\n'
@@ -1284,7 +1326,7 @@ def test_the_settings_are_offered_on_the_panels_device(
     assert number["unit_of_measurement"] == "%"
     select = _config(k, "select", "motion_shows")
     assert (select["name"], select["icon"]) == ("Motion shows", "mdi:walk")
-    assert select["options"] == ["kiosk", "screensaver", "screensaver_then_kiosk"]
+    assert select["options"] == ["nothing", "kiosk", "screensaver", "screensaver_then_kiosk"]
     strength = _config(k, "number", "motion_stay_score")
     assert (strength["name"], strength["icon"]) == ("Kiosk motion strength", "mdi:motion-sensor")
     assert (strength["min"], strength["max"], strength["step"]) == (15, 100, 1)
@@ -1681,7 +1723,6 @@ def test_the_time_of_a_pass_is_not_kept_beyond_it(tmp_path: Path) -> None:
     waits = [*IDLE, *_quiet(2), "touch - -", *IDLE, *_quiet(1)]
     assert _by_entity(tmp_path, "screensaver", "on", waits) == [
         "0 awake",
-        "300 photos listed",
         "300 asleep",
         "304 touch",
         "304 awake",
@@ -1698,7 +1739,10 @@ def test_photos_then_controls_is_for_the_second_generation(
 ) -> None:
     (tmp_path / "max_brightness").write_text(f"{backlight}\n")
     settings = SETTINGS.replace("/sys/class/backlight/backlight_lcd", str(tmp_path))
-    script = f"SCREENSAVER=1; MOTION_SHOWS=screensaver_then_kiosk\n{settings}\n"
+    script = (
+        "SCREENSAVER=1; MOTION_SHOWS=screensaver_then_kiosk\n"
+        f"{settings}\nis_night() {{ return 1; }}\ntake_hour\n"
+    )
     assert _sh(script + 'echo "$MOTION_SHOWS ${SAVER:--}"') == f"{saver}\n"
 
 

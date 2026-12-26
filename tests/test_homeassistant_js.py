@@ -26,8 +26,13 @@ ALL_ON = {
     "night_source": "clock",
     "night_tint": "off",
     "smart_dim": "on",
-    "motion_wake_mode": "day",
+    "motion_wake": "on",
     "motion_shows": "kiosk",
+    "idle_brightness": "100",
+    "screensaver_secs": "60",
+    "night_motion_shows": "nothing",
+    "night_idle_brightness": "0",
+    "night_screensaver_secs": "0",
     "motion_keeps_open": "on",
     "panel_generation": "i350",
     "kiosk_capture": "on",
@@ -85,6 +90,7 @@ globalThis.HTMLElement = class El extends EventTarget {
   set value(value) { this.given = String(value ?? ""); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
+  closest(tag) { return this.localName === tag ? this : this.parentNode?.closest(tag) ?? null; }
   append(...more) {
     for (const c of more) {
       if (typeof c === "object") { c.parentNode?.childNodes.splice(c.parentNode.childNodes.indexOf(c), 1); c.parentNode = this; }
@@ -154,13 +160,17 @@ def _node(tmp_path: Path, name: str, code: str, setup: str = "") -> Any:
 
 # (setting, what is changed from ALL_ON, a part of the reason it does nothing; "" = it is used)
 REASONS: list[tuple[str, dict[str, str], str]] = [
-    ("dim_level", {}, "Screensaver is on"),
-    ("dim_level", {"screensaver": "off"}, ""),
-    # A screensaver that motion lights at night is capped by it.
-    ("dim_level", {"motion_shows": "screensaver", "motion_wake_mode": "always"}, ""),
-    ("dim_level", {"motion_shows": "screensaver"}, "Screensaver is on"),
     ("photo_level", {}, ""),
-    ("photo_level", {"screensaver": "off"}, "Screensaver is off"),
+    ("photo_level", {"screensaver": "off"}, "screensaver is off"),
+    ("photo_level", {"idle_brightness": "0", "screensaver_secs": "0"}, "not shown by day"),
+    ("photo_level", {"idle_brightness": "0"}, ""),
+    ("night_photo_level", {}, "not shown at night"),
+    ("night_photo_level", {"night_motion_shows": "screensaver"}, ""),
+    ("night_photo_level", {"night_screensaver_secs": "60"}, ""),
+    ("idle_brightness", {}, "screensaver is always on"),
+    ("idle_brightness", {"idle_brightness": "50"}, ""),
+    ("night_idle_brightness", {}, ""),
+    ("night_idle_brightness", {"night_idle_brightness": "100"}, "screensaver is always on"),
     ("min_level", {"smart_dim": "off"}, "Smart dimming is off"),
     ("light_sensor", {"smart_dim": "off"}, "Smart dimming is off"),
     ("light_sensor", {"night_mode": "off"}, ""),
@@ -186,8 +196,8 @@ REASONS: list[tuple[str, dict[str, str], str]] = [
         "does not report how strong",
     ),
     ("motion_ends_screensaver", {}, ""),
-    ("motion_ends_screensaver", {"motion_wake_mode": "off"}, "Movement never wakes"),
-    ("motion_ends_screensaver", {"idle_brightness": "50"}, "below 100 %"),
+    ("motion_ends_screensaver", {"motion_wake": "off"}, "brings up nothing"),
+    ("motion_ends_screensaver", {"idle_brightness": "50"}, "does not stay on"),
     ("capture_video", {"kiosk_capture": "off"}, "Recording at the panel is off"),
     ("capture_hide_tab", {"kiosk_capture": "off"}, "Recording at the panel is off"),
     ("capture_live_audio", {}, ""),
@@ -202,8 +212,17 @@ REASONS: list[tuple[str, dict[str, str], str]] = [
     ("live_view_allowed", {}, ""),
     ("live_view_allowed", {"live_view": "blocked"}, "pressed Stop"),
     # An unused screen that is off shows no photos, unless movement lights them.
-    ("photo_secs", {"idle_brightness": "0"}, "the unused screen is off"),
-    ("photo_secs", {"idle_brightness": "0", "motion_shows": "screensaver"}, ""),
+    ("photo_secs", {"idle_brightness": "0", "screensaver_secs": "0"}, "never shown"),
+    (
+        "photo_secs",
+        {"idle_brightness": "0", "screensaver_secs": "0", "motion_shows": "screensaver"},
+        "",
+    ),
+    (
+        "photo_secs",
+        {"idle_brightness": "0", "screensaver_secs": "0", "night_motion_shows": "screensaver"},
+        "",
+    ),
     ("intercom_mic", {"kiosk_intercom": "off"}, "Intercom is off"),
     ("intercom_mic", {"kiosk_intercom": "on"}, ""),
     ("slider_feed_1", {"slider_target_1": "Chandelier"}, "smart bulbs"),
@@ -266,99 +285,60 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "says"),
+    ("change", "by_day", "at_night"),
     [
-        ({"motion_ends_screensaver": "off"}, "Photos stay until you touch the screen."),
+        ({"motion_ends_screensaver": "off"}, "photos stay until you touch", "Only a touch"),
         (
-            {"motion_ends_screensaver": "off", "motion_wake_mode": "always"},
-            "At night, when the screen is off, movement opens the controls.",
-        ),
-        (
-            {"motion_ends_screensaver": "on", "motion_keeps_open": "off"},
+            {"motion_ends_screensaver": "off", "night_motion_shows": "kiosk"},
+            "photos stay until you touch",
             "Any movement opens the controls.",
         ),
-        ({"motion_shows": "screensaver", "screensaver": "off"}, "lights the dimmed screen"),
-        ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 3 sec"),
+        ({"motion_ends_screensaver": "on"}, "Any movement opens the controls.", "Only a touch"),
+        ({"motion_wake": "off", "night_motion_shows": "kiosk"}, "Only a touch", "Only a touch"),
+        (
+            {
+                "motion_shows": "screensaver",
+                "screensaver": "off",
+                "night_motion_shows": "screensaver",
+            },
+            "lights the dimmed screen for 1 min",
+            "lights the dimmed screen for 1 min",
+        ),
+        (
+            {"night_motion_shows": "screensaver", "night_screensaver_secs": "20"},
+            "",
+            "lights the photos for 20 sec",
+        ),
+        ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 3 sec", "Only"),
         (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
             "after 15 sec of movement without a break",
+            "Only a touch",
         ),
     ],
 )
 def test_the_page_says_how_the_controls_open(
-    tmp_path: Path, change: dict[str, str], says: str
+    tmp_path: Path, change: dict[str, str], by_day: str, at_night: str
 ) -> None:
-    numbers = {"motion_stay_score": "60", "motion_strong_secs": "3", "night_wake_secs": "180"}
-    values = json.dumps({**ALL_ON, "idle_dim_secs": "300", **numbers, **change})
-    assert says in _node(tmp_path, "brilliant-kiosk-rules", f"m.motionStory({values})")
-
-
-DARK, MINUTE = {"idle_brightness": "0"}, {"screensaver_secs": "60"}
-
-
-@pytest.mark.parametrize(
-    ("change", "photos", "time"),
-    [
-        ({**DARK, **MINUTE}, True, True),
-        ({**DARK, "screensaver_secs": "0"}, False, True),  # neither the controls nor movement
-        ({**DARK, "screensaver_secs": "0", "motion_shows": "screensaver"}, True, True),
-        ({"idle_brightness": "100", **MINUTE}, True, False),  # it stays on anyway
-        # at night movement lights it, for that time
-        (
-            {
-                "idle_brightness": "100",
-                "motion_shows": "screensaver",
-                "motion_wake_mode": "always",
-                **MINUTE,
-            },
-            True,
-            True,
-        ),
-    ],
-)
-def test_when_the_screensavers_brightness_and_its_time_do_something(
-    tmp_path: Path, change: dict[str, str], photos: bool, time: bool
-) -> None:
-    values = json.dumps({**ALL_ON, **change})
-    code = (
-        '["photo_level", "screensaver_secs"].map((k) => !m.SECTIONS.flatMap((s) => s.items)'
-        f".find((i) => i.key === k).unused({values}))"
-    )
-    assert _node(tmp_path, "brilliant-kiosk-rules", code) == [photos, time]
+    numbers = {"motion_stay_score": "60", "motion_strong_secs": "3"}
+    values = json.dumps({**ALL_ON, **numbers, **change})
+    code = f"[m.motionStory({values}, m.DAY), m.motionStory({values}, m.NIGHT)]"
+    said = _node(tmp_path, "brilliant-kiosk-rules", code)
+    assert by_day in said[0]
+    assert at_night in said[1]
 
 
 @pytest.mark.parametrize(
     ("key", "change", "says"),
     [
-        ("idle_dim_secs", {}, "last touch or movement the controls close"),
-        ("idle_dim_secs", {"motion_wake_mode": "off"}, "last touch or movement the controls"),
-        ("idle_dim_secs", {"motion_keeps_open": "off"}, "last touch the controls close"),
-        ("idle_dim_secs", {"screensaver": "off"}, "the screen dims."),
-        ("idle_dim_secs", {}, "Then the screensaver starts. Movement"),
-        ("idle_dim_secs", {**DARK, **MINUTE}, "The screen turns off 1 min later."),
-        ("idle_dim_secs", {"idle_brightness": "20", **MINUTE}, "The screen gets darker 1 min"),
-        ("idle_dim_secs", {**DARK, "screensaver_secs": "0"}, "close. Then the screen turns off."),
-        ("idle_dim_secs", {"idle_brightness": "20", "screensaver_secs": "0"}, "at its lower"),
-        ("screensaver_secs", {"motion_shows": "screensaver"}, "starts the time over"),
-        ("screensaver_secs", {}, "opens the controls again"),
-        ("screensaver_secs", {"screensaver": "off"}, "How long the dimmed screen stays"),
-        ("night_mode", {"motion_wake_mode": "day"}, "A touch wakes it."),
-        ("night_mode", {"motion_wake_mode": "always"}, "A touch or movement wakes it."),
-        ("night_wake_secs", {}, "so does movement because"),
-        ("night_wake_secs", {"motion_keeps_open": "off"}, "movement does not"),
         ("motion_keeps_open", {}, "close 5 min after the last touch or movement"),
-        ("motion_keeps_open", {}, "After a touch or movement at night, stay on for"),
+        ("motion_keeps_open", {}, "(3 min at night)"),
         (
             "motion_keeps_open",
             {"motion_keeps_open": "off"},
             "even if someone is still moving (3 min at night). To change",
         ),
-        (
-            "motion_keeps_open",
-            {"motion_keeps_open": "off"},
-            "After a touch at night, stay on for",
-        ),
-        ("motion_keeps_open", {"night_mode": "off"}, "under Screen & Screensaver."),
+        ("motion_keeps_open", {"night_mode": "off"}, "however slight. To change"),
     ],
 )
 def test_the_page_says_whether_movement_counts_like_a_touch(
@@ -414,10 +394,10 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
     code = """await (async () => {
       const panels = {}, states = {};
       for (const p of ["a", "b", "c"]) {
-        panels[p] = {day_level: `number.${p}_day`, motion_wake_mode: `select.${p}_wake`,
+        panels[p] = {day_level: `number.${p}_day`, night_motion_shows: `select.${p}_wake`,
           firmware_updates_disabled: `switch.${p}_fw`, settings_change: `sensor.${p}`};
         states[`number.${p}_day`] = {state: p === "a" ? "9" : "15"};
-        states[`select.${p}_wake`] = {state: p === "a" ? "always" : "day"};
+        states[`select.${p}_wake`] = {state: p === "a" ? "kiosk" : "nothing"};
         states[`switch.${p}_fw`] = {state: p === "a" ? "on" : "off"};
         states[`sensor.${p}`] = {state: "none", attributes: {settings_topic: `kiosk/${p}/settings/set`}};
       }
@@ -433,15 +413,15 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
         const p = topic.split("/")[1];
         setTimeout(() => {
           states[`number.${p}_day`] = {state: "9"};
-          states[`select.${p}_wake`] = {state: "always"};
+          states[`select.${p}_wake`] = {state: "kiosk"};
         }, 50);
       }};
-      const titles = ["Motion", "Screen & Screensaver", "System"];
+      const titles = ["When Nobody Is Using the Screen", "Screen & Screensaver", "System"];
       const said = await page.copy("a", ["b", "c"], titles, (text, done) => told.push([text, done]));
       return {sent, said, first: told[0], last: told.at(-1)[1]};
     })()"""
     got = _node(tmp_path, "brilliant-kiosk-settings", code)
-    wanted = {"day_level": "9", "motion_wake_mode": "always"}
+    wanted = {"day_level": "9", "night_motion_shows": "kiosk"}
     assert got["sent"] == [["mqtt", "publish", f"kiosk/{p}/settings/set", wanted] for p in "bc"]
     assert got["said"] == "6 settings changed."
     assert got["first"] == ["0 of 6 settings copied. Working on: b, c", 0]
@@ -619,6 +599,7 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
         "sleep_end",
         "night_entity",
         "motion_wake",
+        "screensaver",
         "motion_ends_screensaver",
         "faceplate_color",
     }
@@ -632,9 +613,8 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
     unused = {key: why for key, _label, why, _controls in got if why}
     bulbs = "Not used: Only for a slider that controls smart bulbs."
     assert unused == {
-        "dim_level": "Not used: Screensaver is on: the photos have their own screen backlight.",
-        "screensaver_secs": "Not used: Screen backlight when nobody is nearby is 100 %, "
-        "so the screen stays as it is.",
+        "idle_brightness": "Not used: The screensaver is always on.",
+        "night_photo_level": "Not used: The screensaver is not shown at night.",
         "slider_feed_1": bulbs,
         "slider_feed_2": bulbs,
     }
@@ -654,7 +634,8 @@ def test_each_kind_of_control_shows_its_setting_and_sends_what_is_chosen(tmp_pat
             "turn_off",
         ),
         ("day_level", "15", "9", "9", 9),
-        ("idle_brightness", "100 %", "50", "50 %", 50),
+        ("night_idle_brightness", "Off", "50", "Dimmed to 50 %", 50),
+        ("night_screensaver_secs", "Don't show it", "1", "10 sec", 10),
         ("idle_dim_secs", "5 min", "1", "15 sec", 15),
         ("motion_strong_secs", "1 sec", "4", "5 sec", 5),
         ("capture_live_max_secs", "10 min", "999", "No limit", 0),
@@ -1446,9 +1427,9 @@ def test_the_page_takes_every_name_it_uses_from_the_table() -> None:
     found when its row is drawn."""
     page = SETTINGS.read_text("utf-8")
     table = RULES.read_text("utf-8")
-    taken = set(
-        re.search(r"const \{([^}]+)\} =\s*await import", page).group(1).replace(" ", "").split(",")
-    )  # type: ignore[union-attr]
+    names = re.search(r"const \{([^}]+)\} =\s*await import", page)
+    assert names
+    taken = set(re.findall(r"\w+", names[1]))
     exported = set(re.findall(r"^export (?:const|function) (\w+)", table, re.M))
     assert taken <= exported
     for name in exported - taken:
@@ -1698,7 +1679,7 @@ def test_the_hover_text_gives_the_reason_of_the_panel_the_setting_is_on(tmp_path
             .map((id) => m.reasonFor(id, {a: own("a"), b: own("b")}, states));
         })()""",
     )
-    assert got == ["", "Screensaver is off.", ""]
+    assert got == ["", "The screensaver is off.", ""]
 
 
 def test_the_hover_text_stays_inside_the_window(tmp_path: Path) -> None:
@@ -1758,11 +1739,11 @@ def test_a_copy_gives_a_panel_without_photos_then_controls_the_controls(tmp_path
       states["select.a"].state = "screensaver_then_kiosk";
       const page = Object.create(m.BrilliantKioskSettings.prototype);
       Object.assign(page, {panels, _hass: {states}});
-      return ["old", "new"].map((p) => page.wanted("a", p, ["Motion"]).all);
+      return ["old", "new"].map((p) => page.wanted("a", p, ["When Nobody Is Using the Screen"]).all.sort());
     })()"""
     assert _node(tmp_path, "brilliant-kiosk-settings", code) == [
-        [["motion_shows", "kiosk"], ["motion_ends_screensaver", "on"]],
-        [["motion_shows", "screensaver_then_kiosk"], ["motion_ends_screensaver", "off"]],
+        [["motion_ends_screensaver", "on"], ["motion_shows", "kiosk"]],
+        [["motion_ends_screensaver", "off"], ["motion_shows", "screensaver_then_kiosk"]],
     ]
 
 
@@ -1828,4 +1809,85 @@ def test_what_movement_brings_up_is_one_choice_for_two_settings(tmp_path: Path) 
     # Where the unused screen is dimmed or off, movement always opens the controls.
     assert got[0] == ["screensaver", "kiosk", "kiosk", "screensaver", "kiosk"]
     assert got[1] == [["motion_ends_screensaver", "on"], ["motion_shows", "screensaver"]]
-    assert got[2] == ["kiosk", "screensaver", "screensaver_then_kiosk"]
+    assert got[2] == ["nothing", "kiosk", "screensaver", "screensaver_then_kiosk"]
+
+
+# "Home Assistant has taken it": every change that waits, as the panel would answer.
+TAKEN = """const taken = async () => {
+          const all = Object.values(page.pending).map((p) => [p.key, p.want]);
+          for (const [key, want] of all) put(key, want);
+          await tick(3000);
+          return all;
+        };
+        """
+
+
+def test_a_choice_for_the_night_leaves_the_day_as_it_was(tmp_path: Path) -> None:
+    """Two settings behind the choices are shared: what the other hour shows is saved with them."""
+    got = _page(
+        tmp_path,
+        TAKEN
+        + """put("motion_ends_screensaver", "off"); put("motion_shows", "kiosk");
+        const seen = () => ["motion_shows", "night_motion_shows"].map((key) => box(key).value);
+        const before = seen();
+        choose(box("night_motion_shows"), "kiosk");
+        const sent = await taken(), after = seen();
+        put("motion_wake", "off");
+        const off = seen();
+        choose(box("motion_shows"), "screensaver");
+        const again = await taken();
+        return [before, sent.sort(), after, off, seen(), again];""",
+    )
+    assert got[0] == ["screensaver", "nothing"]
+    assert got[1] == [
+        ["motion_ends_screensaver", "on"],
+        ["motion_shows", "screensaver"],
+        ["night_motion_shows", "kiosk"],
+    ]
+    assert got[2] == ["screensaver", "kiosk"]
+    assert got[3] == ["nothing", "nothing"]
+    assert got[5] == [["night_motion_shows", "nothing"], ["motion_wake", "on"]]
+    assert got[4] == ["screensaver", "nothing"]
+
+
+def test_always_and_not_at_all_are_steps_of_the_screensavers_time(tmp_path: Path) -> None:
+    got = _page(
+        tmp_path,
+        TAKEN
+        + """const at = (key) => [shows(key), row("idle_brightness").why.textContent !== ""];
+        const steps = [at("screensaver_secs")], el = box("screensaver_secs");
+        for (const step of ["1", "0", el.max]) {
+          choose(el, step === el.max ? box("screensaver_secs").max : step);
+          steps.push((await taken()).sort(), at("screensaver_secs"));
+        }
+        put("screensaver", "off");
+        steps.push(at("screensaver_secs"));
+        choose(el, "1");
+        steps.push((await taken()).sort());
+        return steps;""",
+    )
+    ten = ["screensaver_secs", "10"]
+    assert got == [
+        ["Always", True],
+        [["idle_brightness", "0"], ten],
+        ["10 sec", False],
+        [["screensaver_secs", "0"]],
+        ["Don't show it", False],
+        [["idle_brightness", "100"]],
+        ["Always", True],
+        ["Don't show it", False],
+        [["idle_brightness", "0"], ["screensaver", "on"], ten],
+    ]
+
+
+def test_the_night_has_no_column_while_night_mode_is_off(tmp_path: Path) -> None:
+    got = _page(
+        tmp_path,
+        """const el = row("night_wake_secs").el, both = el.parentNode.parentNode;
+        const seen = () => [row("idle_dim_secs").el.hidden, el.hidden];
+        const before = seen();
+        put("night_mode", "off");
+        return [both.attributes, before, seen()];""",
+    )
+    said = {"role": "group", "aria-label": "Close controls after"}
+    assert got == [said, [False, False], [False, True]]

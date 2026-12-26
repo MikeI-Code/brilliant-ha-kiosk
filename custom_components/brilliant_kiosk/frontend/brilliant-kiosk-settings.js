@@ -4,7 +4,10 @@
  * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
-const { APPEARANCE, SECTIONS, SET_FIRST, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
+const {
+  APPEARANCE, DAY, NIGHT, SECTIONS, SET_FIRST, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shareOf, shownOf,
+  staysOn, valuesOf, whyUnused, writeColors,
+} =
   await import("./brilliant-kiosk-rules.js" + V);
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,10 +37,15 @@ const COPIED = [...SECTIONS, APPEARANCE]; // what a panel can hand to another on
 const MAX_LIGHTS = 8;
 const ALONE = /^(firmware_updates_disabled|speaker_volume)$/; // not among the settings a panel takes together
 const PER_PANEL = /^(gesture_lights|load_name_|slider_|faceplate_color$)/; // never copied to another panel
+/* The settings a row looks after besides its own. */
+const PARTS_OF = {
+  night: ["sleep_start", "sleep_end", "night_entity"],
+  motion: ["motion_ends_screensaver", "motion_wake"],
+  saver: ["screensaver"],
+};
 /* The settings of these rows that can be copied. */
 const keysOf = (items) => {
-  const keys = items.flatMap((i) => (i.kind ===
-    "night" ? ["sleep_start", "sleep_end", "night_entity", i.key] : i.kind === "motion" ? [i.key, "motion_ends_screensaver"] : i.key ? [i.key] : []));
+  const keys = items.flatMap((i) => (i.key ? [...(PARTS_OF[i.kind] || []), i.key] : []));
   return [...new Set(keys)].filter((k) => !PER_PANEL.test(k) && k !== "live_view_allowed");
 };
 export const COPIED_KEYS = keysOf(COPIED.flatMap((s) => s.items));
@@ -97,6 +105,14 @@ summary svg{margin:0 10px 0 8px;vertical-align:-4px;color:var(--secondary-text-c
 .tree .tee::after{top:50%;right:6px;border-top:1.5px solid}
 .tree .end::before{top:0;height:50%;right:6px;border-left:1.5px solid;border-bottom:1.5px solid;border-bottom-left-radius:7px}
 .row{scroll-margin-top:110px}
+/* The same setting for the day and for the night, side by side where there is room. */
+.row.both{display:block}
+.cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px 28px;margin-top:10px}
+.cell{min-width:0;padding:8px 12px;border:1px solid var(--divider-color);border-radius:10px}
+.cell .head{margin-bottom:6px}.cell .name{font-size:13px;font-weight:500;color:var(--secondary-text-color)}
+.cell .head.alone .name{display:none}
+.cell .hint{display:block;margin-top:6px}.cell .ctl{flex-wrap:nowrap}.cell input[type=range]{flex:1 1 90px;width:90px;min-width:60px}
+.cell select{width:100%}.cell .val{min-width:104px}
 .text{flex:1 1 260px;min-width:0}.name{font-size:15px;display:block}
 .hint{color:var(--secondary-text-color);font-size:13px;white-space:pre-line}
 .why{color:var(--warning-color,#ffa600);font-size:13px}.why:empty,.note:empty{display:none}
@@ -106,7 +122,7 @@ summary svg{margin:0 10px 0 8px;vertical-align:-4px;color:var(--secondary-text-c
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
 .unknown .ctl{visibility:hidden}
 .hint a,.why a{color:inherit;text-decoration:underline;text-underline-offset:2px}.hint a:hover,.why a:hover{color:var(--primary-color)}
-.row{transition:background-color .4s}.row.found{background-color:color-mix(in srgb,var(--primary-color) 22%,transparent)}
+.row,.cell{transition:background-color .4s}.found{background-color:color-mix(in srgb,var(--primary-color) 22%,transparent)}
 .unused .name,.unused .hint,.unused .ctl{opacity:.45}
 select,input[type=text],button{font:inherit;color:inherit;background:var(--secondary-background-color);
  border:1px solid var(--divider-color);border-radius:8px;padding:8px 10px;max-width:100%;box-sizing:border-box}
@@ -491,7 +507,7 @@ export class BrilliantKioskSettings extends Base {
     const row = this.rows.find((r) => r.item.key === key);
     if (!row) return;
     this.open.add(title);
-    row.el.parentNode.open = true;
+    row.el.closest("details").open = true;
     row.el.scrollIntoView({ block: "start" });
   }
 
@@ -524,12 +540,26 @@ export class BrilliantKioskSettings extends Base {
       this.open[box.open ? "add" : "delete"](section.title);
       keep(OPEN, [...this.open]); // for coming back to the page as it was left
     };
-    for (const item of items) box.append(this.row(item));
+    let both = null; // the row that holds the settings for the day and for the night
+    for (const item of items) {
+      if (!item.column) box.append(this.row(item));
+      else {
+        if (both?.label !== item.label) {
+          both = { label: item.label, cells: h("div", { className: "cells" }), about: h("span", { className: "hint" }) };
+          const text = h("div", { className: "text" }, h("span", { className: "name", textContent: item.label }), both.about);
+          const el = h("div", { className: "row both", role: "group" }, text, both.cells);
+          el.setAttribute("aria-label", item.label);
+          box.append(el);
+        }
+        both.cells.append(this.row(item, both.about));
+      }
+    }
     return box;
   }
 
   // ---------- one setting ----------
-  row(item) {
+  /* `about`: it is one of two side by side, and this is where to say what they are for. */
+  row(item, about = null) {
     const id = this.panels[this.device][item.key];
     const state = this._hass.states[id];
     const domain = id?.split(".")[0];
@@ -537,15 +567,17 @@ export class BrilliantKioskSettings extends Base {
     const label = item.label || this.plainName(id);
     const rowId = `s-${item.id || item.key}`;
     const row = {
-      item, rowId, label,
+      item, rowId, label, about,
       why: h("span", { className: "why" }),
       hint: h("span", { className: "hint", id: `${rowId}-h` }),
       note: h("div", { className: "note", role: "status" }),
       controls: h("div", { className: "ctl" }),
     };
-    const name = h("label", { className: "name", textContent: label, htmlFor: rowId });
+    const name = h("label", { className: "name", textContent: item.column || label, htmlFor: rowId });
     row.tree = h("span", { className: "tree", ariaHidden: "true" });
-    row.el = h("div", { className: "row" }, row.tree, h("div", { className: "text" }, h("div", { className: "head" }, name, row.note), row.hint, h("div", {}, row.why)), row.controls);
+    const says = [h("div", { className: "head" }, name, row.note), row.hint, h("div", {}, row.why)];
+    if (about) row.el = h("div", { className: "cell" }, says[0], row.controls, ...says.slice(1));
+    else row.el = h("div", { className: "row" }, row.tree, h("div", { className: "text" }, ...says), row.controls);
     if (item.under) {
       row.el.style.setProperty("--under", item.under);
       row.el.classList.add("under");
@@ -585,17 +617,71 @@ export class BrilliantKioskSettings extends Base {
     };
   }
 
-  /* What movement brings up: motion_shows and motion_ends_screensaver as one choice. */
+  /* What movement brings up, by day or at night: that setting, motion_ends_screensaver, and motion_wake
+   * as one choice. */
   make_motion(row) {
     const select = h("select", { id: row.rowId });
     select.onchange = () => {
-      if (select.value === "kiosk" && this.panels[this.device].motion_ends_screensaver) this.save("motion_ends_screensaver", "on");
-      this.save(row.item.key, select.value);
+      const v = this.values();
+      const have = this.panels[this.device];
+      const choice = select.value; // read once: a save draws the page again
+      const shows = { [DAY.shows]: broughtUp(v, DAY), [NIGHT.shows]: broughtUp(v, NIGHT), [row.item.key]: choice };
+      // The two shared settings must not change what the other one brings up: it is set to that.
+      if (have.motion_ends_screensaver && Object.values(shows).includes("kiosk")) this.save("motion_ends_screensaver", "on");
+      for (const [key, want] of Object.entries(shows)) if (have[key] && want) this.save(key, want);
+      if (have.motion_wake && choice !== "nothing") this.save("motion_wake", "on");
     };
     row.controls.append(select);
     return (_value, v, state) => {
       const all = state?.attributes.options || [];
-      setOptions(select, Object.entries(row.item.options).filter(([o]) => all.includes(o)), broughtUp(v));
+      setOptions(select, Object.entries(row.item.options).filter(([o]) => all.includes(o)), broughtUp(v, row.item.hour));
+    };
+  }
+
+  /* How long the screensaver is shown: not at all, for a time, or always (nothing makes the screen darker). */
+  make_saver(row) {
+    const { hour } = row.item;
+    const words = (s) => (s === 0 ? "Don't show it" : s === Infinity ? "Always" : spelled(s));
+    const draw = this.steps(row, words, (secs) => {
+      const v = this.values();
+      if (secs) this.save("screensaver", "on");
+      if (secs === Infinity) return this.save(hour.share, "100");
+      if (shareOf(v, hour) >= 100 && (secs || staysOn(v, hour))) this.save(hour.share, "0");
+      return this.save(hour.secs, String(secs));
+    });
+    return (value, v, state) => {
+      const now = staysOn(v, hour) ? Infinity : v.screensaver === "off" ? 0 : Math.round(Number(value)) || 0;
+      if (this.panels[this.device][hour.share]) draw([...stops(10, state?.attributes?.max ?? 3600, [0, ...(now < Infinity ? [now] : [])]), Infinity], now);
+      else draw(stops(10, state?.attributes?.max ?? 3600, [0, now]), now);
+    };
+  }
+
+  /* How bright the screen is after that, in percent; 0 is off. */
+  make_share(row) {
+    const { hour } = row.item;
+    const words = (n) => (n === 0 ? "Off" : n >= 100 ? "Unchanged" : `Dimmed to ${n} %`);
+    const draw = this.steps(row, words, (n) => this.save(hour.share, String(n)));
+    // All of it is the choice "Always" above. Where the screen dims instead, there is no such choice.
+    return (value, v) => draw(Array.from({ length: Number(value) >= 100 || v.screensaver === "off" ? 101 : 100 }, (_, i) => i), Number(value));
+  }
+
+  /* A slider over a list of numbers, with words for them beside it: draw(list, the one that is set). */
+  steps(row, words, done) {
+    const range = h("input", { type: "range", id: row.rowId, step: 1, min: 0 });
+    const val = h("span", { className: "val" });
+    let list = [];
+    const show = () => {
+      val.textContent = words(list[range.value] ?? 0);
+      range.setAttribute("aria-valuetext", val.textContent);
+    };
+    range.oninput = show;
+    range.onchange = () => done(list[range.value]);
+    row.controls.append(range, val);
+    return (all, now) => {
+      list = all;
+      range.max = list.length - 1;
+      range.value = Math.max(0, list.indexOf(now));
+      show();
     };
   }
 
@@ -794,30 +880,18 @@ export class BrilliantKioskSettings extends Base {
   }
 
   make_duration(row) {
-    const range = h("input", { type: "range", id: row.rowId, step: 1, min: 0 });
-    const val = h("span", { className: "val" });
-    let list = [];
-    const text = (s) => (s === 0 && row.item.zero) || spelled(row.plus ? row.plus + Math.max(1, s) : s);
-    const show = () => {
-      val.textContent = text(list[range.value] ?? 0);
-      range.setAttribute("aria-valuetext", val.textContent);
-    };
-    range.oninput = show;
-    range.onchange = () => this.save(row.item.key, String(list[range.value]));
-    row.controls.append(range, val);
+    const words = (s) => (s === 0 && row.item.zero) || spelled(row.plus ? row.plus + Math.max(1, s) : s);
+    const draw = this.steps(row, words, (s) => this.save(row.item.key, String(s)));
     return (value, v, state) => {
       row.plus = row.item.plus?.(v) || 0;
       const { min = 0, max: most = 600 } = state?.attributes || {};
       const max = Math.min(most, row.item.max ?? most);
       const now = Math.round(Number(value));
       const usable = Number.isFinite(now) ? [now] : [];
-      if (max <= 60) list = Array.from({ length: max - min + 1 }, (_, i) => min + i);
-      else if (row.item.zeroLast) list = [...stops(30, max, usable.filter(Boolean)), 0];
-      else if (row.item.zero) list = stops(row.item.least ?? 30, max, [0, ...usable]);
-      else list = stops(min, max, usable);
-      range.max = list.length - 1;
-      range.value = Math.max(0, list.indexOf(now));
-      show();
+      if (max <= 60) draw(Array.from({ length: max - min + 1 }, (_, i) => min + i), now);
+      else if (row.item.zeroLast) draw([...stops(30, max, usable.filter(Boolean)), 0], now);
+      else if (row.item.zero) draw(stops(30, max, [0, ...usable]), now);
+      else draw(stops(min, max, usable), now);
     };
   }
 
@@ -1213,8 +1287,11 @@ export class BrilliantKioskSettings extends Base {
       row.el.classList.toggle("unknown", unknown);
       for (const el of row.controls.querySelectorAll("input,select,button")) el.disabled = locked || unknown || !!row.busy;
       const { hint } = row.item;
-      const says = (typeof hint === "function" ? hint(v) : hint) || row.explained || "";
+      const says = (typeof hint === "function" ? hint(v) : hint) || (!row.about && row.explained) || "";
       this.write(row.hint, kind !== "night" && why ? "" : says, v);
+      const { about, column } = row.item;
+      if (row.about) this.write(row.about, (typeof about === "function" ? about(v) : about) || "", v);
+      if (column === "Day") row.el.querySelector(".head").classList.toggle("alone", v.night_mode === "off"); // no other one beside it
     }
     this.drawTree();
   }
@@ -1245,7 +1322,7 @@ export class BrilliantKioskSettings extends Base {
   goTo(key) {
     const row = this.rows.find((r) => r.item.key === key && !r.el.hidden);
     if (!row) return;
-    row.el.parentNode.open = true;
+    row.el.closest("details").open = true;
     row.el.scrollIntoView({ block: "center", behavior: "smooth" });
     row.controls.querySelector("input,select,button")?.focus({ preventScroll: true });
     row.el.classList.add("found");
@@ -1267,7 +1344,7 @@ export class BrilliantKioskSettings extends Base {
   /* Say it at each row of this setting: which of them is in sight can change meanwhile. */
   tell(device, key, text, bad, insteadOf) {
     if (device !== this.device) return;
-    const shown = /^(sleep_start|sleep_end|night_entity)$/.test(key) ? "night_source" : key === "motion_ends_screensaver" ? "motion_shows" : key;
+    const shown = /^(sleep_start|sleep_end|night_entity)$/.test(key) ? "night_source" : (PARTS_OF.motion.includes(key) ? DAY.shows : key);
     for (const row of this.rows)
       if (row.item.key === shown && (!insteadOf || row.note.textContent === insteadOf)) this.say(row, text, bad);
   }
@@ -1554,11 +1631,12 @@ export class BrilliantKioskSettings extends Base {
       .map((k) => [k, this.panels[from][k].startsWith("switch.") ? this._hass.states[this.panels[from][k]].state : mine[k]])
       // A first generation panel has no "photos, then the controls": there movement opens them right away.
       .map(([k, want]) => {
-        const options = k === "motion_shows" && this._hass.states[this.panels[target][k]]?.attributes?.options;
+        const options = (k === DAY.shows || k === NIGHT.shows) && this._hass.states[this.panels[target][k]]?.attributes?.options;
         return [k, options && !options.includes(want) ? "kiosk" : want];
       });
     // There it opens them over photos too, as this panel's choice did in the end.
-    if (mine.motion_shows === "screensaver_then_kiosk" && all.some(([k, want]) => k === "motion_shows" && want === "kiosk"))
+    const staged = (k) => (k === DAY.shows || k === NIGHT.shows) && mine[k] === "screensaver_then_kiosk";
+    if (all.some(([k, want]) => staged(k) && want === "kiosk"))
       for (const pair of all) if (pair[0] === "motion_ends_screensaver") pair[1] = "on";
     const nested = new Set(items.filter((i) => i.under).map((i) => i.key));
     return { all, offs: all.filter(([k, want]) => nested.has(k) && want === "off") };

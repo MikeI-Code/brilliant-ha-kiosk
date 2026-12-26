@@ -309,7 +309,10 @@ def _display_manager(tmp_path: Path, maximum: str | None, *functions: str) -> st
     rest = text.replace(str(tmp_path), "")  # pytest's own folder may be under /run or /sys
     assert "/sys/" not in rest
     assert "/run/" not in rest
-    return f"DAY_LEVEL=15 PHOTO_LEVEL=12 DIM_LEVEL=4 SMART_DIM=0\nset_gov() {{ :; }}\n{HW}\n{text}"
+    return (
+        "DAY_LEVEL=15 PHOTO_LEVEL=12 DIM_LEVEL=4 SMART_DIM=0 night=${night:-0} share=${share:-100}\n"
+        f"set_gov() {{ :; }}\n{HW}\n{text}"
+    )
 
 
 def _set_states(tmp_path: Path, maximum: str | None) -> list[str]:
@@ -317,7 +320,7 @@ def _set_states(tmp_path: Path, maximum: str | None) -> list[str]:
     set_state left the backlight for each state."""
     script = (
         "sleep() { :; }\n"
-        f"{_display_manager(tmp_path, maximum, 'levels', 'set_state')}\n"
+        f"{_display_manager(tmp_path, maximum, 'levels', 'idle_level', 'set_state')}\n"
         'echo "$TOUCH"\n'
         "for state in awake photos dim asleep; do\n"
         '    set_state "$state" > /dev/null\n'
@@ -562,7 +565,7 @@ touched_within() {
     case "$what" in touch) return 0 ;; request) request ;; both) request; return 0 ;; esac
     return 1
 }
-is_night() { return 1; }
+take_hour() { hold=$IDLE_DIM_SECS; show_secs=0; SAVER=; STAGED=; }
 idle_state() { echo dim; }
 build_photos() { :; }
 brilliant_screen_on() { return 1; }

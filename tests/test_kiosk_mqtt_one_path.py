@@ -101,7 +101,7 @@ WAS = {
         {
             "icon": "mdi:walk",
             "name": "Motion shows",
-            "options": ["kiosk", "screensaver", "screensaver_then_kiosk"],
+            "options": ["nothing", "kiosk", "screensaver", "screensaver_then_kiosk"],
         },
     ),
     "night_source": (

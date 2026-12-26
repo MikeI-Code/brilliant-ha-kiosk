@@ -35,6 +35,6 @@ def test_the_display_service_has_the_defaults_that_are_documented_and_shown() ->
     example = (ROOT / "config" / "kiosk.env.example").read_text(encoding="utf-8")
     documented = dict(re.findall(r"^#?([A-Z][A-Z0-9_]+)=([^ #\n]*)", example, re.M))
     assert {k: v for k, v in script.items() if k in documented and documented[k] != v} == {}
-    shown = {s.var: {"ON": "1", "OFF": "0"}.get(s.default, s.default) for s in TABLE if not s.alias}
+    shown = {s.var: {"ON": "1", "OFF": "0"}.get(s.default, s.default) for s in TABLE}
     assert {k: v for k, v in script.items() if k in shown and shown[k] != v} == {}
     assert {"MOTION_WAKE", "IDLE_DIM_SECS", "DIM_LEVEL", "SMART_DIM"} <= set(script) & set(shown)

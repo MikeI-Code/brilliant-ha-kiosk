@@ -164,7 +164,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("", ""),
             ],
         }[s.key]
-    if s.alias:  # the on/off side of a select: on is its default, off its "off"
+    if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
     return [("ON", "1"), ("OFF", "0")]
 
@@ -209,7 +209,9 @@ UNSET = {
     "smart_dim": "ON",
     "day_level": "15",
     "idle_brightness": "100",
+    "night_idle_brightness": "0",
     "motion_shows": "kiosk",
+    "night_motion_shows": "nothing",
     "motion_keeps_open": "OFF",
     "motion_stay_score": "60",
     "sleep_start": "21:00",
@@ -227,16 +229,17 @@ UNSET = {
     "security_hide_tab": "OFF",
     "idle_dim_secs": "300",
     "screensaver_secs": "60",
+    "night_screensaver_secs": "0",
     "night_wake_secs": "180",
     "dim_level": "4",
     "photo_level": "12",
+    "night_photo_level": "4",
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
     "motion_clear_secs": "60",
     "motion_strong_secs": "1",
     "motion_wake_score": "25",
-    "motion_wake_mode": "day",
     "faceplate_color": "white",
     "stock_art": "fallback",
     "screensaver_color": "#000000",
@@ -269,7 +272,9 @@ RUNS = {
     "smart_dim": [DISPLAY],
     "day_level": [DISPLAY],
     "idle_brightness": [DISPLAY],
+    "night_idle_brightness": [DISPLAY],
     "motion_shows": [DISPLAY],
+    "night_motion_shows": [DISPLAY],
     "motion_keeps_open": [DISPLAY],
     "motion_stay_score": [],  # the display service reads it each time it judges a movement
     "sleep_start": [DISPLAY],
@@ -287,16 +292,17 @@ RUNS = {
     "security_hide_tab": [UI],
     "idle_dim_secs": [DISPLAY],
     "screensaver_secs": [DISPLAY],
+    "night_screensaver_secs": [DISPLAY],
     "night_wake_secs": [DISPLAY],
     "dim_level": [DISPLAY],
     "photo_level": [DISPLAY],
+    "night_photo_level": [DISPLAY],
     "min_level": [],
     "photo_secs": [],
     "screensaver_weather": [],
     "motion_clear_secs": [],
     "motion_strong_secs": [DISPLAY],
     "motion_wake_score": [],  # the bridge reads it every 2 s
-    "motion_wake_mode": [DISPLAY],
     "faceplate_color": [],  # nothing on the panel reads it: the page in Home Assistant draws by it
     "stock_art": [DISPLAY],
     "screensaver_color": [],  # Screensaver.qml reads it from the files
@@ -332,15 +338,7 @@ NEEDS = {
 
 def test_the_table_is_complete_and_names_each_entity_once() -> None:
     assert KEYS == list(UNSET) == list(RUNS)
-    own = [s.var for s in TABLE if not s.alias]
-    assert len(set(own)) == len(own)
-    by_key = {s.key: s for s in TABLE}
-    # The one alias: the "Motion wake" switch is the on/off side of the "Motion wake mode" select.
-    assert [(s.key, s.kind, s.alias) for s in TABLE if s.alias] == [
-        ("motion_wake", "switch", "motion_wake_mode")
-    ]
-    assert by_key["motion_wake"].var == by_key["motion_wake_mode"].var == "MOTION_WAKE"
-    assert "off" in by_key["motion_wake_mode"].options
+    assert len({s.var for s in TABLE}) == len(TABLE)
     assert len({s.name for s in TABLE}) == len(TABLE)
     for s in TABLE:
         assert s.kind in ("number", "select", "switch", "text")
@@ -412,9 +410,11 @@ def test_the_ranges_are_the_ones_the_readers_use(panel: Any) -> None:
     quality = configs[("number", "capture_live_quality")]
     assert (quality["min"], quality["max"], quality["mode"]) == (30, 85, "slider")
     assert configs[("select", "capture_live_fps")]["options"] == ["5", "10", "15", "30"]
-    assert configs[("select", "motion_wake_mode")]["options"] == ["day", "always", "off"]
+    for hour in ("motion_shows", "night_motion_shows"):
+        shown = ["nothing", "kiosk", "screensaver", "screensaver_then_kiosk"]
+        assert configs[("select", hour)]["options"] == shown
     assert configs[("number", "motion_strong_secs")]["max"] == 10
-    for level in ("dim_level", "photo_level", "min_level"):
+    for level in ("dim_level", "photo_level", "night_photo_level", "min_level"):
         assert (configs[("number", level)]["min"], configs[("number", level)]["max"]) == (1, 15)
     # The capture service's own reading of the three (its _live_config).
     capture = (KIOSK / "ha-kiosk-capture.py").read_text(encoding="utf-8")
@@ -545,10 +545,19 @@ def test_the_older_choice_off_is_changed_once_the_photos_are_listed(
         ("SCREENSAVER_SECS=x", "screensaver_secs", "60"),
         ("DIM_LEVEL=0", "dim_level", "1"),
         ("PHOTO_LEVEL=15", "photo_level", "15"),
-        ("MOTION_WAKE=always", "motion_wake_mode", "always"),
-        ("MOTION_WAKE=off", "motion_wake_mode", "off"),
-        ("MOTION_WAKE=0", "motion_wake_mode", "off"),  # ha-kiosk-display.sh: off|0
-        ("MOTION_WAKE=sometimes", "motion_wake_mode", "day"),  # its `*` branch
+        ("MOTION_WAKE=always", "motion_wake", "ON"),
+        ("MOTION_WAKE=off", "motion_wake", "OFF"),
+        ("MOTION_WAKE=0", "motion_wake", "OFF"),  # ha-kiosk-display.sh: off|0
+        ("MOTION_WAKE=sometimes", "motion_wake", "ON"),
+        # What the night has while it was never set: what there was for it before.
+        ("MOTION_WAKE=always", "night_motion_shows", "kiosk"),
+        ("MOTION_WAKE=always\nMOTION_SHOWS=screensaver", "night_motion_shows", "screensaver"),
+        ("MOTION_WAKE=day\nMOTION_SHOWS=screensaver", "night_motion_shows", "nothing"),
+        ("MOTION_WAKE=always\nNIGHT_MOTION_SHOWS=nothing", "night_motion_shows", "nothing"),
+        ("MOTION_WAKE=always\nNIGHT_MOTION_SHOWS=x", "night_motion_shows", "kiosk"),
+        ("DIM_LEVEL=7", "night_photo_level", "7"),
+        ("DIM_LEVEL=7\nNIGHT_PHOTO_LEVEL=9", "night_photo_level", "9"),
+        ("NIGHT_SCREENSAVER_SECS=3", "night_screensaver_secs", "10"),
         ("STOCK_ART=mix", "stock_art", "mix"),
         ("STOCK_ART=Mix", "stock_art", "fallback"),
         ("SCREENSAVER_WEATHER=0", "screensaver_weather", "OFF"),
@@ -641,8 +650,8 @@ def test_a_valid_command_is_written_and_restarts_what_reads_it(panel: Any, key: 
         ("idle_dim_secs", "abc", "not_a_number"),
         ("idle_dim_secs", "nan", "not_a_number"),
         ("idle_dim_secs", "inf", "not_a_number"),
-        ("motion_wake_mode", "Day", "not_an_option"),
-        ("motion_wake_mode", "", "not_an_option"),
+        ("motion_shows", "Kiosk", "not_an_option"),
+        ("motion_shows", "", "not_an_option"),
         ("screensaver", "yes", "not_an_option"),
         ("screensaver", "", "not_an_option"),
     ],
@@ -809,44 +818,30 @@ def test_the_motion_sensor_takes_a_new_clear_time_at_once(panel: Any) -> None:
     assert panel.mod.restarts == []
 
 
-# ---------------------------------------------------------------- motion wake: day, always, off
+# ---------------------------------------------------------------- motion wake, and the night
 
 
-def test_motion_wake_always_can_be_chosen_and_the_switch_no_longer_replaces_it(panel: Any) -> None:
-    _send(panel, "motion_wake_mode", "always")
-    assert _overrides(panel) == {"MOTION_WAKE": "always"}
-    assert (_state(panel, "motion_wake"), _state(panel, "motion_wake_mode")) == ("ON", "always")
-    panel.mod.restarts.clear()
-    _send(panel, "motion_wake", "ON")  # it wrote "day" here
-    assert _overrides(panel) == {"MOTION_WAKE": "always"}
-    assert panel.mod.restarts == []
-    _send(panel, "motion_wake", "OFF")
-    assert _overrides(panel) == {"MOTION_WAKE": "off"}
-    assert (_state(panel, "motion_wake"), _state(panel, "motion_wake_mode")) == ("OFF", "off")
-    _send(panel, "motion_wake", "ON")
-    assert _overrides(panel) == {"MOTION_WAKE": "day"}
-    assert (_state(panel, "motion_wake"), _state(panel, "motion_wake_mode")) == ("ON", "day")
-    assert panel.mod.restarts == [DISPLAY] * 2
-
-
-def test_the_switch_keeps_an_always_that_is_in_the_settings_file(panel: Any) -> None:
+def test_the_motion_wake_switch_keeps_an_always_that_is_in_the_settings_file(panel: Any) -> None:
     panel.kiosk_env.write_text("MOTION_WAKE=always\n")
     _send(panel, "motion_wake", "ON")
     assert _change(panel) == ("unchanged", "motion_wake", None)
     assert not Path(panel.mod.OVERRIDES).exists()  # it is what the panel has: nothing to write
-    assert _state(panel, "motion_wake_mode") == "always"
+
+
+def test_a_change_for_the_day_leaves_the_night_as_it_was(panel: Any) -> None:
+    """Unset, the night's choice follows the other two settings: it is written down with them."""
+    panel.kiosk_env.write_text("MOTION_WAKE=always\nMOTION_SHOWS=screensaver\n")
+    _send(panel, "motion_shows", "kiosk")
+    assert _overrides(panel) == {"MOTION_SHOWS": "kiosk", "NIGHT_MOTION_SHOWS": "screensaver"}
     _send(panel, "motion_wake", "OFF")
-    _send(panel, "motion_wake_mode", "always")
     _send(panel, "motion_wake", "ON")
-    assert _overrides(panel) == {"MOTION_WAKE": "always"}
-    _send(panel, "motion_wake_mode", "day")
-    _send(panel, "motion_wake", "ON")
-    assert _overrides(panel) == {"MOTION_WAKE": "day"}
+    _send(panel, "motion_shows", "nothing")
+    assert _state(panel, "night_motion_shows") == "screensaver"
+    _send(panel, "night_motion_shows", "nothing")
+    assert _state(panel, "motion_shows") == "nothing"
 
 
-def test_without_a_choice_of_always_the_switch_writes_what_it_always_wrote(panel: Any) -> None:
-    _send(panel, "motion_wake", "ON")
-    assert _overrides(panel) == {"MOTION_WAKE": "day"}
+def test_the_motion_wake_switch_writes_off_and_day(panel: Any) -> None:
     _send(panel, "motion_wake", "OFF")
     assert _overrides(panel) == {"MOTION_WAKE": "off"}
     _send(panel, "motion_wake", "ON")
@@ -855,7 +850,7 @@ def test_without_a_choice_of_always_the_switch_writes_what_it_always_wrote(panel
         _send(panel, "motion_wake", payload)
         assert _overrides(panel) == {"MOTION_WAKE": "day"}
         assert _change(panel) == ("refused", "motion_wake", "not_an_option")
-    assert panel.mod.restarts == [DISPLAY] * 3
+    assert panel.mod.restarts == [DISPLAY] * 2
     for hand_written, shown in (("0", "OFF"), ("sometimes", "ON"), ("always", "ON")):
         Path(panel.mod.OVERRIDES).write_text(f'MOTION_WAKE="{hand_written}"\n')
         assert _state(panel, "motion_wake") == shown  # as ha-kiosk-display.sh takes it
@@ -865,9 +860,13 @@ def test_without_a_choice_of_always_the_switch_writes_what_it_always_wrote(panel
 
 
 def test_several_settings_restart_what_they_need_once(panel: Any) -> None:
-    wanted = {"day_level": "9", "idle_dim_secs": "120", "motion_wake_mode": "always"}
+    wanted = {"day_level": "9", "idle_dim_secs": "120", "night_motion_shows": "kiosk"}
     _send(panel, "settings", json.dumps(wanted))
-    assert _overrides(panel) == {"DAY_LEVEL": "9", "IDLE_DIM_SECS": "120", "MOTION_WAKE": "always"}
+    assert _overrides(panel) == {
+        "DAY_LEVEL": "9",
+        "IDLE_DIM_SECS": "120",
+        "NIGHT_MOTION_SHOWS": "kiosk",
+    }
     assert panel.mod.restarts == [DISPLAY]
     assert _change(panel) == ("applied", "settings", None)
     panel.mod.restarts.clear()
@@ -878,7 +877,7 @@ def test_several_settings_restart_what_they_need_once(panel: Any) -> None:
 
 
 def test_of_several_settings_the_refused_ones_keep_their_old_value(panel: Any) -> None:
-    wanted = {"motion_wake_mode": "sometimes", "load": "ON", "day_level": "8"}
+    wanted = {"motion_shows": "sometimes", "load": "ON", "day_level": "8"}
     _send(panel, "settings", json.dumps(wanted))
     assert _overrides(panel) == {"DAY_LEVEL": "8"}
     assert _change(panel) == ("applied", "settings", "not_an_option")
@@ -2137,12 +2136,12 @@ def test_a_retained_command_does_not_hide_the_result_of_a_later_one(panel: Any) 
     assert "mosquitto_pub" in (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
 
 
-def test_the_motion_wake_switch_ignores_a_retained_command_like_its_select(
+def test_the_motion_wake_switch_ignores_a_retained_command(
     panel: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Both write MOTION_WAKE. Applied at every reconnect, a retained ON put "day" back over an
-    "off" chosen in the select since, and restarted the display service each time."""
-    _send(panel, "motion_wake_mode", "off")
+    """Applied at every reconnect, a retained ON put "day" back over an "off" chosen since, and
+    restarted the display service each time."""
+    _send(panel, "motion_wake", "OFF")
     panel.mod.restarts.clear()
     for _ in range(3):
         _send(panel, "motion_wake", "ON", retain=True)
@@ -2320,7 +2319,8 @@ def test_a_first_generation_panel_has_no_photos_then_controls(panel: Any) -> Non
     (Path(panel.mod.BL) / "max_brightness").write_text("15\n")
     assert panel.mod.set_overrides({"MOTION_SHOWS": "screensaver_then_kiosk"}, ())
     configs = _configs(panel)
-    assert configs[("select", "motion_shows")]["options"] == ["kiosk", "screensaver"]
+    for hour in ("motion_shows", "night_motion_shows"):
+        assert configs[("select", hour)]["options"] == ["nothing", "kiosk", "screensaver"]
     assert not {("number", "motion_stay_score"), ("number", "motion_strong_secs")} & set(configs)
     assert _state(panel, "motion_shows") == "kiosk"
     _send(panel, "motion_shows", "screensaver_then_kiosk")

@@ -568,7 +568,7 @@ export class BrilliantKioskManager extends Base {
     else this.all();
     this.refresh(true);
     if (moved) window.scrollTo(0, 0);
-    if (moved && device && !look && location.hash === SAVER) this.settings.reveal("Screen & Screensaver", "screensaver");
+    if (moved && device && !look && location.hash === SAVER) this.settings.reveal("Screen & Screensaver", "stock_art");
   }
 
   all() {

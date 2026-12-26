@@ -240,12 +240,11 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   lock     the privacy lock in kiosk.env that refuses switching it on
 #   reader   "capture": shown as ha-kiosk-capture.py reads it; "zero_or": also, where 0 is a value of
 #            its own and nothing between it and least_over_zero() is; "unless_off": on unless a deny word;
+#            "word": a switch for a setting that says "off" and otherwise what it was;
 #            "raw": shown as it is written; "nearest": the option nearest the number that is set
-#   alias    a switch that is the on/off side of the select with this key (the same setting):
-#            off is that select's "off", on keeps the choice made there, else its default
 Setting = namedtuple(
-    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal alias says",
-    defaults=("", 0, 0, "", (), "", "", "", "", "", ""))
+    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says",
+    defaults=("", 0, 0, "", (), "", "", "", "", ""))
 ZERO_OR_LOW = 30          # s: the shortest live view, and the shortest time between two camera stills
 LIT_SECS_LOW = 10         # s: the shortest a lit screensaver stays (ha-kiosk-display.sh: LIT_SECS)
 # ``says``: what the setting does, in a sentence or two. Home Assistant shows it as the entity's
@@ -254,7 +253,7 @@ LIT_SECS_LOW = 10         # s: the shortest a lit screensaver stays (ha-kiosk-di
 
 def least_over_zero(s):
     """The least a "zero_or" setting may be besides 0."""
-    return LIT_SECS_LOW if s.var == "SCREENSAVER_SECS" else ZERO_OR_LOW
+    return LIT_SECS_LOW if s.var in ("SCREENSAVER_SECS", "NIGHT_SCREENSAVER_SECS") else ZERO_OR_LOW
 
 
 def _number(key, var, name, icon, low, high, default, unit, restart, reader="", says=""):
@@ -265,9 +264,8 @@ def _select(key, var, name, icon, options, default, restart, reader="", says="")
     return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says)
 
 
-def _switch(key, var, name, icon, restart, default="0", lock="", reader="", alias="", says=""):
-    return Setting(key, var, "switch", name, icon, restart, default, lock=lock, reader=reader, alias=alias,
-                   says=says)
+def _switch(key, var, name, icon, restart, default="0", lock="", reader="", says=""):
+    return Setting(key, var, "switch", name, icon, restart, default, lock=lock, reader=reader, says=says)
 
 
 def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, says=""):
@@ -282,6 +280,9 @@ _STYLE_ITEM = (rf"(bg {_HEX}(( {_HEX}){{1,3}} [0-9]{{1,3}})?|(card|border|accent
                r"|(radius|gap|line) [0-9]{1,2}(\.[0-9])?|sky off)")
 STYLE_PATTERN = f"({_STYLE_ITEM}(; {_STYLE_ITEM})*)?"
 
+MOTION_BRINGS = ("nothing", "kiosk", "screensaver", "screensaver_then_kiosk")
+MOTION_SAYS = ("nothing: only a touch counts. kiosk: the controls. screensaver: the photos, until you touch the screen. "
+               "screensaver_then_kiosk: the photos, then the controls if the movement is strong for long enough.")
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
@@ -290,13 +291,12 @@ SETTINGS = (
                   "the screen only dims, to Dimmed brightness.")),
     _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
             default="1",
-            says=("Turns the screen off during the night hours; a touch wakes it, and so does movement if Motion "
-                  "wake mode is always. Off: the panel behaves as by "
-                  "day around the clock.")),
+            says=("During the night hours the settings for the night count: out of the box the screen is off "
+                  "and a touch wakes it. Off: the panel behaves as by day around the clock.")),
     _switch("motion_wake", "MOTION_WAKE", "Motion wake", "mdi:motion-sensor", (DISPLAY_UNIT,),
-            alias="motion_wake_mode",
-            says=("Lets movement in front of the panel wake the screen. Off: only a touch does. Motion wake "
-                  "mode is the same setting with a choice for the night.")),
+            default="day", reader="word",
+            says=("Lets movement in front of the panel wake the screen. Off: only a touch does, by day and at "
+                  "night. What movement brings up is set by Motion shows and Night motion shows.")),
     _switch("motion_ends_screensaver", "MOTION_ENDS_SCREENSAVER", "Motion ends screensaver",
             "mdi:image-off-outline", (DISPLAY_UNIT,),
             says=("On: movement replaces a lit photo screensaver with the controls. Off: the photos stay until "
@@ -312,14 +312,19 @@ SETTINGS = (
                   "brightness in a bright room and it goes lower as the room gets darker.")),
     _number("idle_brightness", "IDLE_BRIGHTNESS", "Idle brightness", "mdi:brightness-4",
             0, 100, 100, "%", (DISPLAY_UNIT,),
-            says=("How bright the screensaver or the dimmed screen is while nobody is nearby. 100 % = as bright"
+            says=("By day: how bright the screensaver or the dimmed screen is while nobody is nearby. 100 % = as bright"
                   " as when someone is there. 50 % = half as bright until someone moves or touches it. 0 % = "
                   "the screen is off until then.")),
-    _select("motion_shows", "MOTION_SHOWS", "Motion shows", "mdi:walk",
-            ("kiosk", "screensaver", "screensaver_then_kiosk"), "kiosk", (DISPLAY_UNIT,),
-            says=("What movement brings up. kiosk: the controls at once. screensaver: the photos, until you "
-                  "touch the screen. screensaver_then_kiosk: the photos, then the controls once a movement is "
-                  "strong for long enough.")),
+    _number("night_idle_brightness", "NIGHT_IDLE_BRIGHTNESS", "Night idle brightness", "mdi:brightness-3",
+            0, 100, 0, "%", (DISPLAY_UNIT,),
+            says=("At night: how bright the screensaver or the dimmed screen is while nobody is nearby. 0 % = the "
+                  "screen is off until someone moves or touches it. 100 % = as bright as when someone is there.")),
+    _select("motion_shows", "MOTION_SHOWS", "Motion shows", "mdi:walk", MOTION_BRINGS, "kiosk", (DISPLAY_UNIT,),
+            says=("What movement brings up by day. " + MOTION_SAYS)),
+    # Unset, it follows MOTION_WAKE (night_motion_shows).
+    _select("night_motion_shows", "NIGHT_MOTION_SHOWS", "Night motion shows", "mdi:walk", MOTION_BRINGS, "nothing",
+            (DISPLAY_UNIT,),
+            says=("What movement brings up at night. " + MOTION_SAYS)),
     _switch("motion_keeps_open", "MOTION_KEEPS_OPEN", "Motion keeps controls open",
             "mdi:timer-lock-open-outline", (DISPLAY_UNIT,),
             says=("On: the controls stay open while someone is moving, however they were opened. Off: they "
@@ -399,18 +404,27 @@ SETTINGS = (
             says=("How long the screensaver stays on after the controls close, before the screen goes to its "
                   "Idle brightness. Movement that lights the screensaver starts the time over. 0: the "
                   "screensaver is skipped after the controls close.")),
+    _number("night_screensaver_secs", "NIGHT_SCREENSAVER_SECS", "Night screensaver time", "mdi:timer-pause-outline",
+            0, 3600, 0, "s", (DISPLAY_UNIT,), reader="zero_or",
+            says=("At night: how long the screensaver stays on after the controls close, before the screen goes to "
+                  "its Night idle brightness. 0: it is skipped, and stays a minute if movement lights it.")),
     _number("night_wake_secs", "NIGHT_WAKE_SECS", "Night wake time", "mdi:timer-sand",
             5, 3600, 180, "s", (DISPLAY_UNIT,),
-            says=("How long the screen stays on at night after the last touch. Movement counts like a touch "
-                  "if Motion keeps controls open is on.")),
+            says=("How long after the last touch the controls close at night. Movement counts like a touch if "
+                  "Motion keeps controls open is on.")),
     _number("dim_level", "DIM_LEVEL", "Dimmed brightness", "mdi:brightness-5",
             1, 15, 4, "", (DISPLAY_UNIT,),
             says=("How bright the screen is when it dims instead of showing photos, 1 to 15. Used by day only "
-                  "while Screensaver is off. At night it is also the most a screensaver lit by motion may have.")),
+                  "while Screensaver is off.")),
     _number("photo_level", "PHOTO_LEVEL", "Screensaver brightness", "mdi:brightness-6",
             1, 15, 12, "", (DISPLAY_UNIT,),
             says=("How bright the photo screensaver is, 1 to 15. With Smart dimming on, this is the brightness "
                   "in a bright room.")),
+    # Unset, it is DIM_LEVEL (setting_state).
+    _number("night_photo_level", "NIGHT_PHOTO_LEVEL", "Night screensaver brightness", "mdi:brightness-6",
+            1, 15, 4, "", (DISPLAY_UNIT,),
+            says=("The most brightness the screensaver has at night, 1 to 15. With Smart dimming on, it can be "
+                  "darker than this.")),
     # ha-kiosk-ambient.py reads it from the files every AMBIENT_SECS.
     _number("min_level", "MIN_LEVEL", "Darkest brightness", "mdi:brightness-3", 1, 15, 5, "", (),
             says=("The lowest brightness Smart dimming goes down to in a dark room, 1 to 15. Does nothing with "
@@ -436,11 +450,6 @@ SETTINGS = (
             says=("How strong a movement must be to count at all, 15 to 60. Lower wakes the screen on smaller "
                   "movements and from farther away; too low, and it may wake with nobody there. Also used by "
                   "the Motion sensor.")),
-    # The same setting as the "Motion wake" switch, with its third choice.
-    _select("motion_wake_mode", "MOTION_WAKE", "Motion wake mode", "mdi:motion-sensor",
-            ("day", "always", "off"), "day", (DISPLAY_UNIT,),
-            says=("When movement may wake the screen. day: not during the night hours. always: at night too. "
-                  "off: only a touch wakes it.")),
     # Of the wall, for the page that draws the panels: nothing on the panel reads it.
     _select("faceplate_color", "FACEPLATE_COLOR", "Faceplate color", "mdi:palette-swatch",
             FACEPLATES, "white", (),
@@ -538,9 +547,8 @@ SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 # those panels do not offer it, nor its two numbers (ha-kiosk-display.sh takes it for "kiosk").
 STRENGTH_ONLY = ("motion_stay_score", "motion_strong_secs")
 FIRST_GEN_SETTINGS = {
-    s.key: s._replace(options=("kiosk", "screensaver"), says=(
-        "What movement brings up. kiosk: the controls at once. screensaver: the photos, until you touch "
-        "the screen.")) if s.key == "motion_shows" else s
+    s.key: s._replace(options=MOTION_BRINGS[:3], says=s.says[:s.says.index(" screensaver_then_kiosk")])
+    if s.key in ("motion_shows", "night_motion_shows") else s
     for s in SETTINGS if s.key not in STRENGTH_ONLY}
 BATCH_KEY = "settings"      # <base>/settings/set takes several of SETTINGS at once
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
@@ -605,6 +613,12 @@ def text_fits(s, value):
             and bool(re.fullmatch(s.pattern, value)))
 
 
+def night_motion(cfg):
+    """What movement brings up at night where NIGHT_MOTION_SHOWS does not say, as ha-kiosk-display.sh
+    has it: with MOTION_WAKE=always what it does by day, else nothing."""
+    return setting_state(SETTING_BY_KEY["motion_shows"], cfg) if cfg.get("MOTION_WAKE") == "always" else "nothing"
+
+
 def setting_state(s, cfg, base=None):
     """What one line of SETTINGS shows for the panel's settings ``cfg``: the value as its
     reader takes it, and the default where it is unset or not a value. With ``base`` (kiosk.env
@@ -612,6 +626,8 @@ def setting_state(s, cfg, base=None):
     while a lock or another switch keeps it off (switch_blocked). None for a text that holds
     something its entity could not show (nothing is published then), unless it may be empty."""
     raw = cfg.get(s.var)
+    if s.var == "NIGHT_PHOTO_LEVEL" and whole(raw, "", 0, s.high) == "":
+        raw = cfg.get("DIM_LEVEL")      # as ha-kiosk-display.sh
     if s.kind == "number":
         if s.reader == "raw":
             return s.default if raw is None else raw
@@ -629,16 +645,16 @@ def setting_state(s, cfg, base=None):
             return min(s.options, key=lambda option: abs(float(option) - number))
         if s.reader == "capture":       # clamped first, as _live_config does
             raw = common.env_int(raw, s.default, int(s.options[0]), int(s.options[-1]))
-        if s.var == "MOTION_WAKE" and raw == "0":
-            raw = "off"                 # ha-kiosk-display.sh: off|0
+        if s.var == "NIGHT_MOTION_SHOWS" and raw not in s.options:
+            return night_motion(cfg)
         if s.var == "STOCK_ART" and raw == "off":
             raw = "color"               # nothing to show yet, on black: see _leave_stock_art_off
         return raw if raw in s.options else s.default
     if s.kind == "text":
         value = s.default if raw is None else raw
         return value if text_fits(s, value) else "" if text_fits(s, "") else None
-    if s.alias:
-        return "OFF" if setting_state(SETTING_BY_KEY[s.alias], cfg) == "off" else "ON"
+    if s.reader == "word":              # ha-kiosk-display.sh: off|0
+        return "OFF" if raw in ("off", "0") else "ON"
     if s.reader == "unless_off":        # Screensaver.qml: off for a deny word, else on
         return "OFF" if re.match(r"(0|off|false|no)\b", str(raw or ""), re.I) else "ON"
     if (s.default if raw is None else raw) != "1":
@@ -649,7 +665,7 @@ def setting_state(s, cfg, base=None):
 def setting_value(s, payload, cfg):
     """The value to write for a command to one line of SETTINGS, or None when it is not one.
     A number is kept within its range; raises ValueError / OverflowError for anything else.
-    ``cfg`` is the panel's settings now (what an alias switches back on)."""
+    ``cfg`` is the panel's settings now (what a "word" switch leaves as it is)."""
     if s.kind == "number":
         number = max(s.low, min(s.high, int(float(payload))))
         return str(common.zero_or(number, 0, least_over_zero(s), s.high) if s.reader == "zero_or" else number)
@@ -658,10 +674,8 @@ def setting_value(s, payload, cfg):
     if s.kind == "text":
         return payload if text_fits(s, payload) else None
     payload = payload.upper()           # a switch has always taken `on` and `off` as well
-    if s.alias and payload in ("ON", "OFF"):
-        mode = SETTING_BY_KEY[s.alias]
-        chosen = setting_state(mode, cfg)
-        return "off" if payload == "OFF" else mode.default if chosen == "off" else chosen
+    if s.reader == "word" and payload in ("ON", "OFF"):
+        return "off" if payload == "OFF" else s.default if setting_state(s, cfg) == "OFF" else cfg.get(s.var, s.default)
     return {"ON": "1", "OFF": "0"}.get(payload)
 
 
@@ -1424,8 +1438,10 @@ class KioskMqtt:
                 restart = tuple(unit for unit in restart if unit != UI_UNIT)
         if s.var in CAPPED_BY_DAY:
             value = str(min(int(value), int(whole(cfg.get("DAY_LEVEL"), 15, 1, 15))))
-        outcome = self._write({s.var: value}, restart)
-        return outcome
+        values = {s.var: value}
+        if "NIGHT_MOTION_SHOWS" not in cfg and night_motion(cfg) != night_motion({**cfg, **values}):
+            values["NIGHT_MOTION_SHOWS"] = night_motion(cfg)    # a choice for the day leaves the night alone
+        return self._write(values, restart)
 
     def _set_slider(self, kind, n, payload):
         if n > self.strips:

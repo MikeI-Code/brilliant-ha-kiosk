@@ -10,30 +10,35 @@
 const off = (v, key) => v[key] === "off";
 const zero = (v, key) => v[key] !== undefined && Number(v[key]) === 0;
 
-/* A screensaver that motion lights at night is no brighter than the dimmed screen (dim_level). */
-const dimUsedAtNight = (v) =>
-  v.night_mode === "on" &&
-  v.motion_wake_mode === "always" &&
-  v.motion_shows !== undefined &&
-  v.motion_shows !== "kiosk";
+/* What the screen does while nobody uses it, by day and at night: the same settings for each. */
+export const DAY = { close: "idle_dim_secs", secs: "screensaver_secs", share: "idle_brightness", shows: "motion_shows" };
+export const NIGHT = {
+  close: "night_wake_secs", secs: "night_screensaver_secs", share: "night_idle_brightness", shows: "night_motion_shows",
+};
+const atNight = (v) => v.night_mode !== "off";
+/** How bright the unused screen is, in percent of its usual brightness. */
+export const shareOf = (v, hour) => Number(v[hour.share] ?? (hour === DAY ? 100 : 0));
+/** Whether the screensaver stays on for as long as nobody uses the screen. */
+export const staysOn = (v, hour) => !off(v, "screensaver") && shareOf(v, hour) >= 100;
 
-const noScreensaver = (v) => off(v, "screensaver") && "[Screensaver](screensaver) is off.";
-/* The unused screen is off, and neither the closing controls nor movement light the photos. */
-const staysDark = (v) =>
-  zero(v, "idle_brightness") &&
-  !(Number(v.screensaver_secs) > 0) &&
-  (v.motion_shows === "kiosk" || v.motion_wake_mode === "off") &&
-  "[Screen backlight when nobody is nearby](idle_brightness) is 0 %, so the unused screen is off.";
-/* Nothing ever ends the screensaver but the night, which does not light it. */
-const alwaysLit = (v) =>
-  v.idle_brightness !== undefined &&
-  Number(v.idle_brightness) >= 100 &&
-  !dimUsedAtNight(v) &&
-  "[Screen backlight when nobody is nearby](idle_brightness) is 100 %, so the screen stays as it is.";
-const noPhotos = (v) => noScreensaver(v) || staysDark(v);
+/** What movement brings up: motion_shows, or its night's own, and two more settings: motion_wake is off
+ * where movement does nothing at all, and with motion_ends_screensaver off, as a panel comes, "kiosk"
+ * leaves lit photos alone until a touch: that is "screensaver". */
+export const broughtUp = (v, hour = DAY) => {
+  if (off(v, "motion_wake")) return "nothing";
+  return v[hour.shows] === "kiosk" && off(v, "motion_ends_screensaver") && staysOn(v, hour) ? "screensaver" : v[hour.shows];
+};
+const anyHour = (v, test) => test(DAY) || (atNight(v) && test(NIGHT));
+
+const noScreensaver = (v) => off(v, "screensaver") && "[The screensaver](screensaver_secs) is off.";
+const photosIn = (v, hour) =>
+  shareOf(v, hour) > 0 || Number(v[hour.secs]) > 0 || /^screensaver/.test(broughtUp(v, hour) || "");
+const noPhotosIn = (hour) => (v) =>
+  noScreensaver(v) || (!photosIn(v, hour) && `[The screensaver](${hour.secs}) is not shown ${hour === DAY ? "by day" : "at night"}.`);
+const noPhotos = (v) =>
+  noScreensaver(v) || (!anyHour(v, (hour) => photosIn(v, hour)) && "[The screensaver](screensaver_secs) is never shown.");
 const anyPhotos = (v) => v.stock_art !== "color";
 const noNight = (v) => off(v, "night_mode") && "[Night mode](night_mode) is off.";
-const noMotion = (v) => v.motion_wake_mode === "off" && "[Movement never wakes this screen](motion_wake_mode).";
 const noCapture = (v) => off(v, "kiosk_capture") && "[Recording at the panel](kiosk_capture) is off.";
 const noCamera = (v) =>
   noCapture(v) || (off(v, "capture_video") && "[The camera](capture_video) is off for recording.");
@@ -56,22 +61,13 @@ export function hexColor(text) {
   return hex ? `#${hex.length === 3 ? hex.replace(/./g, "$&$&") : hex}` : null;
 }
 
-/* "What movement brings up" is two settings of the panel: motion_shows, and for its "kiosk"
- * motion_ends_screensaver, whether movement opens the controls over photos too. With it off, as a
- * panel comes, photos stay until a touch: that is "screensaver", but for a screen that is off at night. */
-const photosShow = (v) => v.screensaver !== "off" && !(Number(v.idle_brightness) < 100);
-export const broughtUp = (v) =>
-  v.motion_shows === "kiosk" && v.motion_ends_screensaver === "off" && photosShow(v) ? "screensaver" : v.motion_shows;
-
 /** Whether the panel can tell strong from slight movement. */
 export const measuresStrength = (v) =>
   v.motion_strength !== undefined ? v.motion_strength === "on" : v.panel_generation !== "i.MX6";
 /** Whether movement keeps the controls open, as a touch does. */
 const moving = (v) => v.motion_keeps_open === "on";
-const nightLabel = (v) => `After a touch${moving(v) ? " or movement" : ""} at night, stay on for`;
-const notStaged = (v) =>
-  noMotion(v) ||
-  (v.motion_shows !== "screensaver_then_kiosk" && "Only for the [choice](motion_shows) that shows the photos first and then the controls.");
+const staged = (v) => anyHour(v, (hour) => broughtUp(v, hour) === "screensaver_then_kiosk");
+const notStaged = (v) => !staged(v) && "Only for the [choice](motion_shows) that shows the photos first and then the controls.";
 const noStrength = (v) =>
   notStaged(v) ||
   (!measuresStrength(v) && "This panel does not report how strong a movement is: only [the time below](motion_strong_secs) counts.");
@@ -98,6 +94,18 @@ export const photoHint = (v) =>
   "If there are no photos, the built-in pictures show as a backup. " +
   "It may take up to half an hour for photo changes to appear on the panels.";
 
+/* The two entries of a setting there is one of for the day and one for the night. They share a row, side
+ * by side: `about` is said under its name, `hint` under each. */
+const bothHours = (part, { label, hint, unused, about, ...rest }) =>
+  [[DAY, "Day"], [NIGHT, "Night"]].map(([hour, column]) => {
+    const why = typeof unused === "function" ? unused(hour) : null;
+    return {
+      ...rest, key: hour[part], hour, column, about, label,
+      hint: hint?.(hour),
+      ...(hour === NIGHT ? { only: atNight, unused: (v) => noNight(v) || why?.(v) } : why && { unused: why }),
+    };
+  });
+
 /* One entry per setting. `under` nests it below another one; `kind` replaces the control its
  * entity would get; `hint` replaces the panel's own explanation; `options` names the choices. */
 export const SECTIONS = [
@@ -123,42 +131,45 @@ export const SECTIONS = [
     ],
   },
   {
-    title: "Motion",
-    icon: "M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z",
+    title: "When Nobody Is Using the Screen",
+    icon: "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
     items: [
-      {
-        key: "motion_wake_mode",
-        label: "Movement wakes the screen",
-        hint: "Whether someone moving near the panel lights it.",
-        options: { day: "During the day", always: "Day and night", off: "Never, only a touch" },
-      },
-      {
-        key: "motion_wake_score", unused: noMotion,
-        label: "How strong a movement must be to wake the screen",
-        ends: ["Slight", "Strong"],
-        under: 1,
-        hint:
-          "Lower wakes the screen on smaller movements, and usually sooner as you walk up. If it lights up with nobody " +
-          "there, raise it. The panel's Motion sensor in Home Assistant goes by it too.",
-      },
-      {
-        key: "motion_shows", unused: noMotion,
-        kind: "motion", // with motion_ends_screensaver, which has no row of its own
-        label: "What movement brings up",
-        under: 1,
+      ...bothHours("close", {
+        label: "Close controls after",
+        kind: "duration",
+        about: (v) =>
+          moving(v)
+            ? "Counted from the last touch or movement, because [movement keeps the controls open](motion_keeps_open)."
+            : "Counted from the last touch.",
+      }),
+      ...bothHours("secs", {
+        label: "Then show the screensaver for",
+        kind: "saver",
+        about: "Before the screen turns off or gets darker. Where movement brings up the photos, each movement starts the time over.",
+      }),
+      ...bothHours("share", {
+        label: "Then the screen is",
+        kind: "share",
+        unused: (hour) => (v) => staysOn(v, hour) && `[The screensaver](${hour.secs}) is always on.`,
+        about: "Until someone touches it, or moves if movement brings something up. 50 % is half as bright as the screensaver usually is.",
+      }),
+      ...bothHours("shows", {
+        label: "Movement brings up",
+        kind: "motion", // with motion_ends_screensaver and motion_wake, which have no rows of their own
         options: {
+          nothing: "Nothing",
           kiosk: "Controls right away",
           screensaver: "Photos until touched",
           screensaver_then_kiosk: "Photos, then controls if motion continues",
         },
-        hint: motionStory,
-      },
+        hint: (hour) => (v) => motionStory(v, hour),
+      }),
       {
         key: "motion_stay_score", unused: noStrength,
         label: "How strong the movement must be to open the controls",
         ends: ["Slight", "Strong"],
-        under: 2,
-        only: (v) => v.motion_shows === "screensaver_then_kiosk",
+        under: 1,
+        only: staged,
         hint: "The panel measures strength, not distance: 0 is nobody moving, walking up to it is about 60 to 100.",
       },
       {
@@ -168,8 +179,8 @@ export const SECTIONS = [
         // A panel that only says "movement" says so for up to HOLD_SECS after one: the time counts from there.
         plus: (v) => (measuresStrength(v) ? 0 : HOLD_SECS),
         kind: "duration",
-        under: 2,
-        only: (v) => v.motion_shows === "screensaver_then_kiosk",
+        under: 1,
+        only: staged,
         hint: (v) =>
           measuresStrength(v)
             ? "The panel measures about once a second. Raise it if people who only walk past open the controls."
@@ -180,6 +191,20 @@ export const SECTIONS = [
         key: "motion_keeps_open",
         label: "Motion detected keeps the controls open",
         hint: stayStory,
+      },
+    ],
+  },
+  {
+    title: "Motion",
+    icon: "M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z",
+    items: [
+      {
+        key: "motion_wake_score",
+        label: "How strong a movement must be to count",
+        ends: ["Slight", "Strong"],
+        hint:
+          "Lower notices smaller movements, and wakes the screen sooner as you walk up. If it lights up with nobody " +
+          "there, raise it. The panel's Motion sensor in Home Assistant goes by it too.",
       },
       {
         key: "motion_clear_secs",
@@ -223,38 +248,9 @@ export const SECTIONS = [
         under: 1,
       },
       {
-        key: "idle_dim_secs",
-        kind: "duration",
-        label: "Close controls after",
-        hint: closeStory,
-      },
-      {
-        key: "screensaver_secs", unused: alwaysLit,
-        kind: "duration",
-        zero: "Don't show it",
-        least: 10,
-        label: "Keep the screensaver on for",
-        name: (v) => (off(v, "screensaver") ? "Keep the dimmed screen on for" : "Keep the screensaver on for"),
-        hint: (v) =>
-          `How long ${off(v, "screensaver") ? "the dimmed screen" : "the screensaver"} stays after the controls close, before the ` +
-          "screen goes to its [backlight for when nobody is nearby](idle_brightness)." +
-          (v.motion_wake_mode === "off"
-            ? ""
-            : v.motion_shows === "kiosk"
-              ? " Movement opens the controls again."
-              : " Every movement starts the time over."),
-      },
-      {
-        key: "screensaver",
-        hint:
-          "On: A clock and other information atop a photo slideshow or solid color background.\n" +
-          "Off: The screen only dims, to [Dimmed screen backlight](dim_level).",
-      },
-      {
         key: "stock_art", unused: noPhotos,
         label: "Screensaver Background",
         listed: true,
-        under: 1,
         options: { fallback: "My Photos", only: "Built-in Pictures", mix: "Both", color: "Color" },
         hint: (v) =>
           ({
@@ -269,11 +265,11 @@ export const SECTIONS = [
         kind: "folder",
         label: "My Photos",
         hint: photoHint,
-        under: 2,
+        under: 1,
         only: (v) => v.stock_art !== "only" && anyPhotos(v),
       },
       {
-        key: "photo_secs", unused: noPhotos, kind: "duration", label: "Show each photo for", under: 2,
+        key: "photo_secs", unused: noPhotos, kind: "duration", label: "Show each photo for", under: 1,
         only: anyPhotos,
       },
       {
@@ -281,36 +277,22 @@ export const SECTIONS = [
         kind: "color",
         label: "Screensaver Color",
         hint: "Pick a color or type its hex value, such as #1B2A41. Two to four colors make a gradient.",
-        under: 2,
+        under: 1,
         only: (v) => v.stock_art === "color",
       },
-      {
-        key: "photo_level", unused: noPhotos,
+      { key: "screensaver_weather", unused: noPhotos },
+      ...["photo_level", "night_photo_level"].map((key, i) => ({
+        key, hour: [DAY, NIGHT][i], column: ["Day", "Night"][i],
         label: "Screensaver screen backlight",
-        hint: "How bright the photo screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is the screen backlight in a bright room.",
-        under: 1,
-      },
-      { key: "screensaver_weather", unused: noPhotos, under: 1 },
+        about: "How bright the screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
+        unused: i ? (v) => noNight(v) || noPhotosIn(NIGHT)(v) : noPhotosIn(DAY),
+        ...(i && { only: atNight }),
+      })),
       {
-        key: "dim_level", unused: (v) => (v.screensaver === "on" && !dimUsedAtNight(v) && "[Screensaver](screensaver) is on: the photos have [their own screen backlight](photo_level).") || staysDark(v),
+        key: "dim_level",
         label: "Dimmed screen backlight",
-        // With the screensaver on it counts only at night, where movement lights the photos.
-        hint: (v) =>
-          v.screensaver !== "on"
-            ? "The screen backlight, 1 to 15, the screen drops to once the controls are left."
-            : dimUsedAtNight(v)
-              ? "[Screensaver](screensaver) is on, so this counts only at night: it is the highest screen backlight the screensaver may " +
-                "have when movement lights it. By day [Screensaver screen backlight](photo_level) is used instead."
-              : "The screen backlight, 1 to 15, a screen without a [screensaver](screensaver) drops to once the controls are left.",
-      },
-      {
-        key: "idle_brightness",
-        label: "Screen backlight when nobody is nearby",
-        hint:
-          "While nobody moves near the panel, the screensaver drops to this share of [Screensaver screen backlight](photo_level) (with " +
-          "[Screensaver](screensaver) off, the dimmed screen to this share of [Dimmed screen backlight](dim_level)). Example: Screensaver screen backlight 10 " +
-          "and 50 % here gives 5. 100 % = no change. 0 % = the screen is off until someone moves or touches it. " +
-          "[The time above](screensaver_secs) says how long the screensaver stays before that.",
+        only: (v) => off(v, "screensaver"),
+        hint: "How bright the screen is, 1 to 15, where this panel dims it instead of showing the screensaver.",
       },
     ],
   },
@@ -459,17 +441,9 @@ export const SECTIONS = [
     title: "Night Mode",
     icon: "M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z",
     items: [
-      { key: "night_mode", 
-        hint: (v) =>
-          `Turns the screen off at night. A touch ${v.motion_wake_mode === "always" ? "or [movement](motion_wake_mode) wakes" : "wakes"} it.` },
+      { key: "night_mode",
+        hint: "On: at night the screen goes by the settings for the night, side by side with those for the day. Off: by those for the day around the clock." },
       { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
-      { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch at night, stay on for", under: 1,
-        name: nightLabel,
-        hint: (v) =>
-          "How long the screen stays on at night before it turns off again. " +
-          (moving(v)
-            ? "Every touch starts the time over, and so does movement because [the setting](motion_keeps_open) is enabled."
-            : "Every touch starts the time over; movement does not because [the setting](motion_keeps_open) is disabled.") },
       { key: "night_tint", unused: noNight, under: 1 },
       { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "[Night red tint](night_tint) is off."), under: 2,
         hint: "How red the screen gets with [Night red tint](night_tint) on. 100 % = red only, lower keeps some of the other colors." },
@@ -493,50 +467,25 @@ export const SECTIONS = [
 
 /* How long the controls stay, and where those times are set. */
 export function stayStory(v) {
-  const night = v.night_mode !== "off";
-  const day = spelled(Number(v.idle_dim_secs) || 300);
+  const time = (hour, usual) => spelled(Number(v[hour.close]) || usual);
   return (
-    `They close ${day} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
-    (night ? ` (${spelled(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
-    'To change the time, use [Close controls after](idle_dim_secs) under Screen & Screensaver' +
-    (night ? `, and [${nightLabel(v)}](night_wake_secs) under Night Mode.` : ".")
-  );
-}
-
-/* When the controls close, and what the screen does then with the settings as they are. */
-export function closeStory(v) {
-  const saver = !off(v, "screensaver");
-  const share = Number(v.idle_brightness ?? 100);
-  const secs = Number(v.screensaver_secs) || 0;
-  const starts = saver ? "the screensaver starts" : "the screen dims";
-  const next =
-    share >= 100
-      ? starts
-      : secs
-        ? `${starts}. The screen ${share ? "gets darker" : "turns off"} [${spelled(secs)}](screensaver_secs) later`
-        : share
-          ? `${starts}, at [its lower backlight](idle_brightness)`
-          : "the screen turns off";
-  return (
-    `How long after the last touch${moving(v) ? " or movement" : ""} the controls close. Then ${next}.` +
-    ` Movement ${moving(v) ? "starts the time over because" : "does not start the time over because"} ` +
-    `[the setting](motion_keeps_open) is ${moving(v) ? "enabled" : "disabled"}.` +
-    (off(v, "night_mode") ? "" : " At night, [the time under Night Mode](night_wake_secs) is used instead, and then the screen turns off.")
+    `They close ${time(DAY, 300)} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
+    `${atNight(v) ? ` (${time(NIGHT, 180)} at night)` : ""}. To change the time, use [Close controls after](idle_dim_secs).`
   );
 }
 
 /* What the chosen way of waking does, with the numbers set around it. */
-export function motionStory(v) {
-  if (v.motion_shows === "kiosk" || !v.motion_shows) {
-    if (broughtUp(v) === "screensaver")
-      return (
-        "Photos stay until you touch the screen." +
-        (v.night_mode === "on" && v.motion_wake_mode === "always" ? " At night, when the screen is off, movement opens the controls." : "")
-      );
-    return "Any movement opens the controls.";
-  }
+export function motionStory(v, hour = DAY) {
+  const shows = broughtUp(v, hour) ?? "kiosk";
+  if (shows === "nothing") return "Only a touch opens the controls.";
+  if (shows === "kiosk") return "Any movement opens the controls.";
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
-  if (v.motion_shows === "screensaver") return `Any movement lights ${lit}. A touch opens the controls.`;
+  if (shows === "screensaver") {
+    const secs = Number(v[hour.secs]) || 60; // as ha-kiosk-display.sh: a minute where the time is 0
+    return staysOn(v, hour)
+      ? "The photos stay until you touch the screen."
+      : `Any movement lights ${lit} for ${spelled(Math.max(10, secs))}. A touch opens the controls.`;
+  }
   if (!measuresStrength(v))
     return (
       `Any movement lights ${lit}. This panel does not report how strong a movement is, so it opens the ` +
@@ -550,11 +499,11 @@ export function motionStory(v) {
   );
 }
 
-/* The settings that have no row of their own: those of "When is it night?" and of "What movement brings up". */
+/* The settings that have no row of their own: those of "When is it night?" and of "Movement brings up". */
 const PARTS = {
-  motion_ends_screensaver: (v) => noMotion(v) || noScreensaver(v) ||
-    (v.motion_shows !== undefined && v.motion_shows !== "kiosk" && "Only for the [choice](motion_shows) that shows the controls right away.") ||
-    (v.idle_brightness !== undefined && Number(v.idle_brightness) < 100 && "[Screen backlight when nobody is nearby](idle_brightness) is below 100 %: movement always opens the controls."),
+  motion_ends_screensaver: (v) => noScreensaver(v) || (off(v, "motion_wake") && "[Movement](motion_shows) brings up nothing.") ||
+    (!anyHour(v, (hour) => v[hour.shows] === "kiosk") && "Only for the [choice](motion_shows) that shows the controls right away.") ||
+    (!anyHour(v, (hour) => staysOn(v, hour)) && "[The screensaver](screensaver_secs) does not stay on: movement always opens the controls."),
   sleep_start: noNight,
   sleep_end: noNight,
   night_entity: (v) => noNight(v) || (v.night_source === "clock" && "The night goes by set times."),

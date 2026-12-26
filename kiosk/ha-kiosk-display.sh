@@ -2,7 +2,8 @@
 # Backlight manager for the Brilliant HA kiosk.
 #  Day:   full brightness while touched; after IDLE_DIM_SECS without a touch it shows the photo
 #         screensaver (SCREENSAVER=1, at PHOTO_LEVEL) or dims to DIM_LEVEL (SCREENSAVER=0).
-#  Night: screen fully off (SLEEP_START..SLEEP_END); a touch wakes it for NIGHT_WAKE_SECS.
+#  Night: screen fully off (SLEEP_START..SLEEP_END); a touch wakes it for NIGHT_WAKE_SECS. The
+#         NIGHT_ settings below can give it the same steps as the day.
 #         NIGHT_SOURCE=entity takes the night from a Home Assistant entity instead (is_night).
 #  IDLE_BRIGHTNESS and MOTION_SHOWS (below) can keep the idle screen off or dimmed until
 #         someone walks up, and have motion show the screensaver before, or instead of, the UI.
@@ -60,7 +61,8 @@ STOCK_ART=${STOCK_ART:-fallback}
 CPU_AWAKE_GOV=${CPU_AWAKE_GOV:-performance}
 CPU_IDLE_GOV=${CPU_IDLE_GOV:-schedutil}
 CPU_SLEEP_GOV=${CPU_SLEEP_GOV:-powersave}
-# Wake when someone walks up (faceplate motion sensor): day (default), always, or off
+# Wake when someone walks up (faceplate motion sensor): day (default), always, or off. What that
+# means for the night is NIGHT_MOTION_SHOWS (below), once it is set.
 MOTION_WAKE=${MOTION_WAKE:-day}
 # MOTION_ENDS_SCREENSAVER=1: motion also ends the photo screensaver (off by default, see
 # motion_wake_allowed).
@@ -69,14 +71,15 @@ MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
 # SCREENSAVER=0) is while nobody is around, outside the night hours, in percent of its usual
 # brightness. 100 (default) = lit as always, 0 = off until someone walks up or touches it,
 # 1-99 = dimmed until then (to the nearest of the 15 levels, never quite off).
-# MOTION_SHOWS: what motion brings up, when MOTION_WAKE lets it. kiosk (default) = the kiosk UI;
-# screensaver = the screensaver at its usual brightness (at night no brighter than DIM_LEVEL),
+# MOTION_SHOWS: what motion brings up. nothing; kiosk (default) = the kiosk UI;
+# screensaver = the screensaver at its usual brightness,
 # and only a touch opens the UI; screensaver_then_kiosk = the same, then the UI for whoever
 # comes up to the panel (motion_continues: MOTION_STAY_SCORE and MOTION_STRONG_SECS, or
 # MOTION_STAY_SECS and MOTION_HOLD_SECS where the faceplate records no motion score).
 # SCREENSAVER_SECS: how long the screensaver stays at its usual brightness before IDLE_BRIGHTNESS
 # (or the night) dims it or turns it off: after the kiosk UI has closed by day, and after the
-# last movement where that lights it. 0 = not at all after the kiosk UI. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
+# last movement where that lights it. 0 = not at all after the kiosk UI, and a minute where
+# motion lights it. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
 # with MOTION_KEEPS_OPEN=1, that time starts again with every movement.
 whole() {  # whole <value> <default>: a plain whole number (08 is eight), else the default
     case "$1" in ''|*[!0-9]*|??????*) echo "$2"; return ;; esac
@@ -117,23 +120,50 @@ stay_secs=$MOTION_STRONG_SECS; [ "$stay_secs" -lt 1 ] && stay_secs=1
 MOTION_STAY_SECS=$(whole "$MOTION_STAY_SECS" "$stay_secs")
 MOTION_HOLD_SECS=$(whole "$MOTION_HOLD_SECS" 12)
 SCREENSAVER_SECS=$(whole "$SCREENSAVER_SECS" 60)
-LIT_SECS=$SCREENSAVER_SECS; [ "$LIT_SECS" -lt 10 ] && LIT_SECS=10   # the least a lit screen stays lit
-# SAVER: what motion shows first (the screensaver, or the dimmed screen with SCREENSAVER=0);
-# empty when motion goes straight to the kiosk UI. STAGED: one of the two settings is in use.
-SHOWN=dim; [ "$SCREENSAVER" = 1 ] && SHOWN=photos
-SAVER=""
+# The same three for the night hours: off at once, unless they say otherwise. NIGHT_PHOTO_LEVEL is
+# the most a screensaver may have then (unset: DIM_LEVEL).
+NIGHT_IDLE_BRIGHTNESS=$(whole "$NIGHT_IDLE_BRIGHTNESS" 0)
+[ "$NIGHT_IDLE_BRIGHTNESS" -gt 100 ] && NIGHT_IDLE_BRIGHTNESS=100
+NIGHT_SCREENSAVER_SECS=$(whole "$NIGHT_SCREENSAVER_SECS" 0)
+NIGHT_PHOTO_LEVEL=$(whole "$NIGHT_PHOTO_LEVEL" "$(whole "$DIM_LEVEL" 4)")
+[ "$NIGHT_PHOTO_LEVEL" -ge 1 ] || NIGHT_PHOTO_LEVEL=1
+# Unset, NIGHT_MOTION_SHOWS goes by MOTION_WAKE, which was all there was for the night: always =
+# as by day, day = movement counts for nothing. MOTION_WAKE=off is for both.
+case "$NIGHT_MOTION_SHOWS" in
+    nothing|kiosk|screensaver|screensaver_then_kiosk) ;;
+    *) NIGHT_MOTION_SHOWS=nothing; [ "$MOTION_WAKE" = always ] && NIGHT_MOTION_SHOWS=$MOTION_SHOWS ;;
+esac
+case "$MOTION_WAKE" in off|0) MOTION_SHOWS=nothing; NIGHT_MOTION_SHOWS=nothing ;; esac
 # The i.MX6's sensor does not say how strong a movement is, and reports each for up to 12 s: too
 # coarse for screensaver_then_kiosk, which is kiosk there.
-[ "$MOTION_SHOWS" = screensaver_then_kiosk ] && \
-    [ "$(cat /sys/class/backlight/backlight_lcd/max_brightness 2>/dev/null)" = 15 ] && MOTION_SHOWS=kiosk
-case "$MOTION_SHOWS" in
-    screensaver|screensaver_then_kiosk) SAVER=$SHOWN ;;
-esac
+if [ "$(cat /sys/class/backlight/backlight_lcd/max_brightness 2>/dev/null)" = 15 ]; then
+    [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && MOTION_SHOWS=kiosk
+    [ "$NIGHT_MOTION_SHOWS" = screensaver_then_kiosk ] && NIGHT_MOTION_SHOWS=kiosk
+fi
+SHOWN=dim; [ "$SCREENSAVER" = 1 ] && SHOWN=photos
+# take_hour: the settings of this hour. night: 1 or 0. hold: how long the kiosk UI stays unused.
+# show_secs: how long the screensaver follows it. share: how bright the screen is after that, in
+# percent. shows: what motion brings up. lit_secs: how long a screensaver that is lit stays (10 s
+# at least; a minute where only motion lights it).
+# SAVER: what motion shows first (the screensaver, or the dimmed screen with SCREENSAVER=0);
+# empty when motion goes straight to the kiosk UI or does nothing. STAGED: one of these is in use.
+take_hour() {
+    if is_night; then
+        night=1; hold=$NIGHT_WAKE_SECS; show_secs=$NIGHT_SCREENSAVER_SECS
+        share=$NIGHT_IDLE_BRIGHTNESS; shows=$NIGHT_MOTION_SHOWS
+    else
+        night=0; hold=$IDLE_DIM_SECS; show_secs=$SCREENSAVER_SECS
+        share=$IDLE_BRIGHTNESS; shows=$MOTION_SHOWS
+    fi
+    lit_secs=$show_secs
+    if [ "$lit_secs" = 0 ]; then lit_secs=60; elif [ "$lit_secs" -lt 10 ]; then lit_secs=10; fi
+    SAVER=""; case "$shows" in screensaver|screensaver_then_kiosk) SAVER=$SHOWN ;; esac
+    STAGED=$SAVER; [ "$share" = 100 ] || STAGED=1
+}
 # MOTION_KEEPS_OPEN: 1 = movement keeps the kiosk UI up as a touch does, whatever opened it:
 # MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 (default) = only a touch does.
 # Movement that may wake the screen does so again as soon as it has gone off or dimmed.
 MOTION_KEEPS_OPEN=${MOTION_KEEPS_OPEN:-0}
-STAGED=$SAVER; [ "$IDLE_BRIGHTNESS" != 100 ] && STAGED=1
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
 # from the sun and ROOM_LIGHTS in HA, see ha-kiosk-ambient.py). Re-evaluated every AMBIENT_SECS.
 SMART_DIM=${SMART_DIM:-1}
@@ -230,19 +260,16 @@ levels() {
     else echo "$DAY_LEVEL $PHOTO_LEVEL"; fi
 }
 
-# idle_level <photos|dim> <its usual level>: the level it is shown at with IDLE_BRIGHTNESS or
-# MOTION_SHOWS in use. While nobody is seen ($STATE_DIR/dimmed, see set_state): IDLE_BRIGHTNESS
-# percent of the usual level, to the nearest level but never off. At night, when only motion can
-# have lit the screensaver: no brighter than DIM_LEVEL.
+# idle_level <photos|dim> <its usual level>: the level it is shown at in this hour (take_hour). At
+# night a screensaver is no brighter than NIGHT_PHOTO_LEVEL. While nobody is seen
+# ($STATE_DIR/dimmed, see set_state): $share percent of that, to the nearest level but never off.
 idle_level() {
     case "$2" in ''|*[!0-9]*) echo "$2"; return ;; esac
     lv=${2#"${2%%[!0]*}"}; lv=${lv:-0}
+    if [ "$1" = photos ] && [ "$night" = 1 ] && [ "$lv" -gt "$NIGHT_PHOTO_LEVEL" ]; then lv=$NIGHT_PHOTO_LEVEL; fi
     if [ -e "$STATE_DIR/dimmed" ] && [ "$lv" -gt 0 ]; then
-        lv=$(( (lv * IDLE_BRIGHTNESS + 50) / 100 ))
+        lv=$(( (lv * share + 50) / 100 ))
         if [ "$lv" -lt 1 ]; then lv=1; fi
-    fi
-    if [ "$1" = photos ] && [ -n "$SAVER" ] && [ "$lv" -gt "$DIM_LEVEL" ] 2>/dev/null && is_night; then
-        lv=$DIM_LEVEL; [ "$lv" -ge 1 ] 2>/dev/null || lv=1
     fi
     echo "$lv"
 }
@@ -254,7 +281,7 @@ ambient_loop() {
             set -- $out
             echo "$1 $2" > "$STATE_DIR/levels.tmp" && mv "$STATE_DIR/levels.tmp" "$STATE_DIR/levels"
             case "$(cat "$STATE_DIR/state" 2>/dev/null)" in
-                awake) lvl=$1 ;; photos) lvl=$2; [ -n "$STAGED" ] && lvl=$(idle_level photos "$lvl") ;; *) lvl="" ;;
+                awake) lvl=$1 ;; photos) take_hour; lvl=$(idle_level photos "$2") ;; *) lvl="" ;;
             esac
             [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$(raw_level "$lvl")" ] && raw_level "$lvl" > "$BL/brightness"
             [ "$1 $2" != "$last" ] && echo "display: smart dim -> awake $1, screensaver $2 ($3 $4 $5)"
@@ -265,7 +292,7 @@ ambient_loop() {
 }
 
 set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
-    # dimmed: the idle screen (photos, or dim with SCREENSAVER=0) at IDLE_BRIGHTNESS percent. To
+    # dimmed: the idle screen (photos, or dim with SCREENSAVER=0) at $share percent. To
     # the UI and to smart dimming it is that state, with a mark that keeps it low (idle_level).
     shown=$1
     if [ "$1" = dimmed ]; then
@@ -279,7 +306,7 @@ set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
         dim)    lvl=$DIM_LEVEL;   gov=$CPU_IDLE_GOV ;;
         asleep) lvl=0;            gov=$CPU_SLEEP_GOV ;;
     esac
-    [ -n "$STAGED" ] && case "$shown" in photos|dim) lvl=$(idle_level "$shown" "$lvl") ;; esac
+    case "$shown" in photos|dim) lvl=$(idle_level "$shown" "$lvl") ;; esac
     set_gov "$gov"
     if [ "$shown" = asleep ]; then set_gpu 4; else set_gpu 32; fi
     # $STATE_DIR/cover: when motion lights this dark screen, the photos come first. So the native
@@ -371,10 +398,7 @@ touched_within() {
 }
 
 idle_state() {
-    if is_night || [ "$IDLE_BRIGHTNESS" = 0 ]; then echo asleep
-    elif [ "${IDLE_BRIGHTNESS:-100}" != 100 ]; then echo dimmed
-    elif [ "$SCREENSAVER" = 1 ]; then echo photos
-    else echo dim; fi
+    case "$share" in 0) echo asleep ;; 100) echo "$SHOWN" ;; *) echo dimmed ;; esac
 }
 
 # Motion wake. ha-kiosk-mqtt reads the faceplate's motion detector (movement_detected) from the
@@ -406,14 +430,14 @@ brilliant_screen_on() {
 # MOTION_ENDS_SCREENSAVER=1 lets motion end it too (#28). With MOTION_KEEPS_OPEN=1 the photos start
 # only once there is no movement.
 # That setting does not matter where MOTION_SHOWS has motion show the screensaver first ($SAVER),
-# nor to an idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
+# nor to an idle screen that is kept dimmed: that one motion wakes like a dark one.
 # $wake_ok keeps the answer for the rest of the pass (the idle loop's step).
 motion_wake_allowed() {  # motion_wake_allowed <idle state>
     wake_ok=""
+    [ "$shows" != nothing ] || return 1
     if [ "$1" = photos ] && [ -z "$SAVER" ]; then
         [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
     fi
-    case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
     wake_ok=1
 }
 # MOTION_SHOWS=screensaver_then_kiosk: is whoever lit the screensaver coming up to the panel? The
@@ -458,15 +482,20 @@ new_readings() {
     else fresh=$((h - pres_held)); fi
     pres_held=$h; pres_motion=$now_motion
 }
+# From here on, what the presence line says is news (saver_stage).
+watch_presence() {
+    presence_signal; pres_at=$got
+    pres_held=$(held_of $pres_at); pres_motion=$motion_at; moved_at=0
+}
 # Puts the idle display ($rest) back once the screensaver has been lit for its time. $1: now.
 # seen_at is when the kiosk UI closed, or the last movement that may light the screensaver.
 saver_ends() {
     [ "$cur" != "$rest" ] || return 0
     quiet=$(($1 - seen_at))             # (below 0: the clock was set back)
-    if [ "$quiet" -ge "$LIT_SECS" ] || [ "$quiet" -lt 0 ]; then cur=$rest; set_state "$cur"; fi
+    if [ "$quiet" -ge "$lit_secs" ] || [ "$quiet" -lt 0 ]; then cur=$rest; set_state "$cur"; fi
 }
 # One pass of the idle loop with MOTION_SHOWS=screensaver*. Movement lights the screensaver
-# ($SAVER) from the idle display ($rest); LIT_SECS after the last movement the idle
+# ($SAVER) from the idle display ($rest); lit_secs after the last movement the idle
 # display is back. Returns 1 when the kiosk UI is due (screensaver_then_kiosk); a touch or a
 # wake request opens that as always.
 # With screensaver_then_kiosk the next look comes after 1 s instead of 2 ($step) while the
@@ -486,7 +515,7 @@ saver_stage() {
         fi
         # The readings are judged on the pass that lit the screensaver too: by the next one a
         # short strong movement may be several readings back.
-        if [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && [ "$p" != "$pres_at" ]; then
+        if [ "$shows" = screensaver_then_kiosk ] && [ "$p" != "$pres_at" ]; then
             moved_at=$t; new_readings $p
             if motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
         fi
@@ -514,7 +543,7 @@ stay_while_used() {
 
 trap '[ -n "$AMB_PID" ] && kill "$AMB_PID" 2>/dev/null; [ -n "$NIGHT_PID" ] && { kill "$NIGHT_PID" 2>/dev/null; rm -f "$STATE_DIR/night"; }; set_state awake; set_gov schedutil; exit 0' INT TERM
 build_photos
-AMB_PID=""
+AMB_PID=""; take_hour
 if [ "$SMART_DIM" = 1 ]; then ambient_loop & AMB_PID=$!; fi
 NIGHT_PID=""
 if [ "$NIGHT_TINT" = 1 ]; then night_loop & NIGHT_PID=$!; fi
@@ -528,13 +557,12 @@ while true; do
     # the request behind it must not start a second hold when this one runs out. Nor must one
     # made while the screen was waking (set_state takes a second, and nothing reads touches then).
     wake_signal; wake_at=$got
-    if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
+    take_hour
     stay_while_used
+    take_hour
     rest=$(idle_state); cur=$rest
-    # By day the screensaver follows the kiosk UI for SCREENSAVER_SECS, also where the idle screen
-    # is dimmed or off. At night the screen goes off after NIGHT_WAKE_SECS instead, as that
-    # setting says; stay_while_used has seen to the rest.
-    [ "$SCREENSAVER_SECS" -gt 0 ] && ! is_night && cur=$SHOWN
+    # The screensaver follows the kiosk UI for its time, also where the idle screen is dimmed or off.
+    [ "$show_secs" -gt 0 ] && cur=$SHOWN
     # With IDLE_BRIGHTNESS or MOTION_SHOWS in use, movement counts from here on: one that starts
     # while the screen is going idle (the photo list can take seconds to build) wakes it on the
     # first pass below, instead of being missed until the next one starts.
@@ -548,11 +576,7 @@ while true; do
     # wakes it on the first pass below.
     if [ -z "$STAGED" ]; then was_on=0; brilliant_screen_on && was_on=1; motion_signal; motion_at=$got; fi
     n=0; step=2
-    if [ -n "$SAVER" ]; then
-        presence_signal; pres_at=$got
-        pres_held=$(held_of $pres_at); pres_motion=$motion_at; moved_at=0
-        night=0; is_night && night=1
-    fi
+    [ -n "$SAVER" ] && watch_presence
     while ! touched_within "$step"; do
         PASS_T=""; n=$((n + step))
         wake_signal
@@ -576,28 +600,21 @@ while true; do
             *) [ -n "$SAVER" ] || step=2 ;;      # (saver_stage has set it)
         esac
         [ $n -lt 30 ] && continue; n=0
+        was_night=$night; was_saver=$SAVER; was=$cur; take_hour
+        [ "$night" != "$was_night" ] || continue
+        # Another hour, and another idle display. A screensaver that is lit for its time stays, at the
+        # new hour's brightness, and goes to the new idle display when its time is up (saver_ends).
+        # So does a lit idle screensaver while someone is around, where movement lights it in the
+        # new hour too: it must not go dark and be lit again by their next movement.
         nxt=$(idle_state)
-        # A screensaver that motion lit is shown at the hour's brightness (idle_level). Where the
-        # idle screen is the same by day and by night (IDLE_BRIGHTNESS=0: off) the hour changes
-        # nothing below, so it is set again here when the night begins or ends.
-        relit=""
-        if [ -n "$SAVER" ]; then
-            was_night=$night; night=0; is_night && night=1
-            [ "$night" != "$was_night" ] && [ "$cur" != "$rest" ] && relit=1
-        fi
-        if [ "$nxt" = "$rest" ]; then
-            [ -n "$relit" ] && set_state "$cur"
-            continue
-        fi
-        # The hour changed the idle display. A screensaver that motion lit stays, at the new hour's
-        # brightness, and goes to the new idle display when its time is up (saver_stage). So does
-        # a lit idle screensaver at nightfall while someone is around: it must not go dark and be
-        # lit again by their next movement.
-        if [ "$cur" = "$rest" ] && ! { [ "$cur" = "$SAVER" ] && [ "$nxt" = asleep ] &&
-                motion_wake_allowed "$SAVER" && [ $(( ${PASS_T:-$(date +%s)} - seen_at )) -lt "$LIT_SECS" ]; }; then
+        if [ "$cur" = "$rest" ] && ! { [ -n "$SAVER" ] && [ "$cur" = "$SAVER" ] &&
+                [ $(( ${PASS_T:-$(date +%s)} - seen_at )) -lt "$lit_secs" ]; }; then
             cur=$nxt
         fi
-        rest=$nxt; set_state "$cur"
+        rest=$nxt
+        [ -n "$SAVER" ] && [ -z "$was_saver" ] && watch_presence
+        # A screen that was off and stays off is only told what motion will light it with.
+        [ "$was$cur$was_saver" = "asleepasleep$SAVER" ] || set_state "$cur"
     done
     PASS_T=""
 done

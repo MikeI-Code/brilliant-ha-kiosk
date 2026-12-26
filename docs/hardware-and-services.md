@@ -247,7 +247,8 @@ recorded only if something else has `enable_pir_motion_score` on.
   * `awake`: `DAY_LEVEL` (15), CPU governor `performance`.
   * `photos`: screensaver at `PHOTO_LEVEL` (12) after `IDLE_DIM_SECS` (300 s), CPU `schedutil`.
   * `dim`: `DIM_LEVEL` (4) when `SCREENSAVER=0`.
-  * `asleep`: backlight off from `SLEEP_START` to `SLEEP_END` (21:00–06:30), CPU `powersave`;
+  * `asleep`: backlight off from `SLEEP_START` to `SLEEP_END` (21:00–06:30; unless
+    `NIGHT_IDLE_BRIGHTNESS` is above 0), CPU `powersave`;
     a touch wakes it for `NIGHT_WAKE_SECS` (180 s). Also the idle screen by day with
     `IDLE_BRIGHTNESS=0`. With `NIGHT_SOURCE=entity` the night is a Home Assistant entity
     instead (`NIGHT_ENTITY`: `on` = night, `off` = day): the bridge asks Home Assistant for it
@@ -259,9 +260,11 @@ recorded only if something else has `enable_pir_motion_score` on.
     blue × (1 − s), with s = `NIGHT_TINT_STRENGTH` / 100. Without the tint there is no layer.
   * Motion wakes the screen from `photos`/`dim` (`MOTION_WAKE=day`, or `always` / `off`). What
     it brings up is `MOTION_SHOWS`: the kiosk UI (`awake`, for `IDLE_DIM_SECS`), or first the
-    screensaver (`photos`, at night no brighter than `DIM_LEVEL`), which goes back
+    screensaver (`photos`), which goes back
     `SCREENSAVER_SECS` after the last movement. By day it also follows the kiosk UI for that time. `IDLE_BRIGHTNESS` below 100 shows the idle `photos`/`dim` at that share of its
-    level (mark file `/run/ha-kiosk-display/dimmed`), and 0 makes it `asleep`.
+    level (mark file `/run/ha-kiosk-display/dimmed`), and 0 makes it `asleep`. The night has its own
+    of these: `NIGHT_WAKE_SECS`, `NIGHT_SCREENSAVER_SECS` (0), `NIGHT_IDLE_BRIGHTNESS` (0),
+    `NIGHT_MOTION_SHOWS`, and `NIGHT_PHOTO_LEVEL` (`take_hour` in `ha-kiosk-display.sh`).
   * What puts the screen in each state, and its CPU governor (`CPU_AWAKE_GOV`, `CPU_IDLE_GOV`,
     `CPU_SLEEP_GOV`; defaults from `ha-kiosk-display.sh`):
 

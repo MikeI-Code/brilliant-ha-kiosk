@@ -303,7 +303,7 @@ for its own `kiosk.env` writes, so they never interleave with a setup run.
 | `/run/ha-kiosk-setup.lock` | Lock file (0.6) | | setup |
 | `/run/ha-kiosk-display/state`, `levels`, `photos.txt` | Display state (`awake`, `photos`, `dim`, `asleep`), smart-dim levels, screensaver playlist | | `ha-kiosk-display.sh` |
 | `/run/ha-kiosk-capture/live` | One line for the UI's "Camera live" bar: `<starting\|live\|quiet\|stuck\|idle\|off\|blocked\|unsupported> <ends, epoch s> <blocked until, epoch s> <viewers>[ sound]`. Only with `CAPTURE_LIVE_VIEW=1`; removed with the directory when the service stops | | capture |
-| `/run/ha-kiosk-display/dimmed` | Empty mark: the idle screen is shown at `IDLE_BRIGHTNESS` percent (the state file says `photos` or `dim`) | | `ha-kiosk-display.sh` |
+| `/run/ha-kiosk-display/dimmed` | Empty mark: the idle screen is shown at `IDLE_BRIGHTNESS` (at night `NIGHT_IDLE_BRIGHTNESS`) percent (the state file says `photos` or `dim`) | | `ha-kiosk-display.sh` |
 | `/run/ha-kiosk-shadow/presence` | `<stamp> <held> <scores>`: rewritten about once a second while `movement_detected` is 1, with the whole seconds it has been 1 without a break and `pir_motion_score` of the last readings, newest first, 33 at most (`-` where it is not being recorded). Left as it was when the movement ends. Read by `ha-kiosk-display.sh` for `IDLE_BRIGHTNESS` and `MOTION_SHOWS` | | `ha-kiosk-bridge.py` (`watch_motion`) |
 | `/run/ha-kiosk-shadow/night` | `<epoch s> <on\|off\|unknown> <entity id>`: the state of `NIGHT_ENTITY` as Home Assistant's REST API (`/api/states/<entity>`) gave it, rewritten every 15 s, only with `NIGHT_SOURCE=entity` and a valid entity id. `unknown` is every state but `on` and `off`. Not rewritten while Home Assistant cannot be asked. The display service uses it for 120 s after its time and only for the configured entity; otherwise the clock decides. The MQTT service reads it by the same rules for `night_decided_by` | | `ha-kiosk-bridge.py` (`watch_night`) |
 | `/run/ha-kiosk-display/night` | `1` while it is night, else `0`, for the native UI's red tint. Looked at every 15 s; only with `NIGHT_TINT=1`; removed when the service stops (its trap, and `ExecStopPost` of the unit after a kill) | | `ha-kiosk-display.sh` (`night_loop`) |
@@ -390,6 +390,7 @@ installed tool so a newer bundle can add keys):
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS SCREENSAVER_SECS
+NIGHT_SCREENSAVER_SECS NIGHT_IDLE_BRIGHTNESS NIGHT_MOTION_SHOWS NIGHT_PHOTO_LEVEL
 IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
 NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
@@ -626,7 +627,7 @@ and a retained command is ignored (it used to be applied at every reconnect):
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/idle_brightness/set` | number | `IDLE_BRIGHTNESS="<0-100>"` (clamped, whole) |
-| `<base>/motion_shows/set` | `kiosk`/`screensaver`/`screensaver_then_kiosk` (the last not on an i.MX6) | `MOTION_SHOWS="<option>"`; anything else is refused (`not_an_option`) |
+| `<base>/motion_shows/set`, `<base>/night_motion_shows/set` | `nothing`/`kiosk`/`screensaver`/`screensaver_then_kiosk` (the last not on an i.MX6) | `MOTION_SHOWS="<option>"`, `NIGHT_MOTION_SHOWS="<option>"`; anything else is refused (`not_an_option`). A change of `MOTION_SHOWS` or `MOTION_WAKE` that would change what an unset `NIGHT_MOTION_SHOWS` stands for writes that down too |
 | `<base>/motion_stay_score/set` | number | `MOTION_STAY_SCORE="<15-100>"` (clamped, whole); the display service is not restarted |
 | `<base>/sleep_start/set`, `<base>/sleep_end/set` | `HH:MM` | `SLEEP_START="<HH:MM>"` / `SLEEP_END="<HH:MM>"`; anything but two digits, a colon and two digits within 00:00-23:59 is refused (`not_a_time`) |
 | `<base>/night_source/set` | `clock`/`entity` | `NIGHT_SOURCE="<option>"`; anything else is refused (`not_an_option`) |
@@ -658,7 +659,7 @@ ones above, which were hand-written until they became its first lines, and these
 | Key (`<base>/<key>/set`) | Entity | Setting | Accepted | Applied by |
 |---|---|---|---|---|
 | `screensaver`, `night_mode`, `motion_ends_screensaver`, `motion_keeps_open`, `smart_dim`, `night_tint` | switch | `SCREENSAVER`, `NIGHT_MODE`, `MOTION_ENDS_SCREENSAVER`, `MOTION_KEEPS_OPEN`, `SMART_DIM`, `NIGHT_TINT` | `ON`/`OFF` | restart `ha-kiosk-display` |
-| `motion_wake` | switch | `MOTION_WAKE` (the on/off side of `motion_wake_mode`) | `ON` (keeps `always`, else writes `day`)/`OFF` (writes `off`) | restart `ha-kiosk-display` |
+| `motion_wake` | switch | `MOTION_WAKE` | `ON` (keeps `always`, else writes `day`)/`OFF` (writes `off`) | restart `ha-kiosk-display` |
 | `day_level`, `idle_brightness` | number | `DAY_LEVEL`, `IDLE_BRIGHTNESS` | 1-15, 0-100 | restart `ha-kiosk-display` |
 | `motion_wake_score` | number | `MOTION_WAKE_SCORE` | 15-60 | nothing (`ha-kiosk-bridge` reads both files every 2 s and writes the faceplate's `pir_motion_detection_high_threshold`; unset, the state is the panel's own level) |
 | `motion_stay_score`, `night_tint_strength` | number | `MOTION_STAY_SCORE`, `NIGHT_TINT_STRENGTH` | 15-100, 10-100 | nothing (read from the files while running) |
@@ -679,7 +680,10 @@ ones above, which were hand-written until they became its first lines, and these
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `motion_strong_secs` (not on an i.MX6) | number | `MOTION_STRONG_SECS` | 1-10 | restart `ha-kiosk-display` |
-| `motion_wake_mode` | select | `MOTION_WAKE` | `day`/`always`/`off` | restart `ha-kiosk-display` |
+| `night_motion_shows` | select | `NIGHT_MOTION_SHOWS` (unset, the state is `motion_shows` with `MOTION_WAKE=always`, else `nothing`) | as `motion_shows` | restart `ha-kiosk-display` |
+| `night_screensaver_secs` | number | `NIGHT_SCREENSAVER_SECS` | 0-3600 (1-9 count as 10) | restart `ha-kiosk-display` |
+| `night_idle_brightness` | number | `NIGHT_IDLE_BRIGHTNESS` | 0-100 | restart `ha-kiosk-display` |
+| `night_photo_level` | number | `NIGHT_PHOTO_LEVEL` (unset, the state is `DIM_LEVEL`) | 1-15 | restart `ha-kiosk-display` |
 | `stock_art` | select | `STOCK_ART` | `fallback`/`mix`/`only`/`color`; `off` (older versions: only your own photos) shows as `color` while the panel has no photos, and is changed to `fallback` once it has | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction of 0-359 degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`); anything else is refused, `not_a_color` | none: `Screensaver.qml` reads both files when the screensaver starts and every 3 s while it shows a color |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1` | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
