@@ -48,6 +48,7 @@ done
 uninstall() {
     log "stopping the kiosk"
     systemctl disable --now ha-kiosk.service ha-kiosk-sliders.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk-voice.service ha-kiosk-intercom.service ha-kiosk-capture.service 2>/dev/null || true
+    rm -f "$DROPIN.new"
     if [ -f "$DROPIN" ]; then
         rm -f "$DROPIN"; systemctl daemon-reload
         log "restarting Brilliant services (message_bus) to give the screen back"
@@ -66,8 +67,45 @@ uninstall() {
     log "stock Brilliant UI restored"
 }
 
+# The display drop-in for message_bus: the bundle's header, then one bind per display file that
+# exists on this panel. The files sit at different sysfs paths on the i.MX6 and the i350 (and the
+# i350 has no fb@0), and binding onto a missing path stops message_bus with 226/NAMESPACE.
+SYS_BACKLIGHT="${SYS_BACKLIGHT:-/sys/class/backlight/backlight_lcd}"
+SYS_FB="${SYS_FB:-/sys/class/graphics/fb0}"
+real_dir() {    # the directory behind a sysfs class link, or nothing (plain POSIX: no readlink -f)
+    (cd -P "$1" 2>/dev/null && pwd -P) || true
+}
+render_dropin() {
+    cat "$BUNDLE/systemd/message_bus-ha-kiosk.conf"
+    backlight=$(real_dir "$SYS_BACKLIGHT")
+    fb=$(real_dir "$SYS_FB")
+    for bind in "brightness:$backlight/brightness" "bl_power:$backlight/bl_power" "blank:$fb/blank"; do
+        target=${bind#*:}
+        if [ -e "$target" ]; then echo "BindPaths=-/run/ha-kiosk-shadow/${bind%%:*}:$target"; fi
+    done
+}
+# Put the rendered drop-in in place. DROPIN_CHANGED=1 (message_bus is restarted) only when its
+# settings changed: comment lines do not count, and an installed drop-in with the same settings is
+# left as it is. So a reworded header restarts nothing on an upgrade, and nothing again on a
+# rollback to a release whose installer compares the whole file.
+dropin_settings() {
+    grep -v '^#' "$1" 2>/dev/null || true
+}
+install_dropin() {
+    DROPIN_CHANGED=0
+    render_dropin > "$DROPIN.new"
+    log "display drop-in: $(grep -c '^BindPaths=' "$DROPIN.new" || true) of 3 display files bound"
+    if [ -f "$DROPIN" ] && [ "$(dropin_settings "$DROPIN.new")" = "$(dropin_settings "$DROPIN")" ]; then
+        rm -f "$DROPIN.new"
+    else
+        mv -f "$DROPIN.new" "$DROPIN"; DROPIN_CHANGED=1
+    fi
+}
+
 install_files() {
     [ -f "$BUNDLE/ha-kiosk/native/main.qml" ] || die "bundle is incomplete (no ha-kiosk/native/main.qml next to this script)"
+    # ha-kiosk-display.sh and ha-kiosk-ui.sh source it and do not start without it
+    [ -f "$BUNDLE/ha-kiosk/ha-kiosk-hw.sh" ] || die "bundle is incomplete (no ha-kiosk/ha-kiosk-hw.sh next to this script)"
     if [ -f "$BUNDLE/MANIFEST.sha256" ]; then
         (cd "$BUNDLE" && sha256sum -c MANIFEST.sha256 >/dev/null) || die "bundle checksum mismatch"
     fi
@@ -82,6 +120,7 @@ install_files() {
         [ -f "$f" ] && cp "$f" "$DEST/"
     done
     chmod 755 "$DEST"/*.sh "$DEST"/*.py 2>/dev/null || true
+    chmod 644 "$DEST/ha-kiosk-hw.sh"    # sourced by the two scripts above, never run
     cp "$BUNDLE/VERSION" "$DEST/VERSION" 2>/dev/null || true
     cp "$0" "$DEST/install-local.sh" 2>/dev/null || true   # keep the uninstaller on the panel
 
@@ -89,7 +128,12 @@ install_files() {
     # temp file under umask 077 and renamed into place, so no copy is ever readable by others.
     put_secret() {  # put_secret SRC DEST
         rm -f "$2.new"
-        (umask 077; cp "$1" "$2.new") && chmod 600 "$2.new" && sync "$2.new" 2>/dev/null; mv -f "$2.new" "$2"
+        # A copy that failed (a full disk) never replaces the file: the privacy locks are its last lines.
+        if ! { (umask 077; cp "$1" "$2.new") && chmod 600 "$2.new"; }; then
+            rm -f "$2.new"; die "could not write $2; the old one is kept"
+        fi
+        sync "$2.new" 2>/dev/null || true
+        mv -f "$2.new" "$2"
     }
     if [ -n "$ENV_FILE" ]; then put_secret "$ENV_FILE" "$DEST/kiosk.env"
     elif [ ! -f "$DEST/kiosk.env" ]; then put_secret "$BUNDLE/kiosk.env.example" "$DEST/kiosk.env"
@@ -109,70 +153,94 @@ install_files() {
     printf '[Service]\n' > /etc/systemd/system/ha-kiosk.service.d/native.conf   # neutralise an early-testing drop-in
     cp "$BUNDLE/systemd/ha-kiosk-tmpfiles.conf" "$TMPFILES"
     systemd-tmpfiles --create "$TMPFILES"
-    DROPIN_CHANGED=0
-    if ! cmp -s "$BUNDLE/systemd/message_bus-ha-kiosk.conf" "$DROPIN"; then
-        cp "$BUNDLE/systemd/message_bus-ha-kiosk.conf" "$DROPIN"; DROPIN_CHANGED=1
-    fi
+    install_dropin
     systemctl daemon-reload
     log "installed $(cat "$DEST/VERSION" 2>/dev/null || echo 'unknown version') to $DEST"
+}
+
+no_kiosk() {    # the kiosk does not run: the screen goes back to Brilliant's UI before we give up
+    log "$1"
+    PURGE=0
+    uninstall || true
+    systemctl is-active --quiet switch_ui_app || die "$1, and Brilliant's UI did not start either (journalctl -u switch_ui_app)"
+    die "$1; Brilliant's UI is back"
 }
 
 start() {
     # Stop Brilliant's own screen-off logic from fighting the kiosk (see message_bus-ha-kiosk.conf).
     if [ "$DROPIN_CHANGED" = 1 ]; then
         log "restarting Brilliant services (message_bus) to apply the display drop-in"
-        systemctl restart message_bus
+        # Brilliant's services (lights, sliders, HomeKit) all hang off message_bus. If it does not
+        # come back with the drop-in, take the drop-in away again and stop here.
+        if ! systemctl restart message_bus; then
+            rm -f "$DROPIN"; systemctl daemon-reload; systemctl restart message_bus || true
+            die "message_bus did not restart with the display drop-in; drop-in removed (journalctl -u message_bus)"
+        fi
     fi
     systemctl disable --now switch_ui_app 2>/dev/null || true
-    systemctl enable ha-kiosk-swap.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk.service
-    systemctl restart ha-kiosk-swap.service ha-kiosk-bridge.service ha-kiosk.service ha-kiosk-display.service
+    systemctl enable ha-kiosk-swap.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk.service ||
+        no_kiosk "the kiosk's units could not be enabled"
+    # The swap file only helps: a disk too full for it is no reason to do without the kiosk.
+    systemctl restart ha-kiosk-swap.service || log "swap file not in use (journalctl -u ha-kiosk-swap)"
+    systemctl restart ha-kiosk-bridge.service ha-kiosk.service ha-kiosk-display.service ||
+        no_kiosk "the kiosk's units did not start"
+    # The opt-in services below: one that does not start is said, and the kiosk goes on without it.
+    opt_in() { systemctl enable "$1" && systemctl restart "$1" || { log "$1 did not start (journalctl -u $1)"; return 1; }; }
     # Voice satellite / announcements: opt-in (mic + speaker), only with KIOSK_VOICE=1 in kiosk.env.
-    # last assignment wins (kiosk.env = shared file + per-panel file), like systemd's EnvironmentFile
-    envflag() { [ "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
+    # last assignment wins (kiosk.env = shared file + per-panel file), like systemd's EnvironmentFile.
+    # What Home Assistant switched (ha-kiosk-mqtt.py writes it to overrides.env) comes after
+    # kiosk.env and so wins, as it does for the services themselves (service_env in
+    # ha-kiosk-common.py). Not for the locks below: those count from kiosk.env alone.
+    OVERRIDES_ENV="${STATE:-/var/lib/ha-kiosk}/overrides.env"
+    settings() { cat "$DEST/kiosk.env" 2>/dev/null || true; echo; cat "$OVERRIDES_ENV" 2>/dev/null || true; }
+    envflag() { [ "$(settings | sed -n "s/^$1=//p" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
-    envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in 0|off|false|no) return 0 ;; esac; return 1; }
+    # Anything else that is not a plain yes locks too, as in denied() in ha-kiosk-common.py.
+    envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in ''|1|on|true|yes) return 1 ;; esac; return 0; }
     # Physical slider strips: on when any SLIDER_TARGET_<n> has a value (last assignment wins).
     sliders_set() {
         for n in 1 2 3 4 5 6 7 8 9; do
-            [ -n "$(sed -n "s/^SLIDER_TARGET_$n=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r')" ] && return 0
+            [ -n "$(settings | sed -n "s/^SLIDER_TARGET_$n=//p" | tail -n 1 | tr -d '\"\047 \r')" ] && return 0
         done
         return 1
     }
     if sliders_set; then
-        systemctl enable ha-kiosk-sliders.service
-        systemctl restart ha-kiosk-sliders.service
-        log "slider strips enabled (SLIDER_TARGET_<n>)"
+        if opt_in ha-kiosk-sliders.service; then log "slider strips enabled (SLIDER_TARGET_<n>)"; fi
     else
         systemctl disable --now ha-kiosk-sliders.service 2>/dev/null || true
     fi
     if envflag KIOSK_VOICE && ! envdeny ALLOW_MIC; then
-        systemctl enable ha-kiosk-voice.service; systemctl restart ha-kiosk-voice.service
-        log "voice satellite enabled (KIOSK_VOICE=1)"
+        if opt_in ha-kiosk-voice.service; then log "voice satellite enabled (KIOSK_VOICE=1)"; fi
     else
-        envflag KIOSK_VOICE && log "voice satellite not started: microphone locked (ALLOW_MIC=0)"
+        if envflag KIOSK_VOICE; then log "voice satellite not started: microphone locked (ALLOW_MIC=0)"; fi
         systemctl disable --now ha-kiosk-voice.service 2>/dev/null || true
     fi
     # Intercom between panels: opt-in, KIOSK_INTERCOM=1 (receive); the mic also needs INTERCOM_MIC=1.
     if envflag KIOSK_INTERCOM; then
-        systemctl enable ha-kiosk-intercom.service; systemctl restart ha-kiosk-intercom.service
-        log "intercom enabled (KIOSK_INTERCOM=1$(envflag INTERCOM_MIC && echo ', mic on' || echo ', receive only'))"
+        if opt_in ha-kiosk-intercom.service; then
+            log "intercom enabled (KIOSK_INTERCOM=1$(envflag INTERCOM_MIC && echo ', mic on' || echo ', receive only'))"
+        fi
     else
         systemctl disable --now ha-kiosk-intercom.service 2>/dev/null || true
     fi
     # Voice/video capture API: opt-in, KIOSK_CAPTURE=1 (camera only with CAPTURE_VIDEO=1 as well).
     if envflag KIOSK_CAPTURE && { ! envdeny ALLOW_MIC || { envflag CAPTURE_VIDEO && ! envdeny ALLOW_CAMERA; }; }; then
-        systemctl enable ha-kiosk-capture.service; systemctl restart ha-kiosk-capture.service
-        log "capture enabled (KIOSK_CAPTURE=1$(envflag CAPTURE_VIDEO && echo ', video on' || echo ', audio only')$(envdeny ALLOW_MIC && echo ', mic locked')$(envdeny ALLOW_CAMERA && echo ', camera locked'))"
+        if opt_in ha-kiosk-capture.service; then
+            log "capture enabled (KIOSK_CAPTURE=1$(envflag CAPTURE_VIDEO && echo ', video on' || echo ', audio only')$(envflag CAPTURE_LIVE_VIEW && echo ', live view on')$(envdeny ALLOW_MIC && echo ', mic locked')$(envdeny ALLOW_CAMERA && echo ', camera locked'))"
+        fi
     else
-        envflag KIOSK_CAPTURE && log "capture not started: microphone and camera locked or video off"
+        if envflag KIOSK_CAPTURE; then log "capture not started: microphone and camera locked or video off"; fi
         systemctl disable --now ha-kiosk-capture.service 2>/dev/null || true
     fi
     sleep 3
-    systemctl is-active --quiet ha-kiosk.service || die "ha-kiosk.service did not start (journalctl -u ha-kiosk)"
+    systemctl is-active --quiet ha-kiosk.service || no_kiosk "ha-kiosk.service did not start (journalctl -u ha-kiosk)"
     log "kiosk running"
 }
 
 case "$ACTION" in
     uninstall) uninstall ;;
-    install) install_files; [ "$RESTART" = 1 ] && start || log "not restarted (--no-restart)" ;;
+    install)
+        install_files
+        # Never "start || ...": the shell then goes on after a failed line inside start.
+        if [ "$RESTART" = 1 ]; then start; else log "not restarted (--no-restart)"; fi ;;
 esac

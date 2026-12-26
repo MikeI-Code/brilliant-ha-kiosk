@@ -148,10 +148,11 @@ class HaLightStrip:
         self._intent = None   # (on, clock time) of the last command this strip sent
 
     def _state(self):
-        """(state, level) from Home Assistant; "unknown" reads as this strip's recent command."""
+        """(state, level) from Home Assistant; "unknown" reads as this strip's recent command.
+        "unavailable" does not: bulbs that dropped off do not hear the next command either."""
         state, level = self.light.state()
         recent = self._intent and self.clock() - self._intent[1] < PENDING_GRACE_S
-        if state not in ("on", "off") and recent:
+        if state == "unknown" and recent:
             state = "on" if self._intent[0] else "off"
         return state, (level if state == "on" else 0)
 

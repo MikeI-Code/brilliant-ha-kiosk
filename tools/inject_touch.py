@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
 """Inject synthetic touches into the panel's touchscreen, to test gestures without touching it.
 Run on the panel:  python3 inject_touch.py swipe2down | swipe3down | swipe3up | tap2 | tap3 | tap1 X Y
-Writing to /dev/input/event0 delivers the events to every reader, exactly like real fingers.
+Writing to the touchscreen's input device delivers the events to every reader, exactly like real
+fingers. Coordinates are screen pixels (720x1280), which is also the range both touchscreens report.
 """
 import struct, sys, time
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 SLOT, TRK, MX, MY, BTN_TOUCH, ABS_X, ABS_Y = 0x2f, 0x39, 0x35, 0x36, 330, 0, 1
-f = open("/dev/input/event0", "wb", buffering=0)
+def touchscreen():
+    """The touchscreen's device, found as the kiosk's services find it (touch_device in
+    ha-kiosk-common.py: next to this file on a panel, in ../kiosk in the repository): event0 on the
+    i.MX6 panels, event1 on the i350, or TOUCH_DEVICE. Without that file, event0."""
+    import importlib.util, os
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join(here, "ha-kiosk-common.py"), os.path.join(here, "..", "kiosk", "ha-kiosk-common.py")):
+        if os.path.isfile(path):
+            spec = importlib.util.spec_from_file_location("ha_kiosk_common", path)
+            common = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(common)
+            return common.touch_device()
+    return "/dev/input/event0"
+f = open(touchscreen(), "wb", buffering=0)
 def ev(t, c, v): f.write(struct.pack("llHHi", 0, 0, t, c, v))
 def syn(): ev(EV_SYN, 0, 0)
 def gesture(paths, steps=12, dt=0.025, hold=0.0):

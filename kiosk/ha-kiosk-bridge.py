@@ -3,9 +3,12 @@
 Brilliant's Python: /data/switch-embedded/env/bin/python).
 
 Lets the screen control this panel's own wired load directly, without Home Assistant in the path.
+That load is BRIDGE_LOAD (default gangbox_peripheral_0). The MQTT link (ha-kiosk-mqtt.py) also
+switches the panel's other wired loads through LoadControl.apply, for their Home Assistant lights.
 HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
 
   GET  /load                      -> {"on": true, "brightness": 70, "power": 189, "name": "Kitchen Table"}
+       /load?n=<gangbox number>   the same, GET and POST, for any wired load of the panel
   POST /gesture {"name": "3_tap"}    (forwarded to Home Assistant as an MQTT event)
   POST /load {"on": false}        |  {"toggle": true}  |  {"brightness": 40}  |  {"step": -10}
        brightness/step are percent (1-100); brightness also turns the load on
@@ -14,10 +17,11 @@ The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
 import json
 import os
-import struct
+import re
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, "/etc/ha-kiosk")
@@ -37,6 +41,7 @@ def _load_common():
 common = _load_common()
 
 LOAD = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
+MESH_DEVICE = "ble_mesh"           # the bus device that holds the switches without a screen
 PORT = int(os.environ.get("BRIDGE_PORT", "8765"))
 
 
@@ -96,11 +101,33 @@ class LoadControl:
                           variables=values, last_set_timestamps={k: cur[k].timestamp for k in values})
         return self._with_bus(go)
 
+    def set(self, peripheral, values):
+        """Check-and-set write to one of this panel's own peripherals (see Bus.set)."""
+        return self._with_bus(lambda b: b.set(peripheral, values))
+
     def var(self, device_id, peripheral, name):
         dev = self.device(device_id)
         p = (dev.peripherals or {}).get(peripheral) if dev else None
         v = (p.variables or {}).get(name) if p else None
         return v.value if v else None
+
+    def mesh(self):
+        """Brilliant's switches without a screen, which belong to no panel (every panel reaches
+        them over Bluetooth mesh): {id: {variable: value}} of those that can be switched."""
+        dev = self.device(MESH_DEVICE)
+        found = {name: {k: x.value for k, x in (p.variables or {}).items()}
+                 for name, p in ((dev.peripherals if dev else None) or {}).items()}
+        return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
+
+    def apply_mesh(self, req, switch):
+        """Switch or dim one of them (its id), with the requests apply() takes."""
+        v = self.mesh()[switch]
+        top = int(v.get("max_intensity_value") or 1000)
+        cur = {"on": v["on"] == "1", "brightness": round(100 * int(v.get("intensity") or 0) / top),
+               "has_level": "intensity" in v}
+        values = self._values(req, cur)
+        if values:
+            self.set_on(MESH_DEVICE, switch, values)
 
     def peripherals(self):
         """Names of all peripherals on this panel (read-only)."""
@@ -118,11 +145,13 @@ class LoadControl:
             return {"device_id": b.device_id, "room": (room.value or "").strip() if room else ""}
         return self._with_bus(get)
 
-    def state(self):
-        """The load's state. An on/off load has no `intensity` variable (#31): it reads as 0 or 100 %."""
-        v = self._with_bus(lambda b: b.peripheral(LOAD).variables)
-        on = v["on"].value == "1"
+    def state(self, load=LOAD):
+        """The state of one of this panel's wired loads: LOAD (BRIDGE_LOAD), the one the screen
+        and GET /load are about, unless another gangbox peripheral is named. An on/off load has
+        no `intensity` variable (#31): it reads as 0 or 100 %."""
+        v = self._with_bus(lambda b: b.peripheral(load).variables)
         top = int(v["max_intensity_value"].value or 1000) if "max_intensity_value" in v else 1000
+        on = v["on"].value == "1"
         has_level = "intensity" in v
         return {"on": on,
                 "brightness": round(100 * int(v["intensity"].value) / top) if has_level else 100 * on,
@@ -131,8 +160,10 @@ class LoadControl:
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
-    def apply(self, req):
-        cur = self.state()
+    @staticmethod
+    def _values(req, cur):
+        """What a request ({"on"}, {"toggle"}, {"brightness": %} or {"step": %}) writes to a load
+        whose state is ``cur``."""
         values = {}
         if "toggle" in req:
             values["on"] = "0" if cur["on"] else "1"
@@ -150,9 +181,16 @@ class LoadControl:
                 if cur["has_level"]:
                     values["intensity"] = str(int(round(min(100.0, pct) * 10)))
                 values["on"] = "1"
+        return values
+
+    def apply(self, req, load=LOAD):
+        """Switch or dim a wired load: LOAD, or the gangbox peripheral named (the MQTT link's
+        lights for a panel's other loads). Every load is written the same way, by Bus.set."""
+        cur = self.state(load)
+        values = self._values(req, cur)
         if values:
-            self._with_bus(lambda b: b.set(LOAD, values))
-        return self.state()
+            self._with_bus(lambda b: b.set(load, values))
+        return self.state(load)
 
 
 control = LoadControl()
@@ -171,10 +209,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/ring":              # doorbell presses and alarm mode (see RingWatch)
             return self._reply(200, ring.status())
-        if self.path != "/load":
+        load = load_of(self.path)
+        if not load:
             return self._reply(404, {"error": "not found"})
         try:
-            self._reply(200, control.state())
+            self._reply(200, control.state(load))
         except Exception as e:
             self._reply(503, {"error": str(e)})
 
@@ -187,8 +226,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {"ok": False, "error": str(e)[:160]})
         if self.path == "/wake":             # the UI wakes the screen (doorbell pop-up)
             try:                             # same as a touch: one harmless sync event on the touchscreen
-                with open("/dev/input/event0", "wb", buffering=0) as f:
-                    f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+                wake_screen()
                 return self._reply(200, {"ok": True})
             except OSError as e:
                 return self._reply(503, {"error": str(e)})
@@ -207,16 +245,26 @@ class Handler(BaseHTTPRequestHandler):
             if mqtt_link:
                 mqtt_link.gesture(name)
             return self._reply(200, {"ok": True})
-        if self.path != "/load":
+        load = load_of(self.path)
+        if not load:
             return self._reply(404, {"error": "not found"})
         try:
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-            self._reply(200, control.apply(req))
+            self._reply(200, control.apply(req, load))
         except Exception as e:
             self._reply(503, {"error": str(e)})
 
     def log_message(self, fmt, *args):   # quiet; errors are in the replies
         pass
+
+
+def load_of(path):
+    """The wired load a /load request is about: LOAD for plain `/load`, the gangbox numbered
+    in `/load?n=<0-99>` (every load of the panel is reached the same way), None for anything else."""
+    if path == "/load":
+        return LOAD
+    m = re.fullmatch(r"/load\?n=([0-9]{1,2})", path)
+    return f"gangbox_peripheral_{int(m.group(1))}" if m else None
 
 
 # Ring Alarm modes (Brilliant's security_system.SystemMode) -> HA-style state names.
@@ -225,6 +273,7 @@ ALARM_MODES = {0: "unknown", 1: "disarmed", 2: "armed_home", 3: "armed_away", 4:
                9: "carbon_monoxide_alarm", 10: "medical_alarm", 11: "intrusion_alarm",
                12: "armed_away_bypass", 13: "armed_home_bypass", 14: "police_alarm",
                15: "disarmed_bypass"}
+DISARMED = ("disarmed", "disarmed_bypass", "disarmed_not_ready")
 
 
 def read_kiosk_env():
@@ -244,8 +293,11 @@ class SecurityAccess:
 
     def __init__(self, env=None):
         env = read_kiosk_env() if env is None else env
-        mode = (env.get("SECURITY_ACCESS") or "control").strip().lower()
-        self.mode = mode if mode in ("control", "view", "off") else "control"
+        mode = (env.get("SECURITY_ACCESS") or "").strip().lower() or "control"
+        if mode not in ("control", "view", "off"):      # a slip must not open the locks
+            print(f"bridge: SECURITY_ACCESS={mode} is not control, view or off: view only", flush=True)
+            mode = "view"
+        self.mode = mode
         self.devices = {d.strip().lower() for d in (env.get("SECURITY_DEVICES") or "").split(",") if d.strip()}
 
     def device_ok(self, name):
@@ -268,10 +320,17 @@ class SecurityAccess:
 access = SecurityAccess({})            # replaced with the real settings in main()
 
 
-def wake_screen():
-    """Same as a touch: one harmless sync event on the touchscreen (the display manager wakes)."""
-    with open("/dev/input/event0", "wb", buffering=0) as f:
-        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+wake_screen = common.wake_screen
+
+
+def pick_alarm(alarms):
+    """The security system the kiosk shows and controls, of those Brilliant lists.
+
+    Brilliant can list more than one for a Ring account (a second base station; a replaced one
+    stays listed and reports no mode). One that reports a mode wins over one that does not, then
+    the lowest id, so every reading and every panel settles on the same one.
+    """
+    return min(alarms, key=lambda a: (a["state"] == "unknown", a["id"]))
 
 
 class RingWatch:
@@ -366,6 +425,7 @@ class RingWatch:
                 mqtt_link.brilliant_lock(lk)
 
     def _scan(self, peripherals):
+        alarms = []
         for pid, p in peripherals.items():
             v = {k: (x.value or "") for k, x in (p.variables or {}).items()}
             name = (v.get("thirdparty_display_name") or v.get("display_name") or "Doorbell").strip()
@@ -398,14 +458,17 @@ class RingWatch:
                     mode = int(v["current_system_mode"])
                 except ValueError:
                     mode = 0
-                state = ALARM_MODES.get(mode, "unknown")
-                changed = not self.alarm or self.alarm["state"] != state
-                with self.lock:
-                    self.alarm = {"id": pid, "name": name or "Alarm", "mode": mode, "state": state}
-                if changed:
-                    print(f"ring: alarm {state}", flush=True)
-                if mqtt_link and self.owner:
-                    mqtt_link.ring_alarm(state)
+                alarms.append({"id": pid, "name": name or "Alarm", "mode": mode,
+                               "state": ALARM_MODES.get(mode, "unknown")})
+        if alarms:
+            alarm = pick_alarm(alarms)
+            changed = not self.alarm or self.alarm["state"] != alarm["state"]
+            with self.lock:
+                self.alarm = alarm
+            if changed:
+                print(f"ring: alarm {alarm['state']}", flush=True)
+            if mqtt_link and self.owner:
+                mqtt_link.ring_alarm(alarm["state"])
 
 
 ring = RingWatch()
@@ -427,6 +490,7 @@ class SecurityHealth:
         self.reasons = {}
         self.firmware = ""
         self.fails, self.lockout_until, self.last_disarm = 0, 0.0, None
+        self.checking = 0                             # codes sent that the alarm has not answered yet
         try:
             self.verified_fw = json.load(open(SEC_STATE)).get("disarm_verified_firmware", "")
         except (OSError, ValueError):
@@ -514,12 +578,22 @@ class SecurityHealth:
 
     # --- disarm attempts
     def before_disarm(self):
+        """Raises when no code may be sent now. A code counts from here on, before it is known
+        whether it was right: until then it takes one of the MAX_FAILS tries."""
         with self.lock:
             if time.time() < self.lockout_until:
                 raise ValueError(f"too many failed attempts; panel disarm paused for {int(self.lockout_until - time.time()) // 60 + 1} min")
             if not self.caps["disarm"]:
                 raise ValueError("disarm from the panel is unavailable: " + self.reasons.get("disarm", "not supported") +
                                  ". Use the Ring app or keypad.")
+            if self.checking >= max(1, MAX_FAILS - self.fails):
+                raise ValueError("still checking the last code; try again in a few seconds")
+            self.checking += 1
+
+    def not_sent(self):
+        """The code before_disarm let through never reached the alarm."""
+        with self.lock:
+            self.checking -= 1
 
     def watch_disarm(self):
         """After a disarm is sent: accepted if the alarm reports disarmed within VERIFY_SECS."""
@@ -528,8 +602,9 @@ class SecurityHealth:
             while time.time() - t0 < VERIFY_SECS:
                 time.sleep(1)
                 a = ring.raw_alarm() or {}
-                if a.get("state") in ("disarmed", "disarmed_bypass", "disarmed_not_ready"):
+                if a.get("state") in DISARMED:
                     with self.lock:
+                        self.checking -= 1
                         self.fails, self.last_disarm, self.verified_fw = 0, "accepted", self.firmware
                     try:
                         json.dump({"disarm_verified_firmware": self.firmware}, open(SEC_STATE, "w"))
@@ -539,6 +614,7 @@ class SecurityHealth:
                     self.publish()
                     return
             with self.lock:
+                self.checking -= 1
                 self.fails += 1
                 self.last_disarm = "not_accepted"
                 if self.fails >= MAX_FAILS:
@@ -609,11 +685,17 @@ def alarm_command(req):
         pin = str(req.get("pin", ""))
         if not pin.isdigit() or not 4 <= len(pin) <= 8:
             raise ValueError("enter the alarm code")
+        if a["state"] in DISARMED:             # nothing would show whether the code was right
+            raise ValueError("the alarm is already disarmed")
         health.before_disarm()
-        pub = control.var(dev, pid, "ephemeral_public_key")
-        if not pub:
-            raise ValueError("alarm key not available yet")
-        control.set_on(dev, pid, {"current_system_mode": "1", "encrypted_user_code": _encrypt_pin(pin, pub)})
+        try:
+            pub = control.var(dev, pid, "ephemeral_public_key")
+            if not pub:
+                raise ValueError("alarm key not available yet")
+            control.set_on(dev, pid, {"current_system_mode": "1", "encrypted_user_code": _encrypt_pin(pin, pub)})
+        except Exception:
+            health.not_sent()
+            raise
         del pin
         print("alarm: disarm requested from the panel", flush=True)
         health.watch_disarm()
@@ -643,6 +725,143 @@ def start_mqtt():
 
 
 MOTION_FILE = "/run/ha-kiosk-shadow/motion"
+# The faceplate reports movement_detected only while one of its three detector switches is "1".
+# Brilliant's own logic owns two of them: the screen one follows its "motion turns the display on"
+# setting (motion_detection_config_peripheral.trigger_screen) and the light one its light motion
+# rules, and it sets each back within seconds of a write. The third makes the faceplate record its
+# live motion score and is the one the kiosk can hold on: nothing in Brilliant's logic drives it
+# while the stock UI is stopped, and Brilliant clears it only 300 s after the last write.
+MOTION_OWNED_BY_BRILLIANT = ("enable_screen_motion_detection", "enable_light_motion_detection")
+MOTION_KEEPALIVE = "enable_pir_motion_score"
+MOTION_RENEW_SECS = 120
+MOTION_RETRY_SECS = 60
+# Measured on an i350 only. Until the same has been checked on an i.MX6 panel, that generation is
+# left exactly as it was: hardware_peripheral.soc is "1" there (SoC.IMX6 in Brilliant's
+# thrift_types.hardware) and "2" on an i350. A panel that does not say what it is counts as one.
+MOTION_KEEPALIVE_NOT_ON_SOC = ("", "0", "1")
+
+
+def motion_keepalive_wanted(faceplate):
+    """True on a faceplate with the three detector switches.
+
+    ``faceplate`` is faceplate_peripheral's variables as {name: value}. With both of Brilliant's
+    own switches at "0" movement_detected stays "0" whoever walks up, unless the kiosk holds the
+    third one on. With one of them on, movement is reported but not how strong it is, and
+    MOTION_SHOWS=screensaver_then_kiosk goes by the strength: so it is held on there as well.
+    """
+    return (all(faceplate.get(name) in ("0", "1") for name in MOTION_OWNED_BY_BRILLIANT)
+            and faceplate.get(MOTION_KEEPALIVE) in ("0", "1"))
+
+
+def motion_keepalive_supported(hardware):
+    """True on a panel generation whose detector the kiosk may hold on (see above).
+
+    ``hardware`` is hardware_peripheral's variables as {name: value}.
+    """
+    return (hardware.get("soc") or "") not in MOTION_KEEPALIVE_NOT_ON_SOC
+
+
+class MotionDetection:
+    """Holds the faceplate's motion score on: for how strong a movement is, and where Brilliant has
+    motion detection off also for motion wake and the Motion sensor.
+
+    Only on a faceplate that has it (motion_keepalive_wanted) and only on a panel generation it
+    was checked on (motion_keepalive_supported): it writes the motion score switch
+    and writes it again every MOTION_RENEW_SECS, well inside the 300 s after which Brilliant
+    clears it. Nothing is stored on the panel, so there is nothing to undo: once the bridge stops
+    renewing it, Brilliant clears the switch by itself.
+    """
+
+    def __init__(self, write, hardware, log=print):
+        self.write = write               # write({variable: value}) to faceplate_peripheral
+        self.hardware = hardware         # hardware() -> hardware_peripheral's variables
+        self.supported = None            # not known until hardware_peripheral has been read
+        self.log = log
+        self.renew_at = 0.0              # when a switch that is on is due to be written again
+        self.retry_at = 0.0              # no write before this, after a refused one
+        self.failure = None
+        self.wrote_at = None             # when the switch was last written
+        self.holding = False             # said so in the log
+
+    def check(self, faceplate, now):
+        """Call with every reading of the faceplate. Returns True when it wrote the switch."""
+        if not motion_keepalive_wanted(faceplate):
+            self.renew_at, self.holding = 0.0, False
+            return False
+        was_on = faceplate[MOTION_KEEPALIVE] == "1"
+        if self.supported is False or (was_on and now < self.renew_at) or now < self.retry_at:
+            return False
+        try:
+            if self.supported is None:   # asked once
+                self.supported = motion_keepalive_supported(self.hardware())
+                if not self.supported:
+                    return False
+            self.write({MOTION_KEEPALIVE: "1"})
+        except Exception as e:  # noqa: BLE001 - a refused write must not end the motion watcher
+            self.retry_at = now + MOTION_RETRY_SECS
+            if str(e) != self.failure:   # say it once, not every minute
+                self.failure = str(e)
+                self.log(f"bridge: could not switch the faceplate's motion detection on: {e}", flush=True)
+            return False
+        self.failure = None
+        self.renew_at = now + MOTION_RENEW_SECS
+        if not was_on and self.wrote_at is not None and now - self.wrote_at < MOTION_RETRY_SECS:
+            # Written less than a minute ago and "0" again: it does not stay on (Brilliant undoes
+            # a write to its own two switches like that). It was set once more just now; after
+            # that wait as after a refused write, instead of writing it with every reading.
+            self.retry_at = now + MOTION_RETRY_SECS
+        self.wrote_at = now
+        if not self.holding:             # not for every renewal
+            self.holding = True
+            self.log(f"bridge: holding the faceplate's motion score on ({MOTION_KEEPALIVE})", flush=True)
+        return True
+
+
+# Readings of the motion score kept in the presence signal: enough for ha-kiosk-display.sh at
+# its most (MOTION_STRONG_SECS, 30 at most, and the readings since its last look: 3 of them).
+PRESENCE_SCORES = 33
+
+
+def write_signal(path, text, quiet=False):
+    """Replace one of the small files ha-kiosk-display.sh watches, whole or not at all.
+
+    Returns whether it was written. A failure is logged unless ``quiet``.
+    """
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        if not quiet:
+            print(f"bridge: {os.path.basename(path)} signal: {e}", flush=True)
+        return False
+    return True
+
+
+def live_motion_score(faceplate):
+    """The faceplate's motion score (0 at rest, about 100 at most) if it is recording one, else None.
+
+    pir_motion_score only follows the sensor while enable_pir_motion_score is "1" (MotionDetection
+    holds it on where it may); anywhere else it keeps an old value, which says nothing.
+    """
+    score = faceplate.get("pir_motion_score") or ""
+    if faceplate.get(MOTION_KEEPALIVE) == "1" and score.isascii() and score.isdigit():
+        return score
+    return None
+
+
+def presence_line(stamp, held, scores):
+    """The presence signal for one reading of a faceplate that reports movement.
+
+    "<stamp> <held> <scores>": a stamp that differs with every reading, the whole seconds for
+    which movement has been reported without a break, and the motion scores of that time, newest
+    first, one per reading (at most PRESENCE_SCORES); "-" where the faceplate records no score,
+    and ha-kiosk-display.sh then goes by the seconds alone.
+    """
+    if not any(s != "0" for s in scores):   # movement, and nothing but 0: it is not being recorded
+        scores = []
+    return " ".join([str(stamp), str(int(held)), *(scores or ["-"])])
 
 
 def watch_motion():
@@ -652,25 +871,126 @@ def watch_motion():
     runs, so motion wake works whatever KIOSK_MQTT is set to (off, kiosk mode alongside
     brilliant-mqtt, or full) and whether or not the panel has a switchable load. It bumps the file on
     the start of motion only; MOTION_WAKE decides in ha-kiosk-display.sh whether to act on it.
+    Next to it, "presence" is rewritten with every reading that reports movement (presence_line),
+    for IDLE_BRIGHTNESS and MOTION_SHOWS: they have to know that someone is still moving, and
+    how strongly.
+    It also holds the faceplate's motion score on (MotionDetection).
     """
     seen = False
+    since = 0.0                          # when this unbroken run of movement began (monotonic)
+    scores = []                          # its motion scores, newest first (presence_line)
+    presence_failed = False              # said so in the log; not again with every reading
+    detection = MotionDetection(lambda values: control.set("faceplate_peripheral", values),
+                                lambda: control.variables("hardware_peripheral"))
     while True:
         try:
-            moved = control.variables("faceplate_peripheral").get("movement_detected") == "1"
+            faceplate = control.variables("faceplate_peripheral")
+            moved = faceplate.get("movement_detected") == "1"
+            # The monotonic clock: a wall clock set back (time sync) would put off the renewal,
+            # or the retry after a refused write, by as much as it was set back.
+            detection.check(faceplate, time.monotonic())
         except Exception as e:  # noqa: BLE001 - a bus hiccup must not end the watcher
             print(f"bridge: faceplate motion: {e}", flush=True)
             moved = False
             time.sleep(5)
         if moved and not seen:
+            since, scores = time.monotonic(), []
+            write_signal(MOTION_FILE, str(int(time.time() * 1000)))
+        if moved:
             try:
-                os.makedirs(os.path.dirname(MOTION_FILE), exist_ok=True)
-                with open(MOTION_FILE + ".tmp", "w", encoding="utf-8") as f:
-                    f.write(str(int(time.time() * 1000)))
-                os.replace(MOTION_FILE + ".tmp", MOTION_FILE)
-            except OSError as e:
-                print(f"bridge: motion signal: {e}", flush=True)
+                now = time.monotonic()
+                score = live_motion_score(faceplate)
+                scores = [score, *scores][:PRESENCE_SCORES] if score is not None else []
+                presence_failed = not write_signal(
+                    os.path.join(os.path.dirname(MOTION_FILE), "presence"),
+                    presence_line(int(now * 1000), now - since, scores), quiet=presence_failed)
+            except Exception as e:  # noqa: BLE001 - an odd reading must not end motion wake
+                scores = []
+                print(f"bridge: presence signal: {e}", flush=True)
         seen = moved
         time.sleep(1)
+
+
+# ---------- night from a Home Assistant entity (NIGHT_SOURCE=entity) ----------
+NIGHT_FILE = "/run/ha-kiosk-shadow/night"
+# ha-kiosk-display.sh stops believing the file after 120 s (NIGHT_ENTITY_STALE): a few polls
+# may fail before it goes back to the clock.
+NIGHT_POLL_SECS = 15
+TOKEN_FILE = "/etc/ha-kiosk/token"
+
+
+def night_entity_wanted(env):
+    """The entity whose state says that it is night, or "" when the clock does.
+
+    ``env`` is the panel's settings. Only with NIGHT_SOURCE=entity and a NIGHT_ENTITY that is one
+    entity id (common.NIGHT_ENTITY_ID); anything else leaves the display service on its clock.
+    The value is taken as it stands, as ha-kiosk-display.sh compares it with the entity in
+    NIGHT_FILE: a space inside the quotes makes it no entity id here either.
+    """
+    entity = env.get("NIGHT_ENTITY", "")
+    if env.get("NIGHT_SOURCE", "clock") == "entity" and common.night_entity_id(entity):
+        return entity
+    return ""
+
+
+def night_word(state):
+    """A Home Assistant state as the display service takes it: "on" is night, "off" is day.
+
+    Everything else is "unknown", on which the display service goes by its clock: unavailable,
+    unknown, and any state of an entity that is not an on/off one (home, a number, a time).
+    """
+    return state if state in ("on", "off") else "unknown"
+
+
+def night_line(stamp, word, entity):
+    """The night signal: "<epoch seconds> <on|off|unknown> <entity id>"."""
+    return f"{int(stamp)} {word} {entity}"
+
+
+def ha_state(ha_url, token, entity):
+    """The state of one entity, asked of Home Assistant's REST API. Raises when it cannot be had
+    (no HA_URL, Home Assistant not reachable, the token refused, no such entity)."""
+    base = re.match(r"(https?://[^/\s]+)", ha_url or "")
+    if not base:
+        raise ValueError("no HA_URL")
+    req = urllib.request.Request(f"{base.group(1)}/api/states/{entity}",
+                                 headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return str(json.load(r)["state"])
+
+
+def watch_night():
+    """Tell ha-kiosk-display.sh whether NIGHT_ENTITY says that it is night (NIGHT_SOURCE=entity).
+
+    Every NIGHT_POLL_SECS the entity is asked of Home Assistant and NIGHT_FILE is rewritten
+    (night_line). The settings and the token are read again each time, so a change made in Home
+    Assistant needs no restart of the bridge. When Home Assistant cannot be asked nothing is
+    written: the display service then finds the file too old and goes by its clock. Runs in the
+    bridge, like watch_motion, so it does not depend on the UI process or on MQTT. The MQTT
+    service reads the same file for its "Night decided by" sensor.
+    """
+    said = None
+    failed = False                       # NIGHT_FILE could not be written; said once, not every poll
+    while True:
+        note = None
+        try:
+            env = read_kiosk_env()
+            entity = night_entity_wanted(env)
+            if entity:
+                with open(TOKEN_FILE, encoding="utf-8") as f:
+                    token = f.read().strip()
+                word = night_word(ha_state(env.get("HA_URL", ""), token, entity))
+                failed = not write_signal(NIGHT_FILE, night_line(time.time(), word, entity), quiet=failed)
+                if not failed:           # else write_signal has said why, and the clock decides
+                    note = f"bridge: night follows {entity}: {word}"
+            else:
+                failed = False
+        except Exception as e:  # noqa: BLE001 - Home Assistant being away must not end the watcher
+            note = f"bridge: night entity: {e} (the display goes by its clock)"
+        if note and note != said:        # changes only, not every poll
+            print(note, flush=True)
+        said = note
+        time.sleep(NIGHT_POLL_SECS)
 
 
 def start_photo_sync():
@@ -683,7 +1003,7 @@ def start_photo_sync():
     if env.get("PHOTO_SYNC_MINS", "30") in ("0", "off"):
         print("bridge: HA photo sync off", flush=True)
         return
-    mod.PhotoSync(env).start()
+    mod.PhotoSync(env, common.read_settings).start()
 
 
 def main():
@@ -708,12 +1028,14 @@ def main():
             print(f"bridge: waiting for message bus ({e})", flush=True)
             time.sleep(5)
     threading.Thread(target=watch_motion, daemon=True).start()
+    threading.Thread(target=watch_night, daemon=True).start()
     try:
         start_mqtt()
-        threading.Thread(target=ring.run, daemon=True).start()
-        threading.Thread(target=health.run, daemon=True).start()
     except Exception as e:
         print(f"bridge: MQTT not started: {e}", flush=True)
+    # After MQTT, which tells Home Assistant what they find, but not only when it started.
+    threading.Thread(target=ring.run, daemon=True).start()
+    threading.Thread(target=health.run, daemon=True).start()
     try:
         start_photo_sync()
     except Exception as e:
