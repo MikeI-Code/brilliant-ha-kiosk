@@ -268,10 +268,10 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "says"),
     [
-        ({"motion_ends_screensaver": "off"}, "leaves photos that are showing alone"),
+        ({"motion_ends_screensaver": "off"}, "Photos that are showing stay until you touch"),
         (
-            {"motion_ends_screensaver": "on"},
-            "Any movement opens the controls.",
+            {"motion_ends_screensaver": "on", "motion_keeps_open": "off"},
+            "Any movement opens the controls. Photos show for at least a minute first.",
         ),
         ({"motion_shows": "screensaver", "screensaver": "off"}, "lights the dimmed screen"),
         ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 3 sec"),
@@ -312,8 +312,6 @@ def test_the_page_says_how_the_controls_open(
             {"motion_keeps_open": "off"},
             "After a touch at night, stay on for",
         ),
-        ("motion_ends_screensaver", {}, "until you touch the screen."),
-        ("motion_ends_screensaver", {"motion_keeps_open": "off"}, "shown for a minute"),
         ("motion_keeps_open", {"night_mode": "off"}, "under Screen & Screensaver."),
         ("motion_clear_secs", {"motion_shows": "screensaver"}, "Photos that movement lit"),
         ("motion_clear_secs", {}, 'to "no motion". It doesn\'t change how long the controls'),
@@ -570,8 +568,16 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
         ]);""",
     )
     # The two halves of the night row, and the switch that is the short form of its select.
+    # What motion brings up, whose row is two settings of the panel.
     # And the colour of the faceplate, which has its swatches at the top of the panel's page.
-    inside = {"sleep_start", "sleep_end", "night_entity", "motion_wake", "faceplate_color"}
+    inside = {
+        "sleep_start",
+        "sleep_end",
+        "night_entity",
+        "motion_wake",
+        "motion_ends_screensaver",
+        "faceplate_color",
+    }
     others = {"live_view_allowed", "firmware_updates_disabled"}
     elsewhere = {"theme", "custom_theme", "text_scale", "tab_labels"}  # on the Appearance page
     of_lights = {f"load_name_{n}" for n in (0, 1)} | {
@@ -1655,7 +1661,8 @@ def test_a_copy_gives_a_panel_without_photos_then_controls_the_controls(tmp_path
     code = """(() => {
       const states = {}, panels = {}, all = ["kiosk", "screensaver", "screensaver_then_kiosk"];
       for (const [p, options] of [["a", all], ["old", all.slice(0, 2)], ["new", all]]) {
-        panels[p] = {motion_shows: `select.${p}`};
+        panels[p] = {motion_shows: `select.${p}`, motion_ends_screensaver: `switch.${p}`};
+        states[`switch.${p}`] = {state: "off", attributes: {}};
         states[`select.${p}`] = {state: "kiosk", attributes: {options}};
       }
       states["select.a"].state = "screensaver_then_kiosk";
@@ -1664,8 +1671,8 @@ def test_a_copy_gives_a_panel_without_photos_then_controls_the_controls(tmp_path
       return ["old", "new"].map((p) => page.wanted("a", p, ["Motion"]).all);
     })()"""
     assert _node(tmp_path, "brilliant-kiosk-settings", code) == [
-        [["motion_shows", "kiosk"]],
-        [["motion_shows", "screensaver_then_kiosk"]],
+        [["motion_shows", "kiosk"], ["motion_ends_screensaver", "on"]],
+        [["motion_shows", "screensaver_then_kiosk"], ["motion_ends_screensaver", "off"]],
     ]
 
 
@@ -1710,3 +1717,31 @@ def test_a_time_is_said_with_its_units(tmp_path: Path) -> None:
         *["0 sec", "1 sec", "15 sec", "1 min", "1 min 30 sec"],
         *["1 hr", "1 hr 30 min", "1 hr 1 min 1 sec"],
     ]
+
+
+def test_what_movement_brings_up_is_one_choice_for_two_settings(tmp_path: Path) -> None:
+    got = _page(
+        tmp_path,
+        """const select = box("motion_shows"), seen = [];
+        const look = () => seen.push([select.value, select.children.map((o) => o.value)]);
+        put("motion_shows", "kiosk"); put("motion_ends_screensaver", "off"); look();
+        choose(select, "kiosk"); look();
+        const sent = Object.values(page.pending).map((p) => [p.key, p.want]);
+        put("motion_ends_screensaver", "on"); await tick(3000);
+        choose(select, "photos_stay"); look();
+        sent.push(...Object.values(page.pending).map((p) => [p.key, p.want]));
+        put("motion_ends_screensaver", "off"); await tick(3000);
+        put("idle_brightness", "50"); look();
+        return [seen, sent, page.rows.some((r) => r.item.key === "motion_ends_screensaver")];""",
+    )
+    three = ["kiosk", "screensaver", "screensaver_then_kiosk"]
+    four = ["kiosk", "photos_stay", *three[1:]]
+    # Where the unused screen shows no photos at full brightness, movement always opens the controls.
+    assert got[0] == [
+        ["photos_stay", four],
+        ["kiosk", four],
+        ["photos_stay", four],
+        ["kiosk", three],
+    ]
+    assert got[1] == [["motion_ends_screensaver", "on"], ["motion_ends_screensaver", "off"]]
+    assert got[2] is False

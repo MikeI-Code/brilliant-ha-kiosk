@@ -49,6 +49,14 @@ export function hexColor(text) {
   return hex ? `#${hex.length === 3 ? hex.replace(/./g, "$&$&") : hex}` : null;
 }
 
+/* "What movement brings up" is two settings of the panel: motion_shows, and for its "kiosk"
+ * motion_ends_screensaver, whether movement opens the controls over photos too. Off is a choice of
+ * its own here, where photos are what an unused screen shows. */
+export const PHOTOS_STAY = "photos_stay";
+export const photosShow = (v) => v.screensaver !== "off" && !(Number(v.idle_brightness) < 100);
+export const broughtUp = (v) =>
+  v.motion_shows === "kiosk" && v.motion_ends_screensaver === "off" && photosShow(v) ? PHOTOS_STAY : v.motion_shows;
+
 /** Whether the panel can tell strong from slight movement. */
 export const measuresStrength = (v) =>
   v.motion_strength !== undefined ? v.motion_strength === "on" : v.panel_generation !== "i.MX6";
@@ -120,10 +128,12 @@ export const SECTIONS = [
       },
       {
         key: "motion_shows", unused: noMotion,
+        kind: "motion", // with motion_ends_screensaver, which has no row of its own
         label: "What movement brings up",
         under: 1,
         options: {
           kiosk: "Controls right away",
+          [PHOTOS_STAY]: "Controls, but photos stay until touched",
           screensaver: "Photos until touched",
           screensaver_then_kiosk: "Photos first, then controls if motion continues",
         },
@@ -151,15 +161,6 @@ export const SECTIONS = [
             ? "The panel measures about once a second. Raise it if people who only walk past open the controls."
             : `This panel reports one movement for up to ${HOLD_SECS} seconds, so ${HOLD_SECS + 1} seconds is the least that ` +
               "shows someone is still there. Raise it if people who only walk past open the controls.",
-      },
-      {
-        key: "motion_ends_screensaver", unused: (v) => noMotion(v) || noScreensaver(v) || (v.motion_shows !== undefined && v.motion_shows !== "kiosk" && "Only for the [choice](motion_shows) that shows the controls right away.") || (v.idle_brightness !== undefined && Number(v.idle_brightness) < 100 && "[Screen backlight when nobody is nearby](idle_brightness) is below 100 %: movement always opens the controls."),
-        label: "Movement also replaces photos that are already showing",
-        hint: (v) =>
-          "Off: photos that are showing stay until you touch the screen." +
-          (moving(v) ? "" : " On: movement counts once they have shown for a minute."),
-        under: 2,
-        only: (v) => v.motion_shows === "kiosk",
       },
       {
         key: "motion_keeps_open",
@@ -482,10 +483,9 @@ export function stayStory(v) {
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
   if (v.motion_shows === "kiosk" || !v.motion_shows) {
-    const photos = v.screensaver === "on" && !(Number(v.idle_brightness) < 100);
-    if (photos && v.motion_ends_screensaver === "off")
-      return "Movement leaves photos that are showing alone (see [the switch below](motion_ends_screensaver)); a touch opens the controls.";
-    return "Any movement opens the controls.";
+    if (broughtUp(v) === PHOTOS_STAY)
+      return "Movement opens the controls when the screen is off. Photos that are showing stay until you touch the screen.";
+    return "Any movement opens the controls." + (photosShow(v) && !moving(v) ? " Photos show for at least a minute first." : "");
   }
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
   if (v.motion_shows === "screensaver") return `Any movement lights ${lit}. A touch opens the controls.`;
@@ -502,8 +502,11 @@ export function motionStory(v) {
   );
 }
 
-/* The settings that have no row of their own: the two times and the entity of "When is it night?". */
+/* The settings that have no row of their own: those of "When is it night?" and of "What movement brings up". */
 const PARTS = {
+  motion_ends_screensaver: (v) => noMotion(v) || noScreensaver(v) ||
+    (v.motion_shows !== undefined && v.motion_shows !== "kiosk" && "Only for the [choice](motion_shows) that shows the controls right away.") ||
+    (v.idle_brightness !== undefined && Number(v.idle_brightness) < 100 && "[Screen backlight when nobody is nearby](idle_brightness) is below 100 %: movement always opens the controls."),
   sleep_start: noNight,
   sleep_end: noNight,
   night_entity: (v) => noNight(v) || (v.night_source === "clock" && "The night goes by set times."),

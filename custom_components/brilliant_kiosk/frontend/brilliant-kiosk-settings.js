@@ -4,7 +4,7 @@
  * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
-const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
+const { APPEARANCE, SECTIONS, SET_FIRST, PHOTOS_STAY, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, photosShow, readColors, shownOf, valuesOf, whyUnused, writeColors } =
   await import("./brilliant-kiosk-rules.js" + V);
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,8 @@ const ALONE = /^(firmware_updates_disabled|speaker_volume)$/; // not among the s
 const PER_PANEL = /^(gesture_lights|load_name_|slider_|faceplate_color$)/; // never copied to another panel
 /* The settings of these rows that can be copied. */
 const keysOf = (items) => {
-  const keys = items.flatMap((i) => (i.kind === "night" ? ["sleep_start", "sleep_end", "night_entity", i.key] : i.key ? [i.key] : []));
+  const keys = items.flatMap((i) => (i.kind ===
+    "night" ? ["sleep_start", "sleep_end", "night_entity", i.key] : i.kind === "motion" ? [i.key, "motion_ends_screensaver"] : i.key ? [i.key] : []));
   return [...new Set(keys)].filter((k) => !PER_PANEL.test(k) && k !== "live_view_allowed");
 };
 export const COPIED_KEYS = keysOf(COPIED.flatMap((s) => s.items));
@@ -581,6 +582,22 @@ export class BrilliantKioskSettings extends Base {
       const all = state?.attributes.options || [];
       const offered = row.item.listed ? Object.keys(given).filter((o) => all.includes(o)) : all;
       setOptions(select, offered.map((o) => [o, given?.[o] || o]), value);
+    };
+  }
+
+  /* What movement brings up: motion_shows and motion_ends_screensaver as one choice. */
+  make_motion(row) {
+    const select = h("select", { id: row.rowId });
+    select.onchange = () => {
+      const stay = select.value === PHOTOS_STAY;
+      if ((stay || select.value === "kiosk") && this.panels[this.device].motion_ends_screensaver)
+        this.save("motion_ends_screensaver", stay ? "off" : "on");
+      this.save(row.item.key, stay ? "kiosk" : select.value);
+    };
+    row.controls.append(select);
+    return (_value, v, state) => {
+      const all = [...(state?.attributes.options || []), ...(v.motion_ends_screensaver && photosShow(v) ? [PHOTOS_STAY] : [])];
+      setOptions(select, Object.entries(row.item.options).filter(([o]) => all.includes(o)), broughtUp(v));
     };
   }
 
@@ -1252,7 +1269,7 @@ export class BrilliantKioskSettings extends Base {
   /* Say it at each row of this setting: which of them is in sight can change meanwhile. */
   tell(device, key, text, bad, insteadOf) {
     if (device !== this.device) return;
-    const shown = /^(sleep_start|sleep_end|night_entity)$/.test(key) ? "night_source" : key;
+    const shown = /^(sleep_start|sleep_end|night_entity)$/.test(key) ? "night_source" : key === "motion_ends_screensaver" ? "motion_shows" : key;
     for (const row of this.rows)
       if (row.item.key === shown && (!insteadOf || row.note.textContent === insteadOf)) this.say(row, text, bad);
   }
@@ -1542,6 +1559,9 @@ export class BrilliantKioskSettings extends Base {
         const options = k === "motion_shows" && this._hass.states[this.panels[target][k]]?.attributes?.options;
         return [k, options && !options.includes(want) ? "kiosk" : want];
       });
+    // There it opens them over photos too, as this panel's choice did in the end.
+    if (mine.motion_shows === "screensaver_then_kiosk" && all.some(([k, want]) => k === "motion_shows" && want === "kiosk"))
+      for (const pair of all) if (pair[0] === "motion_ends_screensaver") pair[1] = "on";
     const nested = new Set(items.filter((i) => i.under).map((i) => i.key));
     return { all, offs: all.filter(([k, want]) => nested.has(k) && want === "off") };
   }
