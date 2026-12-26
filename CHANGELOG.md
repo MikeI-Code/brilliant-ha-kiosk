@@ -12,6 +12,11 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+### Added
+- **Check for updates button** on each panel's device in Home Assistant (integration). It looks for
+  new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
+  of the integration too. It installs nothing.
+
 ## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
 
 The Brilliant Kiosk integration v0.5.6 installs it.

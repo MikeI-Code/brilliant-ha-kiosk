@@ -359,7 +359,7 @@ room is not known is called *Brilliant kiosk \<host\>*; entries made earlier as 
 name yourself; entity ids do not change): binary sensors for each kiosk service
 (`ha-kiosk`, display and bridge enabled by default, the others disabled), sensors for kiosk
 version, install state, memory used and load (load disabled by default), numbers for **Dim level**
-and **Minimum level**, a **Release channel** select, buttons (**Restart kiosk**, **Reboot panel**,
+and **Minimum level**, a **Release channel** select, buttons (**Check for updates**, **Restart kiosk**, **Reboot panel**,
 and disabled by default: **Restart voice**, **Reapply kiosk**, **Roll back kiosk**; the last two
 only with Manage installs) and an **update** entity.
 
@@ -377,6 +377,7 @@ The full list, on the device **"\<Room\> Brilliant kiosk"**:
 | Swap service, Voice service, Intercom service, Capture service | binary sensors (diagnostic, running) | disabled | The optional services. |
 | Dim level | number (config), 0-15 | enabled | `DIM_LEVEL` in `kiosk.env`; writing it restarts the display service. |
 | Minimum level | number (config), 0-15 | enabled | `MIN_LEVEL` in `kiosk.env`; writing it restarts the display service. |
+| Check for updates | button (config) | enabled | Looks for new kiosk releases now (one check covers all panels) and has the Marketplace look for a new version of this integration. Installs nothing. |
 | Restart kiosk | button | enabled | Restarts `ha-kiosk.service`. |
 | Reboot panel | button (config) | enabled | Reboots the panel. |
 | Restart voice | button | disabled | Restarts `ha-kiosk-voice.service`. |
@@ -492,6 +493,7 @@ every poll.
 The **GitHub releases** list is refreshed every **6 hours** by one coordinator shared by all
 panels, with two anonymous API requests (the newest 30 releases and the release GitHub marks
 *Latest*, so the newest stable release is found however many nightlies were published since).
+The **Check for updates** button does it right away.
 Downloads are streamed and limited to 50 MiB.
 
 If the panel cannot be reached its entities become unavailable (one log line, and one when it is

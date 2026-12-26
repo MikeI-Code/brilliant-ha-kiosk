@@ -181,6 +181,9 @@
       }
     },
     "button": {
+      "check_for_updates": {
+        "name": "Check for updates"
+      },
       "restart_kiosk": {
         "name": "Restart kiosk"
       },
@@ -257,6 +260,9 @@
     },
     "checksum_mismatch": {
       "message": "The bundle did not match its checksum: {error}"
+    },
+    "marketplace_check_failed": {
+      "message": "The kiosk releases were checked, but the Marketplace could not check for a new version of this integration. Look in Settings > Marketplace."
     },
     "release_error": {
       "message": "Could not fetch the kiosk release: {error}"

@@ -1,6 +1,7 @@
 {
   "entity": {
     "button": {
+      "check_for_updates": { "default": "mdi:update" },
       "restart_kiosk": { "default": "mdi:restart" },
       "restart_voice": { "default": "mdi:microphone-message" },
       "reboot": { "default": "mdi:restart-alert" },
