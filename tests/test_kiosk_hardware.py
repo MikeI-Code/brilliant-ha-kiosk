@@ -569,7 +569,6 @@ brilliant_screen_on() { return 1; }
 motion_signal() { got=0; }
 motion_wake_allowed() { return 1; }
 presence_signal() { got=0; }
-movement_is_use() { return 1; }
 HOLD_LOOK=1000      # one wait for the whole hold
 exec 3< "$2"
 """

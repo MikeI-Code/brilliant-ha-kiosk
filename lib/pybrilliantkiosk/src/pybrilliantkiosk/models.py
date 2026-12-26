@@ -36,7 +36,7 @@ OVERRIDE_KEYS: tuple[str, ...] = (
     "DAY_LEVEL",
     "IDLE_BRIGHTNESS",
     "MOTION_SHOWS",
-    "CONTROLS_STAY",
+    "MOTION_KEEPS_OPEN",
     "MOTION_STAY_SCORE",
     "SLEEP_START",
     "SLEEP_END",

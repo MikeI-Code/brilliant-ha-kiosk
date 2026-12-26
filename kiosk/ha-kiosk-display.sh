@@ -77,7 +77,7 @@ MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # MOTION_STAY_SECS and MOTION_HOLD_SECS where the faceplate records no motion score).
 # A screensaver that motion lit goes back to the idle screen MOTION_CLEAR_SECS after the last
 # movement. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
-# where movement may open it, that time starts again with every movement (movement_is_use).
+# with MOTION_KEEPS_OPEN=1, that time starts again with every movement.
 whole() {  # whole <value> <default>: a plain whole number (08 is eight), else the default
     case "$1" in ''|*[!0-9]*|??????*) echo "$2"; return ;; esac
     wn=${1#"${1%%[!0]*}"}; echo "${wn:-0}"
@@ -124,12 +124,11 @@ SAVER=""
 case "$MOTION_SHOWS" in
     screensaver|screensaver_then_kiosk) if [ "$SCREENSAVER" = 1 ]; then SAVER=photos; else SAVER=dim; fi ;;
 esac
-# CONTROLS_STAY: what keeps the kiosk UI up. movement (default) = a touch or movement, where
-# movement may open it (movement_is_use); timer = a touch only. With timer it can close in front
-# of someone who is moving, so movement in the first MOTION_SCREENSAVER_GRACE seconds after that
-# opens nothing (just_closed). Where movement never opens the kiosk UI there is nothing to choose.
-CONTROLS_STAY=${CONTROLS_STAY:-movement}
-[ "$MOTION_SHOWS" = screensaver ] && CONTROLS_STAY=movement
+# MOTION_KEEPS_OPEN: 1 (default) = movement keeps the kiosk UI up as a touch does, whatever opened
+# it: MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 = only a touch does. It can
+# then close in front of someone who is moving, so movement in the first
+# MOTION_SCREENSAVER_GRACE seconds after that opens nothing (just_closed).
+MOTION_KEEPS_OPEN=${MOTION_KEEPS_OPEN:-1}
 MOTION_SCREENSAVER_GRACE=$(whole "$MOTION_SCREENSAVER_GRACE" 60)
 STAGED=$SAVER; [ "$IDLE_BRIGHTNESS" != 100 ] && STAGED=1
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
@@ -405,7 +404,7 @@ motion_wake_allowed() {  # motion_wake_allowed <idle state>
     case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
     wake_ok=1
 }
-# CONTROLS_STAY=timer: did the kiosk UI close less than MOTION_SCREENSAVER_GRACE seconds ago?
+# MOTION_KEEPS_OPEN=0: did the kiosk UI close less than MOTION_SCREENSAVER_GRACE seconds ago?
 CLOSED_AT=""
 just_closed() {
     [ -n "$CLOSED_AT" ] || return 1
@@ -504,18 +503,9 @@ saver_stage() {
     fi
     return 0
 }
-# Does movement keep the kiosk UI up? Where it may open it too: not where MOTION_SHOWS has it light
-# only the screensaver (by day; at night the time is NIGHT_WAKE_SECS whatever it shows), nor where
-# it leaves the photo screensaver alone, which would then never get its turn in a busy room.
-movement_is_use() {
-    [ "$CONTROLS_STAY" != timer ] || return 1
-    if [ -n "$SAVER" ]; then [ "$MOTION_SHOWS" = screensaver_then_kiosk ] || is_night || return 1
-    elif [ "$MOTION_ENDS_SCREENSAVER" != 1 ] && [ "$(idle_state)" = photos ]; then return 1; fi
-    motion_wake_allowed ""
-}
 # Waits until the kiosk UI has gone unused for the hold. A touch, a wake request (where no touch
-# event comes with it, the i350) and movement that counts start the hold again. It is looked at
-# every HOLD_LOOK seconds, so the UI can stay that much longer.
+# event comes with it, the i350) and, with MOTION_KEEPS_OPEN=1, movement start the hold again.
+# It is looked at every HOLD_LOOK seconds, so the UI can stay that much longer.
 HOLD_LOOK=5
 stay_while_used() {
     presence_signal; used=$got; left=$hold
@@ -523,7 +513,7 @@ stay_while_used() {
         look=$HOLD_LOOK; [ "$look" -le "$left" ] || look=$left
         if touched_within "$look"; then left=$hold; else left=$((left - look)); fi
         wake_signal; [ "$got" = "$wake_at" ] || { wake_at=$got; left=$hold; }
-        movement_is_use || continue
+        [ "$MOTION_KEEPS_OPEN" = 1 ] || continue
         presence_signal; [ "$got" = "$used" ] || { used=$got; left=$hold; }
     done
 }
@@ -560,7 +550,7 @@ while true; do
     case "$cur:$SCREENSAVER:$SAVER" in photos:*|dimmed:1:*|*:photos) build_photos ;; esac
     set_state "$cur"
     PHOTOS_SINCE=$(date +%s)
-    CLOSED_AT=""; [ "$CONTROLS_STAY" = timer ] && CLOSED_AT=$PHOTOS_SINCE
+    CLOSED_AT=""; [ "$MOTION_KEEPS_OPEN" = 1 ] || CLOSED_AT=$PHOTOS_SINCE
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     # wake_at is not read again here: a request made while the screen was going idle still
     # wakes it on the first pass below.

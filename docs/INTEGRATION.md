@@ -390,7 +390,7 @@ installed tool so a newer bundle can add keys):
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
-IDLE_BRIGHTNESS MOTION_SHOWS CONTROLS_STAY MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
+IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
 NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY LOAD_ENTITIES GESTURE_LIGHTS ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
@@ -483,10 +483,9 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/display_state` | kiosk | `display_state`: `awake`, `photos`, `dim`, `asleep`, `unknown` (`asleep` also by day with `IDLE_BRIGHTNESS=0`; a dimmed idle screen is `photos` or `dim`) | |
 | `sensor/backlight` (diagnostic) | kiosk | `backlight` 0-15 | |
 | `sensor/room_light` (%) | kiosk | `room_light` | |
-| `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF`, not retained (as every `<key>/set` below) |
+| `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `motion_keeps_open`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF`, not retained (as every `<key>/set` below) |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `number/idle_brightness` (config, 0-100 %) | kiosk | `idle_brightness`: `IDLE_BRIGHTNESS` as the display service reads a line that `ha-kiosk-setup` or the bridge wrote (100 when unset or not a number) | `idle_brightness/set` number |
-| `select/controls_stay` (config) | kiosk | `controls_stay`: `movement`, `timer` (`movement` when unset or anything else) | `controls_stay/set` an option |
 | `select/motion_shows` (config) | kiosk | `motion_shows`: `kiosk`, `screensaver`, `screensaver_then_kiosk` (`kiosk` when unset or anything else) | `motion_shows/set` an option |
 | `number/motion_stay_score` "Kiosk motion strength" (config, 15-100) | kiosk | `motion_stay_score`: `MOTION_STAY_SCORE` as the display service reads a line that `ha-kiosk-setup` or the bridge wrote (60 when unset or not a number, 15 or 100 when out of range) | `motion_stay_score/set` number |
 | `text/sleep_start` "Night start", `text/sleep_end` "Night end" (config, pattern `([01][0-9]\|2[0-3]):[0-5][0-9]`) | kiosk | same name: `SLEEP_START` / `SLEEP_END` (21:00 / 06:30 when unset); not published while the setting is not `HH:MM` | `<key>/set` `HH:MM` |
@@ -623,10 +622,10 @@ and a retained command is ignored (it used to be applied at every reconnect):
 | `<base>/night_mode/set` | `ON`/`OFF` | `NIGHT_MODE="1"`/`"0"` |
 | `<base>/motion_wake/set` | `ON`/`OFF` | `MOTION_WAKE="day"`/`"off"` (`"always"` for `ON` while the setting is `always`) |
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
+| `<base>/motion_keeps_open/set` | `ON`/`OFF` | `MOTION_KEEPS_OPEN="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/idle_brightness/set` | number | `IDLE_BRIGHTNESS="<0-100>"` (clamped, whole) |
-| `<base>/controls_stay/set` | `movement`/`timer` | `CONTROLS_STAY="<option>"`; anything else is refused (`not_an_option`) |
 | `<base>/motion_shows/set` | `kiosk`/`screensaver`/`screensaver_then_kiosk` | `MOTION_SHOWS="<option>"`; anything else is refused (`not_an_option`) |
 | `<base>/motion_stay_score/set` | number | `MOTION_STAY_SCORE="<15-100>"` (clamped, whole); the display service is not restarted |
 | `<base>/sleep_start/set`, `<base>/sleep_end/set` | `HH:MM` | `SLEEP_START="<HH:MM>"` / `SLEEP_END="<HH:MM>"`; anything but two digits, a colon and two digits within 00:00-23:59 is refused (`not_a_time`) |
@@ -658,11 +657,11 @@ ones above, which were hand-written until they became its first lines, and these
 
 | Key (`<base>/<key>/set`) | Entity | Setting | Accepted | Applied by |
 |---|---|---|---|---|
-| `screensaver`, `night_mode`, `motion_ends_screensaver`, `smart_dim`, `night_tint` | switch | `SCREENSAVER`, `NIGHT_MODE`, `MOTION_ENDS_SCREENSAVER`, `SMART_DIM`, `NIGHT_TINT` | `ON`/`OFF` | restart `ha-kiosk-display` |
+| `screensaver`, `night_mode`, `motion_ends_screensaver`, `motion_keeps_open`, `smart_dim`, `night_tint` | switch | `SCREENSAVER`, `NIGHT_MODE`, `MOTION_ENDS_SCREENSAVER`, `MOTION_KEEPS_OPEN`, `SMART_DIM`, `NIGHT_TINT` | `ON`/`OFF` | restart `ha-kiosk-display` |
 | `motion_wake` | switch | `MOTION_WAKE` (the on/off side of `motion_wake_mode`) | `ON` (keeps `always`, else writes `day`)/`OFF` (writes `off`) | restart `ha-kiosk-display` |
 | `day_level`, `idle_brightness` | number | `DAY_LEVEL`, `IDLE_BRIGHTNESS` | 1-15, 0-100 | restart `ha-kiosk-display` |
 | `motion_stay_score`, `night_tint_strength` | number | `MOTION_STAY_SCORE`, `NIGHT_TINT_STRENGTH` | 15-100, 10-100 | nothing (read from the files while running) |
-| `motion_shows`, `controls_stay`, `night_source`, `text_scale`, `tab_labels` | select | `MOTION_SHOWS`, `CONTROLS_STAY`, `NIGHT_SOURCE`, `TEXT_SCALE`, `TAB_LABELS` | the options above | restart `ha-kiosk-display` |
+| `motion_shows`, `night_source`, `text_scale`, `tab_labels` | select | `MOTION_SHOWS`, `NIGHT_SOURCE`, `TEXT_SCALE`, `TAB_LABELS` | the options above | restart `ha-kiosk-display` |
 | `theme` | select | `UI_THEME` | `default`/`black`/`monochrome`/`midnight`/`forest`/`dusk`/`light`/`almond`/`custom` | nothing (the UI reads both files every 5 s) |
 | `custom_theme` | text | `UI_STYLE` | the custom theme (`native/Style.mjs`): `bg` with a color or a gradient, `card`, `border`, `accent`, `text`, `dim`, `green`, `red`, `blue`, `orange` with a color, `radius`, `gap`, `line` with a number, `sky off`, each once, `; ` between them, or empty; anything else is refused, `not_a_style` | nothing (as `theme`) |
 | `faceplate_color` | select | `FACEPLATE_COLOR` | `white`/`ivory`/`light_almond`/`silver`/`gray`/`black` | none: only the page in Home Assistant reads it |

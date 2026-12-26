@@ -52,18 +52,9 @@ export function hexColor(text) {
 /** Whether the panel can tell strong from slight movement. */
 export const measuresStrength = (v) =>
   v.motion_strength !== undefined ? v.motion_strength === "on" : v.panel_generation !== "i.MX6";
-/* Movement never opens the controls, so it does not keep them open either. */
-const neverOpens = (v) =>
-  noMotion(v) ||
-  (v.motion_shows === "screensaver" && "Movement only brings up the photos, never the controls.") ||
-  ((v.motion_shows === "kiosk" || !v.motion_shows) &&
-    v.screensaver === "on" &&
-    off(v, "motion_ends_screensaver") &&
-    !(Number(v.idle_brightness) < 100) &&
-    !(v.night_mode === "on" && v.motion_wake_mode === "always") &&
-    "Movement leaves photos that are showing alone, so it never opens the controls.");
-/** Whether movement at night keeps the controls open, as a touch does. */
-const nightMovement = (v) => v.motion_wake_mode === "always" && v.controls_stay !== "timer";
+/** Whether movement keeps the controls open, as a touch does. */
+const moving = (v) => v.motion_keeps_open !== "off";
+const nightLabel = (v) => `After a touch${moving(v) ? " or movement" : ""} at night, stay on for`;
 const notStaged = (v) =>
   noMotion(v) ||
   (v.motion_shows !== "screensaver_then_kiosk" && "Only for the choice that shows the photos first and then the controls.");
@@ -169,21 +160,20 @@ export const SECTIONS = [
         only: (v) => v.motion_shows === "kiosk",
       },
       {
-        key: "controls_stay", unused: neverOpens,
-        label: "Keep the controls open",
-        under: 1,
-        only: (v) => v.motion_shows !== "screensaver",
-        options: { movement: "While there's movement", timer: "For a set time after the last touch" },
-        hint: (v) =>
-          v.controls_stay === "timer"
-            ? "They close even if someone is still moving. Movement is then ignored for a minute, so they don't open again at once."
-            : "They close once nobody has touched the screen or moved for the set time. Any movement counts, however slight.",
+        key: "motion_keeps_open",
+        label: "Motion detected keeps the controls open",
+        hint: stayStory,
       },
       {
         key: "motion_clear_secs",
         kind: "duration",
         label: "Count the room as empty after",
-        hint: "How long after the last movement Home Assistant's Motion sensor changes to \"no motion\". If movement lit up the photos, the screen also goes back to dim or off.",
+        hint: (v) =>
+          "For Home Assistant's Motion sensor: how long after the last movement it changes to \"no motion\"." +
+          (v.motion_wake_mode === "off" || !v.motion_shows || v.motion_shows === "kiosk"
+            ? ""
+            : " Photos that movement lit go away then too.") +
+          " It doesn't change how long the controls stay open.",
       },
     ],
   },
@@ -222,9 +212,10 @@ export const SECTIONS = [
         key: "idle_dim_secs",
         kind: "duration",
         label: "Start Screensaver after…",
-        hint:
-          "How long after the last touch the panel goes from the controls to the screensaver (or dims, if Screensaver " +
-          "is off). Night wake time is used instead at night.",
+        hint: (v) =>
+          `How long after the last touch${moving(v) ? " or movement" : ""} the controls close and the ` +
+          `${off(v, "screensaver") ? "screen dims" : "screensaver starts"}.` +
+          (off(v, "night_mode") ? "" : " At night, the time under Night Mode is used instead."),
       },
       {
         key: "screensaver",
@@ -440,10 +431,17 @@ export const SECTIONS = [
     title: "Night Mode",
     icon: "M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z",
     items: [
-      { key: "night_mode", hint: "Turns the screen off at night. A touch wakes it." },
+      { key: "night_mode", 
+        hint: (v) =>
+          `Turns the screen off at night. A touch ${v.motion_wake_mode === "always" ? "or movement wakes" : "wakes"} it.` },
       { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
       { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch at night, stay on for", under: 1,
-        name: (v) => (nightMovement(v) ? "After a touch or movement at night, stay on for" : "After a touch at night, stay on for") },
+        name: nightLabel,
+        hint: (v) =>
+          "How long the screen stays on at night before it turns off again. " +
+          (moving(v)
+            ? "Every touch or movement starts the time over."
+            : "Every touch starts the time over; movement does not.") },
       { key: "night_tint", unused: noNight, under: 1 },
       { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "Night red tint is off."), under: 2 },
     ],
@@ -464,32 +462,41 @@ export const SECTIONS = [
   },
 ];
 
+/* How long the controls stay, and where those times are set. */
+export function stayStory(v) {
+  const night = v.night_mode !== "off";
+  const day = mmss(Number(v.idle_dim_secs) || 300);
+  return (
+    `They close ${day} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
+    (night ? ` (${mmss(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
+    (moving(v) || v.motion_wake_mode === "off"
+      ? ""
+      : "Movement is then ignored for a minute, so they don't open again at once. ") +
+    'To change the time, use "Start Screensaver after…" under Screen & Screensaver' +
+    (night ? `, and "${nightLabel(v)}" under Night Mode.` : ".")
+  );
+}
+
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
-  const night = v.motion_wake_mode === "always" && v.night_mode === "on";
-  const moving = v.controls_stay !== "timer";
-  const back =
-    `They ${moving ? "stay while there is movement and " : ""}close ${mmss(Number(v.idle_dim_secs) || 300)} after ` +
-    `the last touch${moving ? " or movement" : ""}` +
-    (night ? ` (${mmss(Number(v.night_wake_secs) || 180)} at night).` : ".");
   if (v.motion_shows === "kiosk" || !v.motion_shows) {
     const photos = v.screensaver === "on" && !(Number(v.idle_brightness) < 100);
     if (photos && v.motion_ends_screensaver === "off")
       return "Movement leaves photos that are showing alone (see the switch below); a touch opens the controls.";
-    return `Any movement opens the controls. ${back}`;
+    return "Any movement opens the controls.";
   }
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
   if (v.motion_shows === "screensaver") return `Any movement lights ${lit}. A touch opens the controls.`;
   if (!measuresStrength(v))
     return (
       `Any movement lights ${lit}. This panel does not report how strong a movement is, so it opens the ` +
-      `controls after ${mmss(HOLD_SECS + Math.max(1, Number(v.motion_strong_secs) || 1))} of movement without a break. ${back}`
+      `controls after ${mmss(HOLD_SECS + Math.max(1, Number(v.motion_strong_secs) || 1))} of movement without a break.`
     );
   const secs = Number(v.motion_strong_secs);
   const hold = secs ? `stays at strength ${v.motion_stay_score} or more for ${mmss(secs)}` : `reaches strength ${v.motion_stay_score}`;
   return (
     `Any movement lights ${lit}. The controls open once the movement ${hold}: both sliders below ` +
-    `count together. ${back}`
+    "count together."
   );
 }
 

@@ -284,7 +284,8 @@ SETTINGS = (
                   "the screen only dims, to Dimmed brightness.")),
     _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
             default="1",
-            says=("Turns the screen off during the night hours; a touch wakes it. Off: the panel behaves as by "
+            says=("Turns the screen off during the night hours; a touch wakes it, and so does movement if Motion "
+                  "wake mode is always. Off: the panel behaves as by "
                   "day around the clock.")),
     _switch("motion_wake", "MOTION_WAKE", "Motion wake", "mdi:motion-sensor", (DISPLAY_UNIT,),
             alias="motion_wake_mode",
@@ -313,11 +314,11 @@ SETTINGS = (
             says=("What movement brings up. kiosk: the controls at once. screensaver: the photos, until you "
                   "touch the screen. screensaver_then_kiosk: the photos, then the controls once a movement is "
                   "strong for long enough.")),
-    _select("controls_stay", "CONTROLS_STAY", "Controls stay open", "mdi:timer-lock-open-outline",
-            ("movement", "timer"), "movement", (DISPLAY_UNIT,),
-            says=("What keeps the controls open. movement: they close once nobody has touched the screen or "
-                  "moved for the set time. timer: they close that long after the last touch, even if someone is "
-                  "moving. Matters only where movement can open the controls.")),
+    _switch("motion_keeps_open", "MOTION_KEEPS_OPEN", "Motion keeps controls open",
+            "mdi:timer-lock-open-outline", (DISPLAY_UNIT,), default="1",
+            says=("On: the controls stay open while someone is moving, however they were opened. Off: they "
+                  "close a set time after the last touch, even if someone is moving. The times are "
+                  "Screensaver after and Night wake time.")),
     # No restart: that shows the kiosk UI for IDLE_DIM_SECS first, so a new value could not be
     # tried by walking up for minutes. The display service reads it whenever it judges a movement.
     _number("motion_stay_score", "MOTION_STAY_SCORE", "Kiosk motion strength", "mdi:motion-sensor",
@@ -385,11 +386,13 @@ SETTINGS = (
                   "status on Home and the doorbell pop-up stay.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Screensaver after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
-            says=("How long after the last touch the panel goes from the controls to the screensaver (or dims, "
-                  "if Screensaver is off). Night wake time is used instead at night.")),
+            says=("How long after the last touch the controls close and the screensaver starts (or the screen "
+                  "dims, if Screensaver is off). Movement counts like a touch if Motion keeps controls "
+                  "open is on. Night wake time is used instead at night.")),
     _number("night_wake_secs", "NIGHT_WAKE_SECS", "Night wake time", "mdi:timer-sand",
             5, 3600, 180, "s", (DISPLAY_UNIT,),
-            says=("How long the screen stays on after it is woken during the night.")),
+            says=("How long the screen stays on at night after the last touch. Movement counts like a touch "
+                  "if Motion keeps controls open is on.")),
     _number("dim_level", "DIM_LEVEL", "Dimmed brightness", "mdi:brightness-5",
             1, 15, 4, "", (DISPLAY_UNIT,),
             says=("How bright the screen is when it dims instead of showing photos, 1 to 15. Used by day only "

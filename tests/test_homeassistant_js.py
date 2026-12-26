@@ -28,7 +28,7 @@ ALL_ON = {
     "smart_dim": "on",
     "motion_wake_mode": "day",
     "motion_shows": "kiosk",
-    "controls_stay": "movement",
+    "motion_keeps_open": "on",
     "panel_generation": "i350",
     "kiosk_capture": "on",
     "capture_video": "on",
@@ -187,12 +187,6 @@ REASONS: list[tuple[str, dict[str, str], str]] = [
     ),
     ("motion_ends_screensaver", {}, ""),
     ("motion_ends_screensaver", {"motion_wake_mode": "off"}, "Movement never wakes"),
-    ("controls_stay", {"motion_wake_mode": "off"}, "Movement never wakes"),
-    ("controls_stay", {"motion_ends_screensaver": "off"}, "leaves photos that are showing alone"),
-    ("controls_stay", {"motion_shows": "screensaver"}, "never the controls"),
-    ("controls_stay", {"motion_ends_screensaver": "on"}, ""),
-    ("controls_stay", {"motion_ends_screensaver": "off", "motion_wake_mode": "always"}, ""),
-    ("controls_stay", {"motion_shows": "screensaver_then_kiosk"}, ""),
     ("motion_ends_screensaver", {"idle_brightness": "50"}, "below 100 %"),
     ("capture_video", {"kiosk_capture": "off"}, "Recording at the panel is off"),
     ("capture_hide_tab", {"kiosk_capture": "off"}, "Recording at the panel is off"),
@@ -277,18 +271,10 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
         ({"motion_ends_screensaver": "off"}, "leaves photos that are showing alone"),
         (
             {"motion_ends_screensaver": "on"},
-            "opens the controls. They stay while there is movement and close 5:00",
+            "Any movement opens the controls.",
         ),
         ({"motion_shows": "screensaver", "screensaver": "off"}, "lights the dimmed screen"),
         ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 0:03"),
-        (
-            {"motion_shows": "screensaver_then_kiosk", "controls_stay": "timer"},
-            "They close 5:00 after the last touch.",
-        ),
-        (
-            {"motion_shows": "screensaver_then_kiosk", "motion_wake_mode": "always"},
-            "close 5:00 after the last touch or movement (3:00 at night)",
-        ),
         (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
             "after 0:15 of movement without a break",
@@ -301,6 +287,38 @@ def test_the_page_says_how_the_controls_open(
     numbers = {"motion_stay_score": "60", "motion_strong_secs": "3", "night_wake_secs": "180"}
     values = json.dumps({**ALL_ON, "idle_dim_secs": "300", **numbers, **change})
     assert says in _node(tmp_path, "brilliant-kiosk-rules", f"m.motionStory({values})")
+
+
+@pytest.mark.parametrize(
+    ("key", "change", "says"),
+    [
+        ("idle_dim_secs", {}, "last touch or movement the controls close"),
+        ("idle_dim_secs", {"motion_wake_mode": "off"}, "last touch or movement the controls"),
+        ("idle_dim_secs", {"motion_keeps_open": "off"}, "last touch the controls close"),
+        ("idle_dim_secs", {"screensaver": "off"}, "the screen dims."),
+        ("night_mode", {"motion_wake_mode": "day"}, "A touch wakes it."),
+        ("night_mode", {"motion_wake_mode": "always"}, "A touch or movement wakes it."),
+        ("night_wake_secs", {}, "Every touch or movement starts"),
+        ("night_wake_secs", {"motion_keeps_open": "off"}, "movement does not"),
+        ("motion_keeps_open", {}, "close 5:00 after the last touch or movement"),
+        ("motion_keeps_open", {}, '"After a touch or movement at night, stay on for"'),
+        ("motion_keeps_open", {"motion_keeps_open": "off"}, "(3:00 at night). Movement is then"),
+        (
+            "motion_keeps_open",
+            {"motion_keeps_open": "off"},
+            '"After a touch at night, stay on for"',
+        ),
+        ("motion_keeps_open", {"night_mode": "off"}, "under Screen & Screensaver."),
+        ("motion_clear_secs", {"motion_shows": "screensaver"}, "Photos that movement lit"),
+        ("motion_clear_secs", {}, 'to "no motion". It doesn\'t change how long the controls'),
+    ],
+)
+def test_the_page_says_whether_movement_counts_like_a_touch(
+    tmp_path: Path, key: str, change: dict[str, str], says: str
+) -> None:
+    values = json.dumps({**ALL_ON, **change})
+    code = f"m.SECTIONS.flatMap((s) => s.items).find((i) => i.key === {key!r}).hint({values})"
+    assert says in _node(tmp_path, "brilliant-kiosk-rules", code)
 
 
 def test_a_copy_turns_off_what_only_shows_as_off(tmp_path: Path) -> None:

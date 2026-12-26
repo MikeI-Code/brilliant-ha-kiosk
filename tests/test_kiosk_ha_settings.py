@@ -210,7 +210,7 @@ UNSET = {
     "day_level": "15",
     "idle_brightness": "100",
     "motion_shows": "kiosk",
-    "controls_stay": "movement",
+    "motion_keeps_open": "ON",
     "motion_stay_score": "60",
     "sleep_start": "21:00",
     "sleep_end": "06:30",
@@ -268,7 +268,7 @@ RUNS = {
     "day_level": [DISPLAY],
     "idle_brightness": [DISPLAY],
     "motion_shows": [DISPLAY],
-    "controls_stay": [DISPLAY],
+    "motion_keeps_open": [DISPLAY],
     "motion_stay_score": [],  # the display service reads it each time it judges a movement
     "sleep_start": [DISPLAY],
     "sleep_end": [DISPLAY],
