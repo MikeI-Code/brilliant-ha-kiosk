@@ -213,3 +213,23 @@ def test_strip_four_needs_no_slot_setting(slider: Any) -> None:
 def test_bad_slot_settings_are_setup_errors(slider: Any, slots: str) -> None:
     with pytest.raises(slider.SetupError):
         slider.slot_map_for({"SLIDER_SLOTS": slots}, [4])
+
+
+def test_a_load_brilliant_brings_back_is_noticed_without_a_reconnect(kiosk: Any) -> None:
+    """Brilliant can drop the peripheral of an always-on load, and bring it back when that changes."""
+    gangs = _gangs()
+    late = gangs.pop("gangbox_peripheral_1")
+    k = kiosk(gangs)
+    k.publish_discovery()
+    assert _lights(k).get("load_1") is None
+    k.c.published.clear()
+    k.next_diag = 0
+    k._poll()
+    assert _lights(k) == {}  # nothing changed: nothing is said again
+
+    k.control.gangs["gangbox_peripheral_1"] = {**late, "on": "1", "intensity": "500"}
+    k.next_diag = 0
+    k._poll()
+    light = _lights(k)["load_1"]
+    assert light is not None
+    assert light["name"] == "Wired light 2"

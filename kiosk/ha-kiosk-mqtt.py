@@ -112,7 +112,7 @@ def decode_shelly(value):
 
 def read(path, default=""):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read().strip()
     except OSError:
         return default
@@ -415,9 +415,7 @@ class KioskMqtt:
 
     def publish_privacy(self):
         """Mic / camera locks (ALLOW_MIC / ALLOW_CAMERA = 0, deny wins at install) and the group."""
-        deny = ("0", "off", "false", "no")
-        mic = str(self.env.get("ALLOW_MIC", "")).strip().lower() in deny
-        cam = str(self.env.get("ALLOW_CAMERA", "")).strip().lower() in deny
+        mic, cam = (common.denied(self.env.get(k)) for k in ("ALLOW_MIC", "ALLOW_CAMERA"))
         state = ("mic_and_camera_locked" if mic and cam else "mic_locked" if mic
                  else "camera_locked" if cam else "open")
         self._pub("privacy", state)
@@ -502,6 +500,14 @@ class KioskMqtt:
         if cmd.get("state") in ("ON", "OFF"):
             return {"on": cmd["state"] == "ON"}
         return {}
+
+    def _look_for_loads(self):
+        """Publish again when Brilliant added or dropped a load since the last look: it can drop
+        the peripheral of a load set to always-on, and bring it back when that is changed."""
+        before = self.peripherals, self.load_switchable, self.load_has_level
+        self._read_peripherals()
+        if before[0] and before != (self.peripherals, self.load_switchable, self.load_has_level):
+            self.publish_discovery()
 
     # ---------- state ----------
     def _pub(self, key, value):
@@ -635,6 +641,7 @@ class KioskMqtt:
                 print(f"mqtt: gangbox_peripheral_{n}: {e}", flush=True)
         if time.time() >= self.next_diag:
             self.next_diag = time.time() + int(self.env.get("DIAG_SECS", "60"))
+            self._look_for_loads()
             self._poll_diagnostics()
 
         # Motion: read the faceplate's PIR/motion detector directly (issue #16). Brilliant's own

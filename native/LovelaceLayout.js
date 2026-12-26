@@ -46,13 +46,16 @@ function kindFor(entity) {
 }
 
 // Returns {domain, service, data, target} for a perform-action / call-service tap action, or null.
+// target is what Home Assistant takes: {entity_id, device_id, area_id, floor_id, label_id}.
 function actionOf(card) {
     var t = card.tap_action;
     if (!t || (t.action !== "perform-action" && t.action !== "call-service")) return null;
     var svc = String(t.perform_action || t.service || "").split(".");
     if (svc.length !== 2) return null;
-    return { domain: svc[0], service: svc[1], data: t.data || t.service_data || null,
-             target: (t.target && t.target.entity_id) || (t.data && t.data.entity_id) || null };
+    var data = t.data || t.service_data || null;
+    var target = t.target && Object.keys(t.target).length ? t.target
+               : data && data.entity_id ? { entity_id: data.entity_id } : null;
+    return { domain: svc[0], service: svc[1], data: data, target: target };
 }
 
 // One card -> zero or more items (entities/grid/stack cards expand). Item = layout tile spec.
@@ -81,7 +84,7 @@ function itemsOf(card) {
     var act = actionOf(card);
     if (act) {
         var all = act.domain === "light" && act.service === "turn_off" &&
-                  (act.target === "all" || (act.target && act.target[0] === "all"));
+                  [].concat((act.target && act.target.entity_id) || [])[0] === "all";
         var kind = all ? "alloff" : "scene";
         return [{ type: kind, name: card.name || (all ? "All off" : ""), icon: stripMdi(card.icon) ||
                   (all ? "lightbulb-group-off-outline" : ""), size: sizeOf(card, kind), action: all ? undefined : act }];

@@ -41,19 +41,28 @@ import alsaaudio
 sys.path.insert(0, "/etc/ha-kiosk")
 
 ENV = os.environ
+_COMMON = None
 _TOPICS = None
+
+
+def _common():
+    """ha-kiosk-common.py, next to this file: what the kiosk services share."""
+    global _COMMON
+    if _COMMON is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _COMMON = mod
+    return _COMMON
 
 
 def _topics():
     """The shared record of published discovery configs (ha-kiosk-common.py, next to this file)."""
     global _TOPICS
     if _TOPICS is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _TOPICS = mod.DiscoveryTopics()
+        _TOPICS = _common().DiscoveryTopics()
     return _TOPICS
 RATE, WIDTH, CHANNELS = 16000, 2, 1
 CHUNK = 1024                                   # frames per mic chunk (64 ms)
@@ -590,7 +599,7 @@ def main():
     if ENV.get("KIOSK_VOICE", "0") != "1":
         log("KIOSK_VOICE is not 1; nothing to do")
         return 0
-    if ENV.get("ALLOW_MIC", "").strip().lower() in ("0", "off", "false", "no"):
+    if _common().denied(ENV.get("ALLOW_MIC")):
         log("microphone locked by ALLOW_MIC=0")
         return 0
     ha_host = urllib.parse.urlsplit(ENV.get("HA_URL", "")).hostname or ""

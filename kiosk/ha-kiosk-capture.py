@@ -66,9 +66,8 @@ def _topics():
     return _TOPICS
 RATE, CHUNK = 16000, 1024                      # 16 kHz mono S16_LE, 64 ms chunks
 PORT = int(ENV.get("CAPTURE_PORT", "10720"))
-_DENY = ("0", "off", "false", "no")
-MIC_DENIED = ENV.get("ALLOW_MIC", "").strip().lower() in _DENY        # privacy lock (deny wins)
-CAM_DENIED = ENV.get("ALLOW_CAMERA", "").strip().lower() in _DENY
+MIC_DENIED = common.denied(ENV.get("ALLOW_MIC"))       # privacy lock (deny wins)
+CAM_DENIED = common.denied(ENV.get("ALLOW_CAMERA"))
 AUDIO = not MIC_DENIED
 # The camera code below is for the i.MX6 (its capture driver and VPU encoders). On the i350 those do
 # not exist, so snapshots and video are refused there; voice clips work.
@@ -412,6 +411,10 @@ class Recorder:
                                        "source": source, "request_id": rid, "error": None,
                                        "media_id": media_id})
         except Exception as e:
+            if self.cancel_ev.is_set():        # it stopped because it was called off: not an error
+                log(f"{kind} cancelled")
+                self._set("idle")
+                return
             self.error = str(e)[:200]
             log(f"{kind} failed: {self.error}")
             self._set("error")

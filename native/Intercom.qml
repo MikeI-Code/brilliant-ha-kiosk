@@ -7,6 +7,7 @@ import "."
 Item {
     id: ic
     property string api: "http://127.0.0.1:10711"
+    property string press: ""                          // names one press: its release may arrive first
     property bool mic: false
     property bool talking: false
     property bool pressedDown: false
@@ -33,6 +34,8 @@ Item {
         x.send();
     }
 
+    function talk(on) { call("/talk?on=" + on + "&press=" + press); }
+
     Timer { interval: ic.pressedDown || ic.talking ? 1000 : (ic.mic ? 5000 : 30000); running: true; repeat: true; triggeredOnStart: true
             onTriggered: ic.call("/status") }
 
@@ -47,9 +50,9 @@ Item {
                color: ic.talking || ic.pressedDown ? "white" : Theme.textDim }
         MouseArea {
             anchors.fill: parent
-            onPressed: { ic.pressedDown = true; ic.call("/talk?on=1"); }
-            onReleased: { ic.pressedDown = false; ic.call("/talk?on=0"); }
-            onCanceled: { ic.pressedDown = false; ic.call("/talk?on=0"); }
+            onPressed: { ic.pressedDown = true; ic.press = Date.now() + "-" + Math.random(); ic.talk(1); }
+            onReleased: { ic.pressedDown = false; ic.talk(0); }
+            onCanceled: { ic.pressedDown = false; ic.talk(0); }
         }
     }
     Label {

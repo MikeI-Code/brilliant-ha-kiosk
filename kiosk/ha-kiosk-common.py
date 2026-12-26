@@ -5,6 +5,7 @@ Small things every reader and publisher needs to agree on:
 * ``parse_env``: how kiosk.env / overrides.env are read. The rules of parse_env in ha-kiosk-setup,
   which writes kiosk.env as ``KEY="value"`` (the setup tool also checks key names and a few value
   formats; this does not).
+* ``denied``: whether a privacy lock (ALLOW_MIC, ALLOW_CAMERA) is set.
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
@@ -26,7 +27,7 @@ except ImportError:                       # not on the panel; only a dev machine
     fcntl = None
 
 # The value rule is the one of BAD_VALUE in ha-kiosk-setup (which also rejects a single quote).
-BAD_VALUE = re.compile(r"[\"'`$\\\x00-\x1f\x7f]")
+BAD_VALUE = re.compile(r"[\"'`$\\\x00-\x1f\x7f\ufffd]")
 MAX_VALUE_LEN = 1024
 
 
@@ -61,9 +62,10 @@ def parse_env(text):
 def read_env(path):
     """The settings in one file ({} when it is missing or unreadable)."""
     try:
-        with open(path, encoding="utf-8") as f:
+        # A damaged byte becomes U+FFFD, which BAD_VALUE rejects: it costs its line, not the file.
+        with open(path, encoding="utf-8", errors="replace") as f:
             return parse_env(f.read())[0]
-    except (OSError, UnicodeDecodeError):
+    except OSError:
         return {}
 
 
@@ -77,6 +79,16 @@ def read_settings(paths=None):
     for path in paths or (KIOSK_ENV, OVERRIDES_ENV):
         out.update(read_env(path))
     return out
+
+
+# ---------- privacy locks ----------
+ALLOW_WORDS = ("", "1", "on", "true", "yes")
+
+
+def denied(value):
+    """True when a privacy lock (ALLOW_MIC, ALLOW_CAMERA) is set, to 0/off/false/no or to anything
+    else that is not a plain yes: someone who wrote "locked" there wants it locked."""
+    return str(value or "").strip().lower() not in ALLOW_WORDS
 
 
 # ---------- touchscreen ----------

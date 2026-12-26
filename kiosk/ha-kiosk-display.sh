@@ -113,6 +113,15 @@ set_gov() {
     for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do echo "$1" > "$g" 2>/dev/null; done
 }
 
+# The i.MX6's graphics speed, in 64ths. Brilliant's own app lowers it to 4 while its screen is idle
+# and raises it on use. The kiosk takes that app's place, often while it is idle, and at 4 a scroll
+# is drawn at 7 frames a second (at 16 and up: 30-50). Only ever raised: a faster chip stays as it is.
+GPU_SCALE=/sys/bus/platform/drivers/galcore/gpu3DClockScale
+raise_gpu() {
+    [ -w "$GPU_SCALE" ] || return 0
+    [ "$(tr -cd 0-9 < "$GPU_SCALE")" -ge 32 ] 2>/dev/null || echo 32 > "$GPU_SCALE" 2>/dev/null || :
+}
+
 # Current smart-dim levels ("<awake> <photos>"), or the fixed ones.
 levels() {
     if [ "$SMART_DIM" = 1 ] && [ -s "$STATE_DIR/levels" ]; then cat "$STATE_DIR/levels"
@@ -144,6 +153,7 @@ set_state() {  # set_state <awake|dim|photos|asleep>
         asleep) lvl=0;            gov=$CPU_SLEEP_GOV ;;
     esac
     set_gov "$gov"
+    [ "$1" = asleep ] || raise_gpu
     # State file first when going dark (so touches are swallowed), last when waking.
     [ "$1" != awake ] && echo "$1" > "$STATE_DIR/state"
     if [ "$lvl" -eq 0 ]; then
@@ -168,8 +178,26 @@ is_night() {
 # Never put the reader in the background and "wait" for it: the bash on the panels leaves a signal that
 # interrupts "wait" blocked, so only the first wake request would ever arrive. Other builds of the same
 # version (5.1.16) do not, so this only shows on a panel.
+# This read is also the main loop's only pause, so a touchscreen that cannot be read (missing at boot,
+# a wrong TOUCH_DEVICE) must not end it early: the time is slept, and the device looked for again on
+# the way.
+touch_said=
 touched_within() {
-    [ "$WAKE" = 0 ] && timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
+    tw_left=$1
+    while [ "$WAKE" = 0 ]; do
+        timeout "$tw_left" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
+        case $? in
+            0) touch_said=; return 0 ;;
+            124|137|143) touch_said=; return 1 ;;      # the time is up (coreutils, busybox)
+        esac
+        [ -n "$touch_said" ] || echo "display: cannot read the touchscreen ($TOUCH): looking for it again"
+        touch_said=1
+        tw_nap=$tw_left; [ "$tw_nap" -le 10 ] || tw_nap=10
+        sleep "$tw_nap"
+        TOUCH=${TOUCH_DEVICE:-$(find_touchscreen)}
+        tw_left=$((tw_left - tw_nap)); [ "$tw_left" -gt 0 ] || return 1
+    done
+    return 1
 }
 
 # True once after a wake request. One that came while the screen was changing state is kept until here.

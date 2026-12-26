@@ -48,8 +48,10 @@ HEARTBEAT = "/run/ha-kiosk/heartbeat.json"
 DISCOVERY_TOPICS = f"{VAR}/mqtt-discovery-topics"   # written by the services that publish discovery
 LOCK = "/run/ha-kiosk-setup.lock"
 LOG = f"{VAR}/setup.log"
+UNINSTALLER = "/run/ha-kiosk-uninstall.sh"          # the copy an uninstall runs: it deletes its own folder
 RESULT = "/run/ha-kiosk/setup-result.json"
 JOB = "ha-kiosk-setup-job"
+STOCK_UI = "switch_ui_app"
 # What a bug report needs after a failed install, when the kiosk itself may be gone again: a copy of
 # this tool and of brilliant_bus.py, and what was going on at the moment it failed. A copy, not
 # VAR/ha-kiosk-setup: that one marks the kiosk as installed.
@@ -119,7 +121,7 @@ def parse_env(text):
         if key not in KEYS and not any(p.fullmatch(key) for p in KEY_PATTERNS):
             errors.append(f"line {n}: unknown setting {key}")
             continue
-        if BAD_VALUE.search(val) or "'" in val:
+        if BAD_VALUE.search(val) or "'" in val or "\ufffd" in val:     # U+FFFD: bytes that are not text
             errors.append(f"line {n}: {key} contains a character that is not allowed (\" ' ` $ \\ or a control character)")
             continue
         if len(val) > 1024:
@@ -168,7 +170,7 @@ def sh(*cmd, check=True, timeout=110):
 
 def read(path, default=""):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read().strip()
     except OSError:
         return default
@@ -268,6 +270,28 @@ def mqtt_state(state):
 
 
 # ---------- activation ----------
+def run_script(args):
+    """Run a release's install-local.sh and log what it says. Its exit status, or None when it
+    did not finish in time or could not be run at all."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=400)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"install-local.sh: {type(e).__name__}: {e}")
+        return None
+    for line in (r.stdout + r.stderr).splitlines():
+        log(line)
+    return r.returncode
+
+
+def stock_ui():
+    """Start Brilliant's own UI. Whether it runs."""
+    try:
+        sh("systemctl", "enable", "--now", STOCK_UI, check=False)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"{STOCK_UI}: {type(e).__name__}: {e}")
+    return active(STOCK_UI)
+
+
 def activate(version, allow_offline=False):
     """Run the release's install-local.sh with the stored settings, then wait for the UI."""
     rdir = f"{REL}/{version}"
@@ -286,11 +310,9 @@ def activate(version, allow_offline=False):
     except OSError:
         pass
     write(f"{VAR}/state", "activating")
-    r = subprocess.run(args, capture_output=True, text=True, timeout=400)
-    for line in (r.stdout + r.stderr).splitlines():
-        log(line)
-    if r.returncode != 0:
-        return False, "install-local.sh failed"
+    code = run_script(args)
+    if code != 0:
+        return False, "install-local.sh " + ("did not finish" if code is None else "failed")
     # A cold start of the UI takes 10-20 s; give it CHECK_SECS after install-local.sh returns
     # (which can itself take 60-90 s when Brilliant's message bus is restarted).
     ready = time.time()
@@ -313,14 +335,36 @@ def restore_stock():
     """Hand the screen back to Brilliant's UI (code and settings stay)."""
     for script in (f"{ETC}/install-local.sh",) + tuple(f"{REL}/{v}/install-local.sh" for v in reversed(releases())):
         if os.path.isfile(script):
-            r = subprocess.run(["/bin/sh", script, "--uninstall"], capture_output=True, text=True, timeout=400)
-            if r.returncode == 0:
+            if run_script(["/bin/sh", script, "--uninstall"]) == 0:
                 return
-    sh("systemctl", "enable", "--now", "switch_ui_app", check=False)
+    if not stock_ui():
+        log(f"{STOCK_UI} does not run: start it with systemctl enable --now {STOCK_UI}")
 
 
-def switch_to(version, allow_offline):
-    """Activate `version`; on failure go back to the previous one, else to the stock UI."""
+def stored_settings():
+    """What the running version has: {file name: text, or None where there is none}."""
+    out = {}
+    for name, running in (("kiosk.env", f"{ETC}/kiosk.env"), ("token", f"{ETC}/token"),
+                          ("layout.json", f"{ETC}/native/layout.json")):
+        out[name] = next((text for text in (read(f"{CFG}/{name}", None), read(running, None))
+                          if text is not None), None)
+    return out
+
+
+def put_back(settings, going_back):
+    """The settings from before a failed install. A file there was none of goes only when an
+    earlier version runs again; else what was given is kept for the next `enable`."""
+    for name, text in settings.items():
+        path = f"{CFG}/{name}"
+        if text is not None:
+            write_secret(path, text + "\n")
+        elif going_back and os.path.isfile(path):
+            os.remove(path)
+
+
+def switch_to(version, allow_offline, before=None):
+    """Activate `version`; on failure go back to the previous one, else to the stock UI. `before`:
+    the stored_settings() to go back to with it."""
     prev = read(f"{VAR}/current")
     ok, why = activate(version, allow_offline)
     if ok:
@@ -338,7 +382,9 @@ def switch_to(version, allow_offline):
         return
     log(f"{version} did not come up ({why})")
     save_failure(version, why)              # before the rollback replaces what failed
-    if prev and prev != version and os.path.isdir(f"{REL}/{prev}"):
+    going_back = bool(prev and prev != version and os.path.isdir(f"{REL}/{prev}"))
+    put_back(before or {}, going_back)
+    if going_back:
         ok2, why2 = activate(prev, True)
         if ok2:
             write(f"{VAR}/state", "active")
@@ -411,6 +457,7 @@ def cmd_install(a):
     if not os.path.isdir(dest):
         os.replace(src, dest)
     shutil.rmtree(stage, ignore_errors=True)
+    before = stored_settings()
     if env_text is not None:
         write_secret(f"{CFG}/kiosk.env", render_env(env))
     elif not os.path.isfile(f"{CFG}/kiosk.env") and os.path.isfile(f"{ETC}/kiosk.env"):
@@ -427,7 +474,7 @@ def cmd_install(a):
         shutil.copy(a["layout"], f"{CFG}/layout.json")
     restore_keep()
     try:
-        switch_to(version, a.get("allow_offline", False))
+        switch_to(version, a.get("allow_offline", False), before)
     finally:
         prune()
 
@@ -494,14 +541,14 @@ def cmd_uninstall(a, purge=False):
     script = next((s for s in [f"{ETC}/install-local.sh"] + [f"{REL}/{v}/install-local.sh" for v in releases()]
                    if os.path.isfile(s)), None)
     if script:
-        tmp = "/run/ha-kiosk-uninstall.sh"
-        shutil.copy(script, tmp)            # it deletes the folder it lives in
-        r = subprocess.run(["/bin/sh", tmp, "--uninstall", "--purge"], capture_output=True, text=True, timeout=400)
-        for line in (r.stdout + r.stderr).splitlines():
-            log(line)
-        os.remove(tmp)
+        shutil.copy(script, UNINSTALLER)
+        done = run_script(["/bin/sh", UNINSTALLER, "--uninstall", "--purge"]) == 0
+        os.remove(UNINSTALLER)
     else:
-        sh("systemctl", "enable", "--now", "switch_ui_app", check=False)
+        done = False
+    if not done and not stock_ui():     # nothing more is removed: this tool has to stay to try again
+        raise Fail(EXIT["error"], f"Brilliant's UI did not start; not uninstalled. On the panel: "
+                                  f"systemctl enable --now {STOCK_UI}, then uninstall again")
     for path in (ETC, VAR):
         shutil.rmtree(path, ignore_errors=True)
     if purge or (os.path.isdir(KEEP) and not os.listdir(KEEP)):

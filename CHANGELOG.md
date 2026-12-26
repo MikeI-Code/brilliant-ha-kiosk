@@ -9,7 +9,41 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Nothing yet.
+### Fixed
+- **Scrolling was very slow on some panels.** Brilliant's app slows the graphics chip down while its
+  screen is idle. If the kiosk took over then, nothing sped it up again. The kiosk now raises the
+  speed to half when it is lower, and never lowers it.
+- **The screen could turn off a second after waking** when the touchscreen could not be read, for
+  example right after a restart. The kiosk now waits the normal time, and keeps looking for it.
+- **A swap file could fill the storage.** At least 200 MB now stay free. When there is no room for a
+  new size, the old file stays in use.
+- **A typo could leave the microphone, camera, alarm or locks open.** Only `0`, `off`, `false` and `no`
+  locked, so `ALLOW_MIC=locked` did not. Now anything but a clear yes locks. A typo in
+  `SECURITY_ACCESS` means view only.
+- **One damaged character in a settings file made the services ignore the whole file.** Now only its
+  line is skipped.
+- **A load changed from always-on to switchable** could stay without a light in Home Assistant until
+  MQTT reconnected. It is now noticed within a minute (`DIAG_SECS`).
+- **A problem with MQTT also stopped the Ring doorbell pop-up, the alarm and the locks.**
+- **The panel could show the wrong Ring alarm** when the account lists two base stations. It now shows
+  the one that reports a state.
+- **An alarm code entered while the alarm was already off** counted as right, whatever it was. It is
+  now refused.
+- **The intercom could stay on after a very short press**, when letting go arrived before the press.
+- **Smart dimming did nothing without Home Assistant's sun entity.** It now goes by the room's lights
+  or the light sensor.
+- **Some photos never appeared.** Different photos could get the same file name on the panel, for
+  example all names in Japanese. Each now has its own.
+- **A replaced photo kept showing the old picture.** The panel now checks 20 photos at each sync.
+- **Dashboard buttons ignored areas, floors, devices and labels**, and only acted on entities.
+- **The Music page loaded its pictures even when nobody looked at it**, on every panel at every
+  reconnect.
+- **The weather page could not be opened with `WEATHER_FX=off`.**
+- **Canceling a video clip was reported as an error.**
+- **A failed update kept the new settings** when it went back to the old version. The old settings
+  now come back too.
+- **Uninstalling said it worked even if Brilliant's screen did not come back.** It now says so, and
+  how to start it.
 
 ## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
 
