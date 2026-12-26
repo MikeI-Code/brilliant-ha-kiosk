@@ -419,7 +419,7 @@ export const SECTIONS = [
     items: [
       { key: "night_mode", hint: "Turns the screen off at night. A touch wakes it." },
       { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
-      { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch at night, stay on for", under: 1 },
+      { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch or movement at night, stay on for", under: 1 },
       { key: "night_tint", unused: noNight, under: 1 },
       { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "Night red tint is off."), under: 2 },
     ],
@@ -443,8 +443,10 @@ export const SECTIONS = [
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
   const night = v.motion_wake_mode === "always" && v.night_mode === "on";
+  const moving = v.motion_shows === "screensaver_then_kiosk";
   const back =
-    `They close ${mmss(Number(v.idle_dim_secs) || 300)} after the last touch` +
+    `They ${moving ? "stay while there is movement and " : ""}close ${mmss(Number(v.idle_dim_secs) || 300)} after ` +
+    `the last touch${moving ? " or movement" : ""}` +
     (night ? ` (${mmss(Number(v.night_wake_secs) || 180)} at night).` : ".");
   if (v.motion_shows === "kiosk" || !v.motion_shows) {
     const photos = v.screensaver === "on" && !(Number(v.idle_brightness) < 100);

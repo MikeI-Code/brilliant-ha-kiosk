@@ -273,7 +273,7 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
         ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 0:03"),
         (
             {"motion_shows": "screensaver_then_kiosk", "motion_wake_mode": "always"},
-            "5:00 after the last touch (3:00 at night)",
+            "close 5:00 after the last touch or movement (3:00 at night)",
         ),
         (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
