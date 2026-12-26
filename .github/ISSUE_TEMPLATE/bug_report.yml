@@ -1,0 +1,61 @@
+name: Bug report
+description: Something doesn't work, or an install or update failed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **This page is public.** Please look through anything you attach
+        before you submit it, and remove what you don't want to share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. A photo of the screen helps.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: |
+        In Home Assistant: **Settings > Devices & services > Brilliant Kiosk**, open the panel's
+        device, then **Download diagnostics**. Drag the file into this box.
+
+        If the first install failed, add the panel with **Install the kiosk now** unticked, then
+        do the same. From the command line: `scripts/report.sh panel1`.
+
+        The file has the panel's logs, its wired loads and what a failed install saw. Passwords,
+        tokens, addresses and entity names are removed, but the names you gave things can still
+        show up in a log line, so please check it.
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Kiosk version
+      description: The Kiosk version sensor in Home Assistant, or the release you tried to install.
+      placeholder: v1.7.3 or nightly-20261225
+    validations:
+      required: true
+  - type: dropdown
+    id: panel
+    attributes:
+      label: Panel
+      options:
+        - 1 gang
+        - 2 gang
+        - 3 gang
+        - 4 gang
+        - Plug-in
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: wiring
+    attributes:
+      label: What is wired to the panel?
+      description: Only for problems with lights or the slider strips.
+      placeholder: "Gang 1: always on, Hue bulbs. Gang 2: 3-way hallway light. Gang 3: dimmer."
+    validations:
+      required: false

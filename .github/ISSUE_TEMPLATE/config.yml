@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/MikeI-Code/brilliant-ha-kiosk/blob/main/docs/MANUAL.md#9-troubleshooting
+    about: Common problems and their fixes.
