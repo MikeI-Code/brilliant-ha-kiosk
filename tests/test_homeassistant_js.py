@@ -1955,5 +1955,5 @@ def test_the_night_has_no_column_while_night_mode_is_off(tmp_path: Path) -> None
         put("night_mode", "off");
         return [both.attributes, before, seen()];""",
     )
-    said = {"role": "group", "aria-label": "Close controls after"}
+    said = {"role": "group", "aria-label": "Close controls after:"}
     assert got == [said, [False, False], [False, True]]
