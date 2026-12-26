@@ -20,8 +20,7 @@ it keeps working as a light switch.**
   <img src="docs/images/saver.jpg" width="19%" alt="Screensaver with clock and local weather">
   <img src="docs/images/dim.png" width="19%" alt="Two-finger dimming with a live percentage readout">
 </p>
-<p align="center"><sub>Second row: Security (camera pictures blanked for this screenshot), Capture, the screensaver with local weather, and two-finger dimming.</sub></p>
-<p align="center"><sub>Control and configure every aspect of your panels in Home Assistant.</sub></p>
+<p align="center"><sub>Control and configure nearly every aspect of your panels in Home Assistant.</sub></p>
 <p align="center">
   <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch strips and camera picture">
   <img src="docs/images/ha-settings.png" width="33.8%" alt="Settings page of one panel in Home Assistant, with the Night Mode section open">
