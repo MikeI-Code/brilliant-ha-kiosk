@@ -118,9 +118,9 @@ class LoadControl:
             return {"device_id": b.device_id, "room": (room.value or "").strip() if room else ""}
         return self._with_bus(get)
 
-    def state(self):
-        """The load's state. An on/off load has no `intensity` variable (#31): it reads as 0 or 100 %."""
-        v = self._with_bus(lambda b: b.peripheral(LOAD).variables)
+    def state(self, peripheral=LOAD):
+        """A load's state. An on/off load has no `intensity` variable (#31): it reads as 0 or 100 %."""
+        v = self._with_bus(lambda b: b.peripheral(peripheral).variables)
         on = v["on"].value == "1"
         top = int(v["max_intensity_value"].value or 1000) if "max_intensity_value" in v else 1000
         has_level = "intensity" in v
@@ -131,8 +131,8 @@ class LoadControl:
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
-    def apply(self, req):
-        cur = self.state()
+    def apply(self, req, peripheral=LOAD):
+        cur = self.state(peripheral)
         values = {}
         if "toggle" in req:
             values["on"] = "0" if cur["on"] else "1"
@@ -151,8 +151,8 @@ class LoadControl:
                     values["intensity"] = str(int(round(min(100.0, pct) * 10)))
                 values["on"] = "1"
         if values:
-            self._with_bus(lambda b: b.set(LOAD, values))
-        return self.state()
+            self._with_bus(lambda b: b.set(peripheral, values))
+        return self.state(peripheral)
 
 
 control = LoadControl()

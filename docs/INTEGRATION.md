@@ -427,7 +427,7 @@ is off when `MQTT_HOST` is empty or `KIOSK_MQTT` is `0`, `off`, `false` or `no`.
 
 In both modes the bridge subscribes `<base>/+/set`, `<base>/wake/press` and
 `<prefix>/status` (HA birth message: discovery is re-sent on `online`). A `load/set` command is
-honoured in kiosk mode too; the subscription list is not narrowed.
+honoured in kiosk mode too (`load_N/set` is not); the subscription list is not narrowed.
 
 **Namespace.** `node = brilliant_<first 12 characters of the Brilliant device id>` (read from the
 message bus at start); `base = <MQTT_BASE, default brilliant_kiosk>/<node>`;
@@ -448,7 +448,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 
 | Component / key | Owner | State topic | Command topic and payload |
 |---|---|---|---|
-| `light/load` | panel | `load/state` JSON `{"state": "ON"/"OFF", "brightness": 0-100}` | `load/set` JSON `{"state": "ON"/"OFF"}` or `{"brightness": n}` |
+| `light/load`, `light/load_N` (one per other gang with a switchable load; none for always-on) | panel | `load[_N]/state` JSON `{"state": "ON"/"OFF", "brightness": 0-100}` (no `brightness` for an on/off load) | `load[_N]/set` JSON `{"state": "ON"/"OFF"}` or `{"brightness": n}` |
 | `sensor/load_power[_N]` (W), `sensor/load_temperature[_N]` (°C, diagnostic) | panel | same name | |
 | `sensor/min_dim_level[_N]`, `max_dim_level[_N]`, `dimming_edge[_N]`, `dim_calibration[_N]` (diagnostic, disabled by default) | panel | same name | |
 | `sensor/faceplate_temperature`, `sensor/cpu_temperature` (diagnostic) | panel | same name | |
@@ -467,8 +467,9 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/ring_alarm`, `event/ring_doorbell`, `sensor/lock_<name>`, `sensor/security_controls` | kiosk, only on the panel that owns Brilliant's Ring or Schlage integration | same name | |
 
 `_N` suffixes appear for `gangbox_peripheral_N` with N ≥ 1 (the first gangbox has no suffix).
-`load_power` is published in watts (the bus reports deciwatts). Panel rows are polled every second
-for the bridge's own load and every `DIAG_SECS` (default 60) for the rest; kiosk display rows are
+`load_power` is published in watts (the bus reports deciwatts). Loads (`light/load*` and the
+per-gangbox sensors) and motion are polled every second, the other panel rows every `DIAG_SECS`
+(default 60); kiosk display rows are
 polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.env`.
 
 **Plain-text notices for installers** (all retained under `<base>/`):

@@ -256,7 +256,7 @@ so they have no effect with the kiosk installed.
 
 | Entity | What it does |
 |---|---|
-| **Wired light** | The panel's own load: on/off and brightness, controlled locally over Brilliant's bus |
+| **Wired light** | The panel's first load: on/off, and brightness if it is a dimmer, controlled locally over Brilliant's bus. On a multi-gang panel every other load that can be switched gets one too: **Wired light 2**, **3**, **4**, numbered by gang like the *Load 2 power* sensors. A load set to always-on gets no light. Local control on the screen (`LOAD_ENTITY`) and gestures use the first load. |
 | Load power, Gangbox temperature | Power drawn by the wired load and the dimmer board's temperature, one pair per load (`Load 2 power`, … on multi-gang panels). Brilliant reports the power in tenths of a watt and the kiosk publishes watts; Brilliant only reports changes larger than about 40 W / 10 %, so treat it as approximate. For energy, add an HA *Integral* helper on it. |
 | Faceplate / CPU temperature, Brilliant firmware, Last boot | Diagnostics (polled every `DIAG_SECS`) |
 | HomeKit paired, HomeKit enabled | Diagnostics: whether Brilliant's built-in HomeKit accessory is enabled and paired (see below) |
@@ -887,7 +887,7 @@ dashboard looks in a browser or the phone app.
 
 <img src="images/dim.png" width="30%" align="right" alt="Two-finger dimming readout">
 
-On a **two- or three-gang panel**, an optional service handles the physical strips: tap to toggle,
+On a **two-, three- or four-gang panel**, an optional service handles the physical strips: tap to toggle,
 slide to dim. Set one `SLIDER_TARGET_<n>` per strip in the per-panel kiosk.env (strip 1 is the
 leftmost) and run the normal installer; the service starts when any target is set.
 
@@ -901,7 +901,9 @@ leftmost) and run the normal installer; the service starts when any target is se
 
 Before enabling it, confirm in stock mode which circuit each strip operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a
-name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1. To disable, clear the
+name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, on panels with up to three
+gangs: the fourth strip of a four-gang panel is supported but not tested yet (if it does not respond,
+set `SLIDER_SLOTS`, the input slot of each strip in order). To disable, clear the
 targets and reinstall. Returning to stock stops the service.
 `journalctl -u ha-kiosk-sliders` shows each tap and slide.
 

@@ -8,7 +8,7 @@ Strip 1 is the leftmost.
   SLIDER_GANG_<n>   which gang that wired load is on (default n)
   SLIDER_FEED_<n>   for a light: the wired load that powers its bulbs, switched on when needed.
                     Unset: the wired load is never touched.
-  SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3")
+  SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3,4")
 """
 
 import argparse
@@ -21,7 +21,8 @@ import time
 
 from slider_output import GestureOutput, LiveOutput
 
-DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3}   # input slot -> strip number
+# Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
+DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3, 4: 4}
 
 INPUT_EVENT = struct.Struct("<IIHHi")  # ARM32 input_event
 # Recorded on a real panel 2026-11-21: taps drift 17-53 units (lift-off), slides span 650+.
@@ -196,7 +197,8 @@ def snapshot_slots(stream, slots=DEFAULT_SLOTS):
     fcntl.ioctl(stream.fileno(), 0x8018456F, absolute)
     slot, _, maximum_slot = struct.unpack_from("<3i", absolute)
     if not max(slots) <= maximum_slot <= 31:
-        raise ValueError("Unexpected multi-touch slot count")
+        raise SetupError("This panel's touch strips have input slots up to {}, not {}: check "
+                         "SLIDER_TARGET_<n> and SLIDER_SLOTS".format(maximum_slot, max(slots)))
     # EVIOCGMTSLOTS(ABS_MT_TRACKING_ID) returns the IDs still in contact.
     tracking = bytearray(4 * (maximum_slot + 2))
     struct.pack_into("<I", tracking, 0, 57)
@@ -245,6 +247,17 @@ def configured_strips(settings):
     if not numbers:
         raise SetupError("No SLIDER_TARGET_<n> is set")
     return numbers
+
+
+def slot_map_for(settings, strips):
+    """{input slot: strip number} of the configured strips, from SLIDER_SLOTS or the default order."""
+    try:
+        order = [int(x) for x in (settings.get("SLIDER_SLOTS") or ",".join(map(str, DEFAULT_SLOTS))).split(",")]
+    except ValueError:
+        order = []
+    if len(order) < max(strips) or len(set(order)) != len(order):
+        raise SetupError("SLIDER_SLOTS must name one distinct input slot per strip")
+    return {order[strip - 1]: strip for strip in strips}
 
 
 def _checked(wired, strip):
@@ -314,14 +327,7 @@ def device_run(apply):
             raise RuntimeError("Custom kiosk is not active yet")
     settings = read_settings()
     strips = configured_strips(settings)
-    count = max(strips)
-    try:
-        order = [int(x) for x in settings.get("SLIDER_SLOTS", "1,2,3").split(",")]
-    except ValueError:
-        order = []
-    if len(order) < count or len(set(order)) != len(order):
-        raise SetupError("SLIDER_SLOTS must name one distinct input slot per strip")
-    slot_map = {order[strip - 1]: strip for strip in strips}
+    slot_map = slot_map_for(settings, strips)
     live_output = bus = None
     if apply:
         sys.path.insert(0, "/etc/ha-kiosk")
@@ -336,7 +342,7 @@ def device_run(apply):
         loads = Strips(build_strips(settings, bus, say, lambda entity: HaLight(base, ha_token(), entity)))
         live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1))
     else:
-        loads = MockLoads([0] * count)
+        loads = MockLoads([0] * max(strips))
     with path.open("rb", buffering=0) as stream:
         snapshot = lambda: snapshot_slots(stream, slot_map)
         slot, inherited = snapshot()
