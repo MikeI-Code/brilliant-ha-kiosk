@@ -226,16 +226,21 @@ export const SECTIONS = [
     icon: "M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z",
     items: [
       ...bothHours("level", {
-        label: "Screen backlight",
+        label: "Maximum backlight for Controls",
         unused: (hour) => hour === NIGHT && ((v) => v.smart_dim === "on" && "[Smart dimming](smart_dim) sets the screen backlight at night."),
         about: (v) =>
-          "How bright the screen is while you use it." +
+          "How bright the screen is while the controls are open." +
           (off(v, "smart_dim") ? "" : " With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker."),
+      }),
+      ...bothHours("photo", {
+        label: "Maximum backlight for Screensaver",
+        unused: noPhotosIn,
+        about: "How bright the screensaver is. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
       }),
       {
         key: "smart_dim",
         hint:
-          "Lowers the screen backlight as the room gets darker, between [Darkest screen backlight](min_level) and [Screen backlight](day_level). It goes by the " +
+          "Lowers the screen backlight as the room gets darker, between [Darkest screen backlight](min_level) and [Maximum backlight for Controls](day_level). It goes by the " +
           "[light sensor](light_sensor) chosen below. Without one it estimates how bright the room is from the time of day and from " +
           "whether the room's lights are on.",
       },
@@ -286,11 +291,6 @@ export const SECTIONS = [
         only: (v) => v.stock_art === "color",
       },
       { key: "screensaver_weather", unused: noPhotos },
-      ...bothHours("photo", {
-        label: "Maximum Screensaver backlight",
-        unused: noPhotosIn,
-        about: "How bright the screensaver is. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
-      }),
       {
         key: "dim_level",
         label: "Dimmed screen backlight",
@@ -323,7 +323,7 @@ export const SECTIONS = [
         about: "Until someone touches it, or moves if movement brings something up.",
         hint: (hour) => (v) => {
           const { key, level } = fullLevel(v, hour);
-          return `[${key === "dim_level" ? "Dimmed screen backlight" : "Maximum Screensaver backlight"}](${key}) is set to ${percentOf(level)} %.`;
+          return `[${key === "dim_level" ? "Dimmed screen backlight" : "Maximum backlight for Screensaver"}](${key}) is set to ${percentOf(level)} %.`;
         },
       }),
     ],
