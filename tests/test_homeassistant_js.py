@@ -334,15 +334,21 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
     code = """await (async () => {
       const panels = {}, states = {};
       for (const p of ["a", "b", "c"]) {
-        panels[p] = {day_level: `number.${p}_day`, motion_wake_mode: `select.${p}_wake`, settings_change: `sensor.${p}`};
+        panels[p] = {day_level: `number.${p}_day`, motion_wake_mode: `select.${p}_wake`,
+          firmware_updates_disabled: `switch.${p}_fw`, settings_change: `sensor.${p}`};
         states[`number.${p}_day`] = {state: p === "a" ? "9" : "15"};
         states[`select.${p}_wake`] = {state: p === "a" ? "always" : "day"};
+        states[`switch.${p}_fw`] = {state: p === "a" ? "on" : "off"};
         states[`sensor.${p}`] = {state: "none", attributes: {settings_topic: `kiosk/${p}/settings/set`}};
       }
       const page = Object.create(m.BrilliantKioskSettings.prototype);
       const sent = [], told = [];
       Object.assign(page, {panels, deviceName: (id) => id});
-      page._hass = {states, callService: async (domain, service, {topic, payload}) => {
+      page._hass = {states, callService: async (domain, service, {topic, payload, entity_id}) => {
+        if (domain === "switch") {
+          states[entity_id] = {state: service === "turn_on" ? "on" : "off"};
+          return;
+        }
         sent.push([domain, service, topic, JSON.parse(payload)]);
         const p = topic.split("/")[1];
         setTimeout(() => {
@@ -350,19 +356,26 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
           states[`select.${p}_wake`] = {state: "always"};
         }, 50);
       }};
-      const titles = ["Motion", "Screen & Screensaver"];
+      const titles = ["Motion", "Screen & Screensaver", "System"];
       const said = await page.copy("a", ["b", "c"], titles, (text, done) => told.push([text, done]));
       return {sent, said, first: told[0], last: told.at(-1)[1]};
     })()"""
     got = _node(tmp_path, "brilliant-kiosk-settings", code)
     wanted = {"day_level": "9", "motion_wake_mode": "always"}
     assert got["sent"] == [["mqtt", "publish", f"kiosk/{p}/settings/set", wanted] for p in "bc"]
-    assert got["said"] == "4 settings changed."
-    assert got["first"] == ["0 of 4 settings copied. Working on: b, c", 0]
+    assert got["said"] == "6 settings changed."
+    assert got["first"] == ["0 of 6 settings copied. Working on: b, c", 0]
     assert got["last"] == 1
 
 
 MQTT = _load()
+
+
+def test_what_a_panel_does_not_take_together_is_copied_by_itself(tmp_path: Path) -> None:
+    """Every setting the page copies is one of SETTINGS, or named in ALONE."""
+    code = """(m.COPIED_KEYS)"""
+    copied = set(_node(tmp_path, "brilliant-kiosk-settings", code))
+    assert copied - set(MQTT.SETTING_BY_KEY) == {"firmware_updates_disabled", "speaker_volume"}
 
 
 def _entity(kind: str, state: str, **attributes: Any) -> dict[str, Any]:

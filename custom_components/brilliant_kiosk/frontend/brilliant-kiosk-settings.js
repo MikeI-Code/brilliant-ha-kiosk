@@ -32,7 +32,14 @@ export function keep(name, value) {
 }
 const COPIED = [...SECTIONS, APPEARANCE]; // what a panel can hand to another one
 const MAX_LIGHTS = 8;
+const ALONE = /^(firmware_updates_disabled|speaker_volume)$/; // not among the settings a panel takes together
 const PER_PANEL = /^(gesture_lights|load_name_|slider_|faceplate_color$)/; // never copied to another panel
+/* The settings of these rows that can be copied. */
+const keysOf = (items) => {
+  const keys = items.flatMap((i) => (i.kind === "night" ? ["sleep_start", "sleep_end", "night_entity", i.key] : i.key ? [i.key] : []));
+  return [...new Set(keys)].filter((k) => !PER_PANEL.test(k) && k !== "live_view_allowed");
+};
+export const COPIED_KEYS = keysOf(COPIED.flatMap((s) => s.items));
 
 
 /** The stops of a duration slider: fine at the low end, coarser further up. */
@@ -1424,7 +1431,14 @@ export class BrilliantKioskSettings extends Base {
   /* All in one message: the panel checks each, and restarts what they need once. `offs`: a switch
    * whose main switch is off shows as off whatever is stored: say off, or it could come on together
    * with the main one. */
-  async sendTogether(target, topic, left, offs, count) {
+  async sendTogether(target, topic, every, offs, count) {
+    // Two are looked after by something else on the panel: each goes by itself.
+    const left = () => every().filter(([key]) => !ALONE.test(key));
+    for (const [key, want] of every().filter(([key]) => ALONE.test(key))) {
+      const sent = await this.call(this.panels[target][key], want).then(() => true, () => false);
+      if (sent) await this.taken(target, key, want, SAVE_WAIT / 3);
+      count();
+    }
     for (let round = 0; round < 2; round++) {
       const pairs = [...(round ? [] : offs), ...left()];
       if (!pairs.length) return;
@@ -1461,9 +1475,8 @@ export class BrilliantKioskSettings extends Base {
 
   /* The settings of these sections that both panels have and that can be copied. */
   shared(from, target, titles) {
-    const keys = this.itemsIn(titles).flatMap((i) => (i.kind === "night" ? ["sleep_start", "sleep_end", "night_entity", i.key] : i.key ? [i.key] : []));
-    return [...new Set(keys)].filter(
-      (k) => !PER_PANEL.test(k) && k !== "live_view_allowed" && this.panels[from][k] && this.panels[target][k]
+    return keysOf(this.itemsIn(titles)).filter(
+      (k) => this.panels[from][k] && this.panels[target][k]
     );
   }
 
