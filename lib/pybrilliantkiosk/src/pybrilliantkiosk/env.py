@@ -66,6 +66,7 @@ KNOWN_KEYS = frozenset(
         "MOTION_WAKE_SCORE",
         "MOTION_CLEAR_SECS",
         "SCREENSAVER_SECS",
+        "NIGHT_LEVEL",
         "NIGHT_SCREENSAVER_SECS",
         "NIGHT_IDLE_BRIGHTNESS",
         "NIGHT_MOTION_SHOWS",

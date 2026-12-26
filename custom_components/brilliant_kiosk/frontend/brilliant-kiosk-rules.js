@@ -10,9 +10,13 @@
 const off = (v, key) => v[key] === "off";
 const zero = (v, key) => v[key] !== undefined && Number(v[key]) === 0;
 
-/* What the screen does while nobody uses it, by day and at night: the same settings for each. */
-export const DAY = { close: "idle_dim_secs", secs: "screensaver_secs", share: "idle_brightness", shows: "motion_shows" };
+/* What the screen does by day and at night: the same settings for each. */
+export const DAY = {
+  level: "day_level", photo: "photo_level",
+  close: "idle_dim_secs", secs: "screensaver_secs", share: "idle_brightness", shows: "motion_shows",
+};
 export const NIGHT = {
+  level: "night_level", photo: "night_photo_level",
   close: "night_wake_secs", secs: "night_screensaver_secs", share: "night_idle_brightness", shows: "night_motion_shows",
 };
 const atNight = (v) => v.night_mode !== "off";
@@ -97,7 +101,7 @@ export const photoHint = (v) =>
 /* The two entries of a setting there is one of for the day and one for the night. They share a row, side
  * by side: `about` is said under its name, `hint` under each. */
 const bothHours = (part, { label, hint, unused, about, ...rest }) =>
-  [[DAY, "Day"], [NIGHT, "Night"]].map(([hour, column]) => {
+  [[DAY, "Day Mode"], [NIGHT, "Night Mode"]].map(([hour, column]) => {
     const why = typeof unused === "function" ? unused(hour) : null;
     return {
       ...rest, key: hour[part], hour, column, about, label,
@@ -131,28 +135,30 @@ export const SECTIONS = [
     ],
   },
   {
-    title: "When Nobody Is Using the Screen",
-    icon: "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
+    title: "Night Mode",
+    icon: "M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z",
     items: [
-      ...bothHours("close", {
-        label: "Close controls after",
-        kind: "duration",
-        about: (v) =>
-          moving(v)
-            ? "Counted from the last touch or movement, because [movement keeps the controls open](motion_keeps_open)."
-            : "Counted from the last touch.",
-      }),
-      ...bothHours("secs", {
-        label: "Then show the screensaver for",
-        kind: "saver",
-        about: "Before the screen turns off or gets darker. Where movement brings up the photos, each movement starts the time over.",
-      }),
-      ...bothHours("share", {
-        label: "Then the screen is",
-        kind: "share",
-        unused: (hour) => (v) => staysOn(v, hour) && `[The screensaver](${hour.secs}) is always on.`,
-        about: "Until someone touches it, or moves if movement brings something up. 50 % is half as bright as the screensaver usually is.",
-      }),
+      { key: "night_mode",
+        hint: "On: Enables separate nighttime options for many settings, including how long to show controls, what motion detection does, " +
+          "and how bright the backlight is on the screensaver.\nOff: One setting for day and night operation." },
+      { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
+      { key: "night_tint", unused: noNight, under: 1 },
+      { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "[Night red tint](night_tint) is off."), under: 2,
+        hint: "How red the screen gets with [Night red tint](night_tint) on. 100 % = red only, lower keeps some of the other colors." },
+    ],
+  },
+  {
+    title: "Motion",
+    icon: "M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z",
+    items: [
+      {
+        key: "motion_wake_score",
+        label: "Motion Detection Sensitivity",
+        ends: ["Slight", "Strong"],
+        hint:
+          "Lower notices smaller movements, and wakes the screen sooner as you walk up. If it lights up with nobody " +
+          "there, raise it. The panel's Motion sensor in Home Assistant goes by it too.",
+      },
       ...bothHours("shows", {
         label: "Movement brings up",
         kind: "motion", // with motion_ends_screensaver and motion_wake, which have no rows of their own
@@ -192,20 +198,6 @@ export const SECTIONS = [
         label: "Motion detected keeps the controls open",
         hint: stayStory,
       },
-    ],
-  },
-  {
-    title: "Motion",
-    icon: "M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z",
-    items: [
-      {
-        key: "motion_wake_score",
-        label: "How strong a movement must be to count",
-        ends: ["Slight", "Strong"],
-        hint:
-          "Lower notices smaller movements, and wakes the screen sooner as you walk up. If it lights up with nobody " +
-          "there, raise it. The panel's Motion sensor in Home Assistant goes by it too.",
-      },
       {
         key: "motion_clear_secs",
         kind: "duration",
@@ -220,17 +212,17 @@ export const SECTIONS = [
     title: "Screen & Screensaver",
     icon: "M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z",
     items: [
-      {
-        key: "day_level",
-        label: "Day screen backlight",
-        hint:
-          "How bright the screen is while you use it, 1 to 15. With [Smart dimming](smart_dim) on, this is the screen backlight in a " +
-          "bright room and it goes lower as the room gets darker.",
-      },
+      ...bothHours("level", {
+        label: "Screen backlight",
+        unused: (hour) => hour === NIGHT && ((v) => v.smart_dim === "on" && "[Smart dimming](smart_dim) sets the screen backlight at night."),
+        about: (v) =>
+          "How bright the screen is while you use it, 1 to 15." +
+          (off(v, "smart_dim") ? "" : " With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker."),
+      }),
       {
         key: "smart_dim",
         hint:
-          "Lowers the screen backlight as the room gets darker, between [Darkest screen backlight](min_level) and [Day screen backlight](day_level). It goes by the " +
+          "Lowers the screen backlight as the room gets darker, between [Darkest screen backlight](min_level) and [Screen backlight](day_level). It goes by the " +
           "[light sensor](light_sensor) chosen below. Without one it estimates how bright the room is from the time of day and from " +
           "whether the room's lights are on.",
       },
@@ -281,19 +273,42 @@ export const SECTIONS = [
         only: (v) => v.stock_art === "color",
       },
       { key: "screensaver_weather", unused: noPhotos },
-      ...["photo_level", "night_photo_level"].map((key, i) => ({
-        key, hour: [DAY, NIGHT][i], column: ["Day", "Night"][i],
+      ...bothHours("photo", {
         label: "Screensaver screen backlight",
+        unused: noPhotosIn,
         about: "How bright the screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
-        unused: i ? (v) => noNight(v) || noPhotosIn(NIGHT)(v) : noPhotosIn(DAY),
-        ...(i && { only: atNight }),
-      })),
+      }),
       {
         key: "dim_level",
         label: "Dimmed screen backlight",
         only: (v) => off(v, "screensaver"),
         hint: "How bright the screen is, 1 to 15, where this panel dims it instead of showing the screensaver.",
       },
+    ],
+  },
+  {
+    title: "When Nobody Is Using the Screen",
+    icon: "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
+    items: [
+      ...bothHours("close", {
+        label: "Close controls after",
+        kind: "duration",
+        about: (v) =>
+          moving(v)
+            ? "Counted from the last touch or movement, because [movement keeps the controls open](motion_keeps_open)."
+            : "Counted from the last touch.",
+      }),
+      ...bothHours("secs", {
+        label: "Then show the screensaver for",
+        kind: "saver",
+        about: "Before the screen turns off or gets darker. Where movement brings up the photos, each movement starts the time over.",
+      }),
+      ...bothHours("share", {
+        label: "Then the screen is",
+        kind: "share",
+        unused: (hour) => (v) => staysOn(v, hour) && `[The screensaver](${hour.secs}) is always on.`,
+        about: "Until someone touches it, or moves if movement brings something up. 50 % is half as bright as the screensaver usually is.",
+      }),
     ],
   },
   {
@@ -435,18 +450,6 @@ export const SECTIONS = [
         under: 4,
         only: (v) => v.capture_live_h264 !== "off",
       },
-    ],
-  },
-  {
-    title: "Night Mode",
-    icon: "M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z",
-    items: [
-      { key: "night_mode",
-        hint: "On: at night the screen goes by the settings for the night, side by side with those for the day. Off: by those for the day around the clock." },
-      { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
-      { key: "night_tint", unused: noNight, under: 1 },
-      { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "[Night red tint](night_tint) is off."), under: 2,
-        hint: "How red the screen gets with [Night red tint](night_tint) on. 100 % = red only, lower keeps some of the other colors." },
     ],
   },
   {

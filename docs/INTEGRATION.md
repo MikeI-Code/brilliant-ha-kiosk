@@ -390,7 +390,7 @@ installed tool so a newer bundle can add keys):
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS SCREENSAVER_SECS
-NIGHT_SCREENSAVER_SECS NIGHT_IDLE_BRIGHTNESS NIGHT_MOTION_SHOWS NIGHT_PHOTO_LEVEL
+NIGHT_LEVEL NIGHT_SCREENSAVER_SECS NIGHT_IDLE_BRIGHTNESS NIGHT_MOTION_SHOWS NIGHT_PHOTO_LEVEL
 IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
 NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
@@ -683,7 +683,8 @@ ones above, which were hand-written until they became its first lines, and these
 | `night_motion_shows` | select | `NIGHT_MOTION_SHOWS` (unset, the state is `motion_shows` with `MOTION_WAKE=always`, else `nothing`) | as `motion_shows` | restart `ha-kiosk-display` |
 | `night_screensaver_secs` | number | `NIGHT_SCREENSAVER_SECS` | 0-3600 (1-9 count as 10) | restart `ha-kiosk-display` |
 | `night_idle_brightness` | number | `NIGHT_IDLE_BRIGHTNESS` | 0-100 | restart `ha-kiosk-display` |
-| `night_photo_level` | number | `NIGHT_PHOTO_LEVEL` (unset, the state is `DIM_LEVEL`) | 1-15 | restart `ha-kiosk-display` |
+| `night_level` | number | `NIGHT_LEVEL` (unset, the state is `DAY_LEVEL`; no effect with `SMART_DIM=1`) | 1-15 | restart `ha-kiosk-display` |
+| `night_photo_level` | number | `NIGHT_PHOTO_LEVEL` (unset, the state is the lower of `DIM_LEVEL` and `PHOTO_LEVEL`) | 1-15 | restart `ha-kiosk-display` |
 | `stock_art` | select | `STOCK_ART` | `fallback`/`mix`/`only`/`color`; `off` (older versions: only your own photos) shows as `color` while the panel has no photos, and is changed to `fallback` once it has | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction of 0-359 degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`); anything else is refused, `not_a_color` | none: `Screensaver.qml` reads both files when the screensaver starts and every 3 s while it shows a color |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1` | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |

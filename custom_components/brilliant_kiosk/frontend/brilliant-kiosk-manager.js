@@ -191,7 +191,7 @@ main:not(.one)>h2:first-of-type{margin-top:4px}
 .first .small{font-size:12.5px;margin:16px 0 0;color:var(--secondary-text-color)}
 figure{margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 figcaption{font-size:15px;font-weight:500}figcaption a{color:inherit;text-decoration:none}
-figcaption a:hover{text-decoration:underline}.model{font-weight:400;color:var(--secondary-text-color)}
+figcaption a:hover{text-decoration:underline}
 button{font:inherit;color:inherit;background:var(--secondary-background-color);cursor:pointer;
  border:1px solid var(--divider-color);border-radius:8px;padding:7px 12px;text-decoration:none}
 button:focus-visible,a:focus-visible,.strip:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
@@ -248,6 +248,11 @@ button.icon{width:40px;height:40px;padding:0;border-radius:50%;display:grid;plac
 /* Under each panel, at the same place whether or not a cable hangs there: they lie over it. */
 .links{position:relative;z-index:1;display:flex;gap:6px;margin-top:4px;opacity:0;transition:opacity .15s}
 figure:hover .links,.links:focus-within,main.one .links{opacity:1}
+/* On a panel's page they stand in a column at the right of the drawing, the colours of the faceplate
+   under them at the same width; where there is no room for that, below it. */
+.beside{display:flex;flex-direction:column;gap:18px;width:172px}.beside .links{flex-direction:column;gap:8px;margin:0}
+.beside .links a{padding:8px 12px;border-radius:8px;gap:8px;font-size:14px}
+.beside .colors div{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;justify-items:center}
 @media (hover:none){.links{opacity:1}}
 /* A smaller device stands at the middle of a panel's height, its name on the line of theirs. */
 .stand{height:300px;width:100%;display:flex;align-items:center;justify-content:center}
@@ -288,8 +293,11 @@ figure:hover .tints,.tints:focus-within{opacity:1}
 .plug .slot.g{left:50%;top:60%;width:15px;height:15px;margin-left:-7px;border-radius:8px 8px 1px 1px}
 .plug .lamp{position:absolute;left:50%;bottom:5px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#c9c9c7}
 .plug.on .lamp{background:#7ddc7d;box-shadow:0 0 7px #7ddc7d}
+.which{display:block;max-width:100%;margin:0 0 14px;padding:8px 10px;font:inherit;font-size:16px;font-weight:500;cursor:pointer;
+ color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px}
+.which option{background:var(--card-background-color);color:var(--primary-text-color)}
 .back{display:inline-block;margin:0 0 12px;color:var(--primary-color);text-decoration:none}
-.top .row{display:flex;flex-wrap:wrap;gap:20px 28px;align-items:flex-end}
+.top .row{display:flex;flex-wrap:wrap;gap:20px 28px;align-items:flex-start;margin-bottom:20px}
 .colors{display:flex;flex-direction:column;gap:8px;font-size:13px}
 .colors div{display:flex;gap:10px;flex-wrap:wrap}
 .swatch{width:30px;height:30px;padding:0;border-radius:50%;border:1px solid #8a8a8a;
@@ -435,7 +443,7 @@ export class BrilliantKioskManager extends Base {
   /* The colour of the faceplate on the wall, which nothing can read from the panel. */
   colorChoice(device) {
     const said = h("span", {});
-    const say = () => (said.textContent = `Faceplate color: ${COLORS[this.colorOf(device)][0]}`);
+    const say = () => (said.textContent = `Faceplate: ${COLORS[this.colorOf(device)][0]}`);
     const { group } = this.swatches(device, Object.keys(COLORS), "Faceplate color", (_key, kept) =>
       kept.catch(() => (said.textContent = "The panel did not take the color."))
     );
@@ -661,23 +669,37 @@ export class BrilliantKioskManager extends Base {
     if (!this.settings) {
       this.settings = document.createElement("brilliant-kiosk-settings");
       this.settings.setAttribute("embedded", "");
-      this.settings.onPanel = (id) => this.go(this.pageOf(id));
       this.settings.panel = device;
       this.settings.fed = true; // its list of entities comes from here
       this.settings.hass = this._hass;
       this.settings.feed(this.panels);
     } else this.settings.show(device);
-    this.redrawWhenSaid([device]);
+    this.redrawWhenSaid(this.ids());
+    const chosen = this.main.firstElementChild?.querySelector(".which");
+    const inUse = chosen && this.shadowRoot.activeElement === chosen;
+    const which = this.whichPanel(device);
     const top = h(
       "div",
       { className: "top" },
       this.link(this.base, "← All panels", { className: "back" }),
-      h("div", { className: "row" }, this.unit(device, true), this.colorChoice(device))
+      which,
+      h("div", { className: "row" }, this.unit(device, true),
+        h("div", { className: "beside" }, this.linksOf(device, "Settings"), this.colorChoice(device)))
     );
     this.main.className = "one";
     // The settings stay where they are when only the drawing is made again: a slider may be in a hand.
     if (this.settings.parentNode === this.main) this.main.firstElementChild.replaceWith(top);
     else this.main.replaceChildren(top, this.settings);
+    if (inUse) which.focus(); // chosen with the keyboard: the next one can be too
+  }
+
+  /* The name of the panel shown, with its generation and model: the list to go to another one. */
+  whichPanel(device) {
+    const list = h("select", { className: "which", ariaLabel: "Panel" }, ...this.ids().map((id) =>
+      h("option", { value: id, textContent: [this.nameOf(id), this.said(id).model].filter(Boolean).join(" - ") })));
+    list.value = device;
+    list.onchange = () => this.go(this.pageOf(list.value));
+    return list;
   }
 
   /* The Appearance page of a panel. */
@@ -742,7 +764,7 @@ export class BrilliantKioskManager extends Base {
   unit(device, alone = false) {
     const own = this.panels[device];
     const name = this.nameOf(device);
-    const { gangs, model } = this.said(device);
+    const { gangs } = this.said(device);
     const { loads, strips } = shapeOf(own);
     const wired = loads.map((key) => [own[key], this.short(own[key])]);
     const screen = h("div", { className: "screen" }, this.stats(own), this.loadButtons(wired), this.camera(device, own));
@@ -762,11 +784,8 @@ export class BrilliantKioskManager extends Base {
         )
       );
     }
-    const links = this.linksOf(device, alone ? "Settings" : "");
-    // Its generation and model are said on its own page only: all nine of them would crowd the first one.
-    const kind = alone && model ? h("span", { className: "model", textContent: ` - ${model}` }) : null;
-    const caption = h("figcaption", {}, alone ? name : this.link(this.pageOf(device), name), kind);
-    return h("figure", {}, caption, plate, links);
+    if (alone) return h("figure", { ariaLabel: name }, plate); // its page has the name and the links around it
+    return h("figure", {}, h("figcaption", {}, this.link(this.pageOf(device), name)), plate, this.linksOf(device));
   }
 
   /* A strip set to a wired light works the one of its gang: gang 1 is "load", gang 2 "load_1". */

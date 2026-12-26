@@ -263,7 +263,7 @@ recorded only if something else has `enable_pir_motion_score` on.
     screensaver (`photos`), which goes back
     `SCREENSAVER_SECS` after the last movement. By day it also follows the kiosk UI for that time. `IDLE_BRIGHTNESS` below 100 shows the idle `photos`/`dim` at that share of its
     level (mark file `/run/ha-kiosk-display/dimmed`), and 0 makes it `asleep`. The night has its own
-    of these: `NIGHT_WAKE_SECS`, `NIGHT_SCREENSAVER_SECS` (0), `NIGHT_IDLE_BRIGHTNESS` (0),
+    of these: `NIGHT_LEVEL` (as by day), `NIGHT_WAKE_SECS`, `NIGHT_SCREENSAVER_SECS` (0), `NIGHT_IDLE_BRIGHTNESS` (0),
     `NIGHT_MOTION_SHOWS`, and `NIGHT_PHOTO_LEVEL` (`take_hour` in `ha-kiosk-display.sh`).
   * What puts the screen in each state, and its CPU governor (`CPU_AWAKE_GOV`, `CPU_IDLE_GOV`,
     `CPU_SLEEP_GOV`; defaults from `ha-kiosk-display.sh`):

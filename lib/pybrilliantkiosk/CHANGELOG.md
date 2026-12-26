@@ -14,7 +14,7 @@
 - `SECURITY_HIDE_TAB` is accepted: no Security tab on the panel's screen.
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `STOCK_ART=color`.
 - `SCREENSAVER_SECS` is accepted: how long the screensaver stays on after the controls close. So are
-  the night's own `NIGHT_SCREENSAVER_SECS`, `NIGHT_IDLE_BRIGHTNESS`, `NIGHT_MOTION_SHOWS` and
+  the night's own `NIGHT_LEVEL`, `NIGHT_SCREENSAVER_SECS`, `NIGHT_IDLE_BRIGHTNESS`, `NIGHT_MOTION_SHOWS` and
   `NIGHT_PHOTO_LEVEL`.
 - `UI_THEME` and `UI_STYLE` are accepted: the theme of the panel's screens, and a custom one.
 - `FACEPLATE_COLOR` is accepted: the colour of the panel's faceplate, read only by the page in Home

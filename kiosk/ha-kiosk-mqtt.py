@@ -310,6 +310,12 @@ SETTINGS = (
             1, 15, 15, "", (DISPLAY_UNIT,), reader="raw",
             says=("How bright the screen is while you use it, 1 to 15. With Smart dimming on, this is the "
                   "brightness in a bright room and it goes lower as the room gets darker.")),
+    # Unset, it is DAY_LEVEL (setting_state).
+    _number("night_level", "NIGHT_LEVEL", "Night brightness", "mdi:brightness-2",
+            1, 15, 15, "", (DISPLAY_UNIT,),
+            says=("At night: how bright the screen is while you use it, 1 to 15. The same as Day brightness until "
+                  "you set it. Smart dimming sets the brightness by the room at night too: with it on, this "
+                  "does nothing.")),
     _number("idle_brightness", "IDLE_BRIGHTNESS", "Idle brightness", "mdi:brightness-4",
             0, 100, 100, "%", (DISPLAY_UNIT,),
             says=("By day: how bright the screensaver or the dimmed screen is while nobody is nearby. 100 % = as bright"
@@ -423,8 +429,8 @@ SETTINGS = (
     # Unset, it is DIM_LEVEL (setting_state).
     _number("night_photo_level", "NIGHT_PHOTO_LEVEL", "Night screensaver brightness", "mdi:brightness-6",
             1, 15, 4, "", (DISPLAY_UNIT,),
-            says=("The most brightness the screensaver has at night, 1 to 15. With Smart dimming on, it can be "
-                  "darker than this.")),
+            says=("At night: how bright the photo screensaver is, 1 to 15. With Smart dimming on, it goes lower as "
+                  "the room gets darker.")),
     # ha-kiosk-ambient.py reads it from the files every AMBIENT_SECS.
     _number("min_level", "MIN_LEVEL", "Darkest brightness", "mdi:brightness-3", 1, 15, 5, "", (),
             says=("The lowest brightness Smart dimming goes down to in a dark room, 1 to 15. Does nothing with "
@@ -628,8 +634,9 @@ def setting_state(s, cfg, base=None):
     while a lock or another switch keeps it off (switch_blocked). None for a text that holds
     something its entity could not show (nothing is published then), unless it may be empty."""
     raw = cfg.get(s.var)
-    if s.var == "NIGHT_PHOTO_LEVEL" and whole(raw, "", 0, s.high) == "":
-        raw = cfg.get("DIM_LEVEL")      # as ha-kiosk-display.sh
+    if s.var in ("NIGHT_LEVEL", "NIGHT_PHOTO_LEVEL") and whole(raw, "", 0, s.high) == "":   # as ha-kiosk-display.sh
+        raw = cfg.get("DAY_LEVEL") if s.var == "NIGHT_LEVEL" else \
+            min(whole(cfg.get("DIM_LEVEL"), 4, 0, 15), whole(cfg.get("PHOTO_LEVEL"), 12, 0, 15), key=int)
     if s.kind == "number":
         if s.reader == "raw":
             return s.default if raw is None else raw

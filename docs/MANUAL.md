@@ -290,7 +290,7 @@ so they have no effect with the kiosk installed.
 | **Keep screensaver on for** | `SCREENSAVER_SECS` (10–3600 s, or 0): how long the screensaver stays after the kiosk UI closes, before the screen dims or turns off (**Idle brightness** below 100), and after the last movement where that lights it. 0 = no screensaver after the kiosk UI (section 6). Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
-| **Night screensaver time**, **Night idle brightness**, **Night motion shows**, **Night screensaver brightness** | `NIGHT_SCREENSAVER_SECS` (10–3600 s, or 0), `NIGHT_IDLE_BRIGHTNESS` (0–100 %), `NIGHT_MOTION_SHOWS`, and `NIGHT_PHOTO_LEVEL` (1–15): for the night hours, what **Keep screensaver on for**, **Idle brightness**, **Motion shows**, and **Screensaver brightness** are for the day (section 6). They restart the display service |
+| **Night brightness**, **Night screensaver time**, **Night idle brightness**, **Night motion shows**, **Night screensaver brightness** | `NIGHT_LEVEL` (1–15), `NIGHT_SCREENSAVER_SECS` (10–3600 s, or 0), `NIGHT_IDLE_BRIGHTNESS` (0–100 %), `NIGHT_MOTION_SHOWS`, and `NIGHT_PHOTO_LEVEL` (1–15): for the night hours, what **Day brightness**, **Keep screensaver on for**, **Idle brightness**, **Motion shows**, and **Screensaver brightness** are for the day (section 6). They restart the display service |
 | **Motion wake strength** | `MOTION_WAKE_SCORE` (15–60): how strong a movement must be to count at all. Until you change it, it shows the level Brilliant calibrated for this panel (often 25). Lower = the screen wakes on smaller movements, and usually sooner as you walk up. Applies within a few seconds, without a restart |
 | **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (1–10 s; the settings file takes 0–30), see section 7. **Kiosk motion time** restarts the display service |
 | **Stock art** | `STOCK_ART`: `fallback`, `mix`, `only` (the built-in pictures alone) or `color` (no photos, not even your own: the clock and weather on the **Screensaver color**). Restarts the display service |
@@ -348,7 +348,9 @@ What you can do there:
   ([section 2.11](#211-voice-and-video-capture-api-optional-off-by-default)). The light buttons and touch sliders
   work: tap to switch, drag to dim. Brilliant's switches without a screen are drawn too.
 * **Settings** under a panel opens all its settings, sorted into sections. A setting that does nothing right
-  now is grayed out, with the reason.
+  now is grayed out, with the reason. The list with the panel's name at the top goes to another panel. The box
+  above the sections copies settings to other panels. With night mode on, settings that can differ at night
+  show **Day Mode** and **Night Mode** side by side.
 * **Appearance** changes how the panel's screens look: a ready-made theme or your own, the text size, and the
   tab names. A preview of the Home screen shows each change at once. Nothing changes on a panel yet: press
   **Save to…**, tick the panels you want, and press **Save**. You can't tick a panel that is offline
@@ -1435,20 +1437,22 @@ The **`ha-kiosk-display`** service owns the screen:
     (`MOTION_STRONG_SECS`, a second at least): 13 s by default, and Home Assistant sets it. `MOTION_STAY_SCORE`
     and `MOTION_STRONG_SECS` do nothing there.
 
-  **At night** the same four things are set on their own, so that the night can be like the day or
+  **At night** the same things are set on their own, so that the night can be like the day or
   not. As it comes, the screen goes off once `NIGHT_WAKE_SECS` have passed, and only a touch wakes it:
 
   | | By day | At night | As it comes at night |
   |---|---|---|---|
+  | How bright the screen is while you use it | `DAY_LEVEL` | `NIGHT_LEVEL` | the same as by day |
   | How long the kiosk UI stays | `IDLE_DIM_SECS` | `NIGHT_WAKE_SECS` | 3 minutes |
   | How long the screensaver follows it | `SCREENSAVER_SECS` | `NIGHT_SCREENSAVER_SECS` | not at all |
   | How bright the screen is after that | `IDLE_BRIGHTNESS` | `NIGHT_IDLE_BRIGHTNESS` | off |
   | What motion brings up | `MOTION_SHOWS` | `NIGHT_MOTION_SHOWS` | nothing; with `MOTION_WAKE=always`, the same as by day |
   | How bright the screensaver is | `PHOTO_LEVEL` | `NIGHT_PHOTO_LEVEL` | `DIM_LEVEL` |
 
-  The kiosk UI has its usual brightness at night. The **Motion wake** switch turns movement off, and
-  on again, for both. On the *Brilliant Panels* page the two are side by side, in the section
-  **When Nobody Is Using the Screen**.
+  With smart dimming on, the screen in use goes by how bright the room is, at night too, and
+  `NIGHT_LEVEL` does nothing. The **Motion wake** switch turns movement off, and
+  on again, for both. On the *Brilliant Panels* page the two are side by side, as **Day Mode**
+  and **Night Mode**.
 
   **How long the screen stays lit** depends on what motion brought up:
   * `screensaver`: the idle screen is back `SCREENSAVER_SECS` (60 s, at least 10) after the
@@ -1598,7 +1602,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `NIGHT_MOTION_SHOWS` | | What motion brings up at night: the choices of `MOTION_SHOWS`. Unset = by `MOTION_WAKE` |
 | `NIGHT_IDLE_BRIGHTNESS` | `0` | `IDLE_BRIGHTNESS` for the night hours: `0` = the screen is off |
 | `NIGHT_SCREENSAVER_SECS` | `0` | `SCREENSAVER_SECS` for the night hours: `0` = no screensaver after the kiosk UI, and a minute where motion lit it |
-| `NIGHT_PHOTO_LEVEL` | | The most brightness (1–15) the screensaver has at night. Unset = `DIM_LEVEL` |
+| `NIGHT_LEVEL` | | `DAY_LEVEL` for the night hours (1–15). Unset = the same as by day. Does nothing with `SMART_DIM=1`, which goes by how bright the room is at any hour |
+| `NIGHT_PHOTO_LEVEL` | | `PHOTO_LEVEL` for the night hours (1–15). Unset = `DIM_LEVEL`, or `PHOTO_LEVEL` if that is lower |
 | `MOTION_WAKE_SCORE` | | How strong a movement must be to count at all: the motion score (15–60; 0–12 with nobody there) from which the faceplate reports movement. Unset = the level Brilliant calibrated for this panel is left alone (often 25). It is one level for everything on the panel: the kiosk, the **Motion** sensor, and Brilliant's own motion features. When the kiosk stops, or you remove the setting, the panel's own level goes back |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
 | `MOTION_SCREENSAVER_GRACE` | | No longer used: motion that may end the photo screensaver does so at once. Still accepted, so that an older settings file keeps working |

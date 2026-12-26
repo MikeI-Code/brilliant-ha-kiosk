@@ -86,8 +86,6 @@ header{display:flex;align-items:center;gap:12px;min-height:56px;padding:0 16px;b
 header h1{font-size:20px;font-weight:400;margin:0}
 :host([embedded]){height:auto;overflow:visible}:host([embedded]) header{display:none}
 main{max-width:760px;margin:0 auto;padding:16px}
-.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
-.bar label{font-size:16px}
 details{background:var(--ha-card-background,var(--card-background-color));margin:0 0 12px;
  border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);padding:0 16px}
 summary{font-size:18px;padding:14px 0;cursor:pointer}
@@ -469,32 +467,16 @@ export class BrilliantKioskSettings extends Base {
       this.main.replaceChildren(h("p", { textContent: "No Brilliant panel publishes its settings to Home Assistant." }));
       return;
     }
-    const wanted = this.panel || this.device || new URLSearchParams(location.search).get("panel");
+    const wanted = this.panel || this.device;
     this.device = ids.includes(wanted) ? wanted : ids[0];
     this.open ||= new Set(kept(OPEN) || SECTIONS.slice(0, 3).map((s) => s.title));
-    const select = h("select", { id: "panel" }, ...ids.map((id) => h("option", { value: id, textContent: this.deviceName(id) })));
-    select.value = this.device;
-    select.onchange = () => {
-      if (this.onPanel) return this.onPanel(select.value); // the page around this one shows that panel
-      this.device = select.value;
-      this.nightChoice = null;
-      if (!this.copying) this.copyBox.hidden = true;
-      history.replaceState(null, "", `?panel=${encodeURIComponent(this.device)}`);
-      this.build();
-    };
     this.copyBox ||= h("div", { className: "copy", hidden: true }); // a copy goes on while the page is rebuilt
-    const copy = h("button", { textContent: "Copy settings to other panels…" });
-    copy.onclick = () => this.showCopy(ids);
+    this.offerCopy(ids);
     this.offline = h("p", { className: "note bad", role: "status" });
     this.rows = [];
     this.remember();
     const sections = SECTIONS.map((section) => this.section(section)).filter(Boolean);
-    this.main.replaceChildren(
-      h("div", { className: "bar" }, h("label", { htmlFor: "panel", textContent: "Panel" }), select, ids.length > 1 ? copy : null),
-      this.copyBox,
-      this.offline,
-      ...sections
-    );
+    this.main.replaceChildren(this.copyBox, this.offline, ...sections);
     for (const p of Object.values(this.pending)) this.tell(p.device, p.key, "Saving…");
     this.update();
     if (this.toReveal) this.reveal(...this.toReveal);
@@ -1291,7 +1273,7 @@ export class BrilliantKioskSettings extends Base {
       this.write(row.hint, kind !== "night" && why ? "" : says, v);
       const { about, column } = row.item;
       if (row.about) this.write(row.about, (typeof about === "function" ? about(v) : about) || "", v);
-      if (column === "Day") row.el.querySelector(".head").classList.toggle("alone", v.night_mode === "off"); // no other one beside it
+      if (column === "Day Mode") row.el.querySelector(".head").classList.toggle("alone", v.night_mode === "off"); // no other one beside it
     }
     this.drawTree();
   }
@@ -1422,11 +1404,13 @@ export class BrilliantKioskSettings extends Base {
   }
 
   // ---------- copying ----------
-  showCopy(ids) {
-    if (!this.copyBox.hidden) {
-      this.copyBox.hidden = true;
-      return;
-    }
+  /* The box that copies from the panel shown to the others. It is made anew for another panel, but
+   * not while it copies, nor for the same panels: it keeps what was picked and what it said last. */
+  offerCopy(ids) {
+    const about = JSON.stringify([this.device, ids.map((id) => [id, this.deviceName(id)])]);
+    if (this.copying || this.copyAbout === about) return;
+    this.copyAbout = about;
+    this.copyBox.hidden = ids.length < 2;
     const to = this.multi("To", "Choose panels", ids.filter((id) => id !== this.device).map((id) => [id, this.deviceName(id)]), "All panels");
     const what = this.multi("What", "Choose settings", COPIED.filter((s) => s.title !== "Lights").map((s) => [s.title, s.title]), "All settings");
     const out = h("p", { className: "note", role: "status" });
@@ -1460,10 +1444,12 @@ export class BrilliantKioskSettings extends Base {
       } finally {
         busy(false);
         out.textContent = said;
+        this.offerCopy(Object.keys(this.panels).sort((a, b) => this.deviceName(a).localeCompare(this.deviceName(b))));
+        if (!out.isConnected) this.copyBox.lastChild.textContent = said; // another panel is shown by now
       }
     };
     this.copyBox.replaceChildren(
-      h("div", { className: "line" }, h("span", { textContent: `Copy from ${this.deviceName(from)}` }), to.el, what.el, go),
+      h("div", { className: "line" }, h("span", { textContent: `Copy settings from ${this.deviceName(from)}` }), to.el, what.el, go),
       h("p", { className: "hint", textContent: "The names and choices of lights are never copied: they belong to each panel." }),
       bar,
       out
@@ -1474,7 +1460,6 @@ export class BrilliantKioskSettings extends Base {
         for (const list of this.shadowRoot.querySelectorAll("details.multi[open]")) if (!e.composedPath().includes(list)) list.open = false;
       });
     }
-    this.copyBox.hidden = false;
   }
 
   /* A list to tick several of `pairs` [[value, name]] in, folded into one button that says what is chosen. */

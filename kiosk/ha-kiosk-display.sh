@@ -125,8 +125,16 @@ SCREENSAVER_SECS=$(whole "$SCREENSAVER_SECS" 60)
 NIGHT_IDLE_BRIGHTNESS=$(whole "$NIGHT_IDLE_BRIGHTNESS" 0)
 [ "$NIGHT_IDLE_BRIGHTNESS" -gt 100 ] && NIGHT_IDLE_BRIGHTNESS=100
 NIGHT_SCREENSAVER_SECS=$(whole "$NIGHT_SCREENSAVER_SECS" 0)
-NIGHT_PHOTO_LEVEL=$(whole "$NIGHT_PHOTO_LEVEL" "$(whole "$DIM_LEVEL" 4)")
+# NIGHT_LEVEL and NIGHT_PHOTO_LEVEL stand for DAY_LEVEL and PHOTO_LEVEL then (hour_level). Unset: the
+# same as by day, and DIM_LEVEL (or PHOTO_LEVEL, if that is lower). SMART_DIM=1 leaves NIGHT_LEVEL out.
+MIN_LEVEL=$(whole "$MIN_LEVEL" 5)
+NIGHT_LEVEL=$(whole "$NIGHT_LEVEL" "$(whole "$DAY_LEVEL" 15)")
+[ "$NIGHT_LEVEL" -ge 1 ] || NIGHT_LEVEL=1
+[ "$NIGHT_LEVEL" -le 15 ] || NIGHT_LEVEL=15
+np=$(whole "$DIM_LEVEL" 4); [ "$np" -le "$(whole "$PHOTO_LEVEL" 12)" ] || np=$(whole "$PHOTO_LEVEL" 12)
+NIGHT_PHOTO_LEVEL=$(whole "$NIGHT_PHOTO_LEVEL" "$np")
 [ "$NIGHT_PHOTO_LEVEL" -ge 1 ] || NIGHT_PHOTO_LEVEL=1
+[ "$NIGHT_PHOTO_LEVEL" -le 15 ] || NIGHT_PHOTO_LEVEL=15
 # Unset, NIGHT_MOTION_SHOWS goes by MOTION_WAKE, which was all there was for the night: always =
 # as by day, day = movement counts for nothing. MOTION_WAKE=off is for both.
 case "$NIGHT_MOTION_SHOWS" in
@@ -260,13 +268,27 @@ levels() {
     else echo "$DAY_LEVEL $PHOTO_LEVEL"; fi
 }
 
-# idle_level <photos|dim> <its usual level>: the level it is shown at in this hour (take_hour). At
-# night a screensaver is no brighter than NIGHT_PHOTO_LEVEL. While nobody is seen
-# ($STATE_DIR/dimmed, see set_state): $share percent of that, to the nearest level but never off.
-idle_level() {
+# night_photos <the day's setting>: turns $lv, the screensaver's level by day, into the night's. The
+# setting becomes the night's, and what smart dimming lowered it to moves between MIN_LEVEL and that.
+night_photos() {
+    np=$NIGHT_PHOTO_LEVEL
+    if [ "$lv" -ge "$1" ] || [ "$np" -le "$MIN_LEVEL" ]; then lv=$np
+    elif [ "$lv" -le "$MIN_LEVEL" ]; then lv=$MIN_LEVEL
+    else lv=$(( MIN_LEVEL + ((lv - MIN_LEVEL) * (np - MIN_LEVEL) + ($1 - MIN_LEVEL) / 2) / ($1 - MIN_LEVEL) )); fi
+}
+
+# hour_level <awake|photos|dim> <its level by day>: the level it is shown at in this hour (take_hour).
+# While nobody is seen ($STATE_DIR/dimmed, see set_state): $share percent of that, to the nearest
+# level but never off.
+hour_level() {
     case "$2" in ''|*[!0-9]*) echo "$2"; return ;; esac
     lv=${2#"${2%%[!0]*}"}; lv=${lv:-0}
-    if [ "$1" = photos ] && [ "$night" = 1 ] && [ "$lv" -gt "$NIGHT_PHOTO_LEVEL" ]; then lv=$NIGHT_PHOTO_LEVEL; fi
+    if [ "$night" = 1 ]; then
+        case "$1" in
+            awake)  [ "$SMART_DIM" = 1 ] || lv=$NIGHT_LEVEL ;;    # smart dimming goes by the room at any hour
+            photos) night_photos "$(whole "$PHOTO_LEVEL" 12)" ;;
+        esac
+    fi
     if [ -e "$STATE_DIR/dimmed" ] && [ "$lv" -gt 0 ]; then
         lv=$(( (lv * share + 50) / 100 ))
         if [ "$lv" -lt 1 ]; then lv=1; fi
@@ -281,7 +303,8 @@ ambient_loop() {
             set -- $out
             echo "$1 $2" > "$STATE_DIR/levels.tmp" && mv "$STATE_DIR/levels.tmp" "$STATE_DIR/levels"
             case "$(cat "$STATE_DIR/state" 2>/dev/null)" in
-                awake) lvl=$1 ;; photos) take_hour; lvl=$(idle_level photos "$2") ;; *) lvl="" ;;
+                awake) take_hour; lvl=$(hour_level awake "$1") ;;
+                photos) take_hour; lvl=$(hour_level photos "$2") ;; *) lvl="" ;;
             esac
             [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$(raw_level "$lvl")" ] && raw_level "$lvl" > "$BL/brightness"
             [ "$1 $2" != "$last" ] && echo "display: smart dim -> awake $1, screensaver $2 ($3 $4 $5)"
@@ -293,7 +316,7 @@ ambient_loop() {
 
 set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
     # dimmed: the idle screen (photos, or dim with SCREENSAVER=0) at $share percent. To
-    # the UI and to smart dimming it is that state, with a mark that keeps it low (idle_level).
+    # the UI and to smart dimming it is that state, with a mark that keeps it low (hour_level).
     shown=$1
     if [ "$1" = dimmed ]; then
         shown=photos; [ "$SCREENSAVER" = 1 ] || shown=dim
@@ -306,7 +329,7 @@ set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
         dim)    lvl=$DIM_LEVEL;   gov=$CPU_IDLE_GOV ;;
         asleep) lvl=0;            gov=$CPU_SLEEP_GOV ;;
     esac
-    case "$shown" in photos|dim) lvl=$(idle_level "$shown" "$lvl") ;; esac
+    [ "$shown" = asleep ] || lvl=$(hour_level "$shown" "$lvl")
     set_gov "$gov"
     if [ "$shown" = asleep ]; then set_gpu 4; else set_gpu 32; fi
     # $STATE_DIR/cover: when motion lights this dark screen, the photos come first. So the native
@@ -551,13 +574,13 @@ if [ "$NIGHT_TINT" = 1 ]; then night_loop & NIGHT_PID=$!; fi
 LIT=""      # 1: movement opens the kiosk UI over a lit screensaver (set_state)
 wake_signal; wake_at=$got
 while true; do
+    take_hour
     set_state awake; LIT=""
     # This wake serves every request made so far, whatever ended the idle wait. The services send
     # a touch event with each request: where it arrives (the i.MX6) the touch wakes the screen and
     # the request behind it must not start a second hold when this one runs out. Nor must one
     # made while the screen was waking (set_state takes a second, and nothing reads touches then).
     wake_signal; wake_at=$got
-    take_hour
     stay_while_used
     take_hour
     rest=$(idle_state); cur=$rest

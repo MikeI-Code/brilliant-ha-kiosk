@@ -208,6 +208,7 @@ UNSET = {
     "motion_ends_screensaver": "OFF",
     "smart_dim": "ON",
     "day_level": "15",
+    "night_level": "15",
     "idle_brightness": "100",
     "night_idle_brightness": "0",
     "motion_shows": "kiosk",
@@ -271,6 +272,7 @@ RUNS = {
     "motion_ends_screensaver": [DISPLAY],
     "smart_dim": [DISPLAY],
     "day_level": [DISPLAY],
+    "night_level": [DISPLAY],
     "idle_brightness": [DISPLAY],
     "night_idle_brightness": [DISPLAY],
     "motion_shows": [DISPLAY],
@@ -414,7 +416,7 @@ def test_the_ranges_are_the_ones_the_readers_use(panel: Any) -> None:
         shown = ["nothing", "kiosk", "screensaver", "screensaver_then_kiosk"]
         assert configs[("select", hour)]["options"] == shown
     assert configs[("number", "motion_strong_secs")]["max"] == 10
-    for level in ("dim_level", "photo_level", "night_photo_level", "min_level"):
+    for level in ("night_level", "dim_level", "photo_level", "night_photo_level", "min_level"):
         assert (configs[("number", level)]["min"], configs[("number", level)]["max"]) == (1, 15)
     # The capture service's own reading of the three (its _live_config).
     capture = (KIOSK / "ha-kiosk-capture.py").read_text(encoding="utf-8")
@@ -556,6 +558,9 @@ def test_the_older_choice_off_is_changed_once_the_photos_are_listed(
         ("MOTION_WAKE=always\nNIGHT_MOTION_SHOWS=nothing", "night_motion_shows", "nothing"),
         ("MOTION_WAKE=always\nNIGHT_MOTION_SHOWS=x", "night_motion_shows", "kiosk"),
         ("DIM_LEVEL=7", "night_photo_level", "7"),
+        ("DIM_LEVEL=7\nPHOTO_LEVEL=3", "night_photo_level", "3"),
+        ("DAY_LEVEL=9", "night_level", "9"),
+        ("DAY_LEVEL=9\nNIGHT_LEVEL=3", "night_level", "3"),
         ("DIM_LEVEL=7\nNIGHT_PHOTO_LEVEL=9", "night_photo_level", "9"),
         ("NIGHT_SCREENSAVER_SECS=3", "night_screensaver_secs", "10"),
         ("STOCK_ART=mix", "stock_art", "mix"),

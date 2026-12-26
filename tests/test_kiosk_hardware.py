@@ -320,7 +320,7 @@ def _set_states(tmp_path: Path, maximum: str | None) -> list[str]:
     set_state left the backlight for each state."""
     script = (
         "sleep() { :; }\n"
-        f"{_display_manager(tmp_path, maximum, 'levels', 'idle_level', 'set_state')}\n"
+        f"{_display_manager(tmp_path, maximum, 'levels', 'night_photos', 'hour_level', 'set_state')}\n"
         'echo "$TOUCH"\n'
         "for state in awake photos dim asleep; do\n"
         '    set_state "$state" > /dev/null\n'
@@ -355,7 +355,8 @@ def test_the_display_manager_writes_the_levels_themselves_on_an_imx6(
 def test_smart_dimming_writes_scaled_levels_too(tmp_path: Path) -> None:
     """One pass of the smart-dim loop on an awake i350 screen: level 9 of 15, not a raw 9."""
     script = (
-        f"{_display_manager(tmp_path, '1023', 'ambient_loop')}\n"
+        f"{_display_manager(tmp_path, '1023', 'hour_level', 'ambient_loop')}\n"
+        "take_hour() { :; }\n"
         'python3() { echo "9 7 dusk 2 lights"; }\n'
         "sleep() { exit 0; }\n"
         'echo awake > "$STATE_DIR/state"\necho 1023 > "$BL/brightness"\n'

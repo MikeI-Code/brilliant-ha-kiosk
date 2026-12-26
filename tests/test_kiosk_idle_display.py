@@ -994,7 +994,7 @@ def test_only_movement_over_a_lit_screensaver_opens_the_kiosk_ui_without_the_pau
     real = tmp_path / "real"
     real.mkdir()
     script = (
-        f"{_display_manager(real, '100', 'levels', 'idle_level', 'set_state')}\n"
+        f"{_display_manager(real, '100', 'levels', 'night_photos', 'hour_level', 'set_state')}\n"
         'sleep() { echo "pause $1"; }\n'
         "for LIT in '' 1; do echo photos > \"$STATE_DIR/state\"; set_state awake; "
         'cat "$STATE_DIR/state"; done | grep -v display:\n'
@@ -1185,7 +1185,7 @@ def _levels(tmp_path: Path, maximum: str, settings: str, states: str) -> list[st
     script = (
         "sleep() { :; }\n"
         f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
-        f"{_display_manager(tmp_path, maximum, 'levels', 'idle_level', 'set_state')}\n"
+        f"{_display_manager(tmp_path, maximum, 'levels', 'night_photos', 'hour_level', 'set_state')}\n"
         f"{settings}\n"
         'is_night() { [ "$NIGHT" = 1 ]; }\ntake_hour\n'
         f"for state in {states}; do\n"
@@ -1237,7 +1237,7 @@ def test_the_dimmed_level_is_never_off_and_never_ends_the_shell(
     assert _levels(tmp_path, "15", settings, "dimmed") == [f"dimmed photos {written} 0 mark"]
 
 
-def test_at_night_the_screensaver_motion_lit_is_no_brighter_than_the_dim_level(
+def test_at_night_the_screensaver_is_at_the_dim_level_unless_it_has_its_own(
     tmp_path: Path,
 ) -> None:
     night = "MOTION_SHOWS=screensaver; NIGHT=1"
@@ -1257,6 +1257,38 @@ def test_at_night_the_screensaver_motion_lit_is_no_brighter_than_the_dim_level(
 
 
 @pytest.mark.parametrize(
+    ("settings", "awake", "photos"),
+    [
+        ("NIGHT=1", "15", "4"),  # as it was
+        ("NIGHT=1; NIGHT_LEVEL=6; NIGHT_PHOTO_LEVEL=14", "6", "14"),  # brighter than by day, too
+        ("NIGHT=0; NIGHT_LEVEL=6; NIGHT_PHOTO_LEVEL=14", "15", "12"),
+        ("NIGHT=1; PHOTO_LEVEL=2", "15", "2"),
+        # Smart dimming has the day's 15 and 12 at 10 and 8, about half way down to MIN_LEVEL. It sets
+        # the screen in use by the room at any hour: only the screensaver has a level for the night.
+        ("NIGHT=1; SMART=10 8; NIGHT_LEVEL=9; NIGHT_PHOTO_LEVEL=7", "10", "6"),
+        ("NIGHT=1; SMART=5 5; NIGHT_LEVEL=9; NIGHT_PHOTO_LEVEL=3", "5", "3"),
+        ("NIGHT=1; SMART=15 12; NIGHT_LEVEL=9; NIGHT_PHOTO_LEVEL=7", "15", "7"),
+    ],
+)
+def test_the_night_has_its_own_brightness(
+    tmp_path: Path, settings: str, awake: str, photos: str
+) -> None:
+    smart = re.search(r"SMART=(\d+ \d+); ", settings)
+    settings = re.sub(r"SMART=\d+ \d+; ", "", settings)
+    if smart:
+        settings += f"; SMART_DIM=1; levels() {{ echo {smart[1]}; }}"
+    got = _levels(tmp_path, "15", settings, "awake photos")
+    assert got == [f"awake awake {awake} 0 no", f"photos photos {photos} 0 no"]
+
+
+def test_the_night_brightness_stays_within_what_the_backlight_has() -> None:
+    script = (
+        f"NIGHT_LEVEL=0; NIGHT_PHOTO_LEVEL=99\n{SETTINGS}\necho $NIGHT_LEVEL $NIGHT_PHOTO_LEVEL"
+    )
+    assert _sh(script) == "1 15\n"  # never off: someone is there
+
+
+@pytest.mark.parametrize(
     ("settings", "mark", "written"),
     [
         ("", False, "7"),  # as before
@@ -1272,7 +1304,7 @@ def test_smart_dimming_keeps_a_dimmed_or_night_screensaver_low(
     """One pass of the smart-dim loop over a photo screensaver it wants at level 7."""
     script = (
         f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
-        f"{_display_manager(tmp_path, '15', 'idle_level', 'ambient_loop')}\n"
+        f"{_display_manager(tmp_path, '15', 'night_photos', 'hour_level', 'ambient_loop')}\n"
         f"{settings}\n"
         'is_night() { [ "$NIGHT" = 1 ]; }\ntake_hour\n'
         'python3() { echo "9 7 dusk 2 lights"; }\n'
@@ -1294,7 +1326,7 @@ def test_smart_dimming_leaves_a_dimmed_or_dark_screen_alone(
 ) -> None:
     _sh(
         f"SCREENSAVER=1\n{SETTINGS}\n"
-        f"{_display_manager(tmp_path, '15', 'idle_level', 'ambient_loop')}\n"
+        f"{_display_manager(tmp_path, '15', 'night_photos', 'hour_level', 'ambient_loop')}\n"
         'python3() { echo "9 7 dusk 2 lights"; }\n'
         "sleep() { exit 0; }\n"
         f'echo {state} > "$STATE_DIR/state"\necho 12 > "$BL/brightness"\n'

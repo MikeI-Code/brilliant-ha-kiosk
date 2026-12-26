@@ -416,7 +416,7 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
           states[`select.${p}_wake`] = {state: "kiosk"};
         }, 50);
       }};
-      const titles = ["When Nobody Is Using the Screen", "Screen & Screensaver", "System"];
+      const titles = ["Motion", "Screen & Screensaver", "System"];
       const said = await page.copy("a", ["b", "c"], titles, (text, done) => told.push([text, done]));
       return {sent, said, first: told[0], last: told.at(-1)[1]};
     })()"""
@@ -614,6 +614,7 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
     bulbs = "Not used: Only for a slider that controls smart bulbs."
     assert unused == {
         "idle_brightness": "Not used: The screensaver is always on.",
+        "night_level": "Not used: Smart dimming sets the screen backlight at night.",
         "night_photo_level": "Not used: The screensaver is not shown at night.",
         "slider_feed_1": bulbs,
         "slider_feed_2": bulbs,
@@ -1422,6 +1423,41 @@ def test_the_table_of_the_page_names_every_setting_and_no_other(tmp_path: Path) 
     assert set(placed) - others <= set(KEYS)
 
 
+def test_smart_dimming_leaves_the_night_backlight_nothing_to_do(tmp_path: Path) -> None:
+    got = _node(
+        tmp_path,
+        "brilliant-kiosk-rules",
+        """["on", "off"].map((smart_dim) => ["day_level", "night_level", "night_photo_level"].map((key) =>
+          !!m.SECTIONS.flatMap((s) => s.items).find((i) => i.key === key)
+            .unused?.({smart_dim, night_mode: "on", screensaver: "on", night_screensaver_secs: "60"})))""",
+    )
+    assert got == [[False, True, False], [False, False, False]]
+
+
+def test_the_sections_stand_in_the_order_they_build_on_each_other(tmp_path: Path) -> None:
+    """Whether night mode is on decides what the sections after it show."""
+    titles, columns = _node(
+        tmp_path,
+        "brilliant-kiosk-rules",
+        """(() => {
+          const items = m.SECTIONS.flatMap((s) => s.items);
+          return [m.SECTIONS.map((s) => s.title), Object.keys(m.DAY).map((part) =>
+            [m.DAY, m.NIGHT].map((hour) => items.find((i) => i.key === hour[part])?.column))];
+        })()""",
+    )
+    assert titles == [
+        "Lights",
+        "Night Mode",
+        "Motion",
+        "Screen & Screensaver",
+        "When Nobody Is Using the Screen",
+        "Sound & Voice",
+        "Camera & Live View",
+        "System",
+    ]
+    assert columns == [["Day Mode", "Night Mode"]] * 6
+
+
 def test_the_page_takes_every_name_it_uses_from_the_table() -> None:
     """What moved to the shared table is exported there and taken here: a name left behind is only
     found when its row is drawn."""
@@ -1739,7 +1775,7 @@ def test_a_copy_gives_a_panel_without_photos_then_controls_the_controls(tmp_path
       states["select.a"].state = "screensaver_then_kiosk";
       const page = Object.create(m.BrilliantKioskSettings.prototype);
       Object.assign(page, {panels, _hass: {states}});
-      return ["old", "new"].map((p) => page.wanted("a", p, ["When Nobody Is Using the Screen"]).all.sort());
+      return ["old", "new"].map((p) => page.wanted("a", p, ["Motion"]).all.sort());
     })()"""
     assert _node(tmp_path, "brilliant-kiosk-settings", code) == [
         [["motion_ends_screensaver", "on"], ["motion_shows", "kiosk"]],
