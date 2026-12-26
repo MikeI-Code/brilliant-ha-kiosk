@@ -443,7 +443,7 @@ export const SECTIONS = [
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
   const night = v.motion_wake_mode === "always" && v.night_mode === "on";
-  const moving = v.motion_shows === "screensaver_then_kiosk";
+  const moving = v.motion_shows !== "screensaver";
   const back =
     `They ${moving ? "stay while there is movement and " : ""}close ${mmss(Number(v.idle_dim_secs) || 300)} after ` +
     `the last touch${moving ? " or movement" : ""}` +

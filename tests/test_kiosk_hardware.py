@@ -568,6 +568,9 @@ build_photos() { :; }
 brilliant_screen_on() { return 1; }
 motion_signal() { got=0; }
 motion_wake_allowed() { return 1; }
+presence_signal() { got=0; }
+movement_is_use() { return 1; }
+HOLD_LOOK=1000      # one wait for the whole hold
 exec 3< "$2"
 """
 
@@ -586,7 +589,7 @@ def _main_loop(tmp_path: Path, waits: list[str], going_idle: str = "") -> list[s
         [
             "/bin/sh",
             "-c",
-            MAIN_LOOP_STUBS + loop,
+            f"{MAIN_LOOP_STUBS}\n{_shell_function('ha-kiosk-display.sh', 'stay_while_used')}\n{loop}",
             "sh",
             str(tmp_path / "wake"),
             str(plan),

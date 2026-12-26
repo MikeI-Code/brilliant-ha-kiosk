@@ -268,7 +268,10 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
     ("change", "says"),
     [
         ({"motion_ends_screensaver": "off"}, "leaves photos that are showing alone"),
-        ({"motion_ends_screensaver": "on"}, "Any movement opens the controls. They close 5:00"),
+        (
+            {"motion_ends_screensaver": "on"},
+            "opens the controls. They stay while there is movement and close 5:00",
+        ),
         ({"motion_shows": "screensaver", "screensaver": "off"}, "lights the dimmed screen"),
         ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 0:03"),
         (

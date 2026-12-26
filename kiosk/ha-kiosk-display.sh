@@ -77,8 +77,7 @@ MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # MOTION_STAY_SECS and MOTION_HOLD_SECS where the faceplate records no motion score).
 # A screensaver that motion lit goes back to the idle screen MOTION_CLEAR_SECS after the last
 # movement. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
-# with screensaver_then_kiosk, and at night, that time starts again with every movement that
-# MOTION_WAKE lets count (stay_while_used). By day the screensaver follows it, at night nothing.
+# where movement may open it, that time starts again with every movement (movement_is_use).
 whole() {  # whole <value> <default>: a plain whole number (08 is eight), else the default
     case "$1" in ''|*[!0-9]*|??????*) echo "$2"; return ;; esac
     wn=${1#"${1%%[!0]*}"}; echo "${wn:-0}"
@@ -370,7 +369,7 @@ motion_signal() { read_file "$SHADOW/motion" 0; }
 # the bridge also rewrites $SHADOW/presence with every reading (one a second):
 # "<stamp> <seconds it has reported movement without a break> <motion scores, newest first>",
 # the scores being "-" where the faceplate records none. While that keeps changing, someone is
-# moving. Read only with IDLE_BRIGHTNESS or MOTION_SHOWS in use, or at night.
+# moving. Read with MOTION_SHOWS in use, and while the kiosk UI is up.
 presence_signal() { read_file "$SHADOW/presence" 0; }
 # Wake requests from the other services (the Wake button, a doorbell pop-up): they change this
 # file. Unlike motion it always wakes. It is what wakes an i350: the empty touch event those
@@ -487,19 +486,17 @@ saver_stage() {
     fi
     return 0
 }
-# IDLE_BRIGHTNESS below 100 with MOTION_SHOWS=kiosk: is movement being reported right now? (The
-# bridge rewrites the presence file with every reading while it is.) Then the kiosk UI stays for
-# another hold: no new movement would "start" while this one goes on, so the screen would go
-# dark or dim in front of whoever is there and stay so until touched.
-still_moving() {
-    motion_wake_allowed asleep || return 1
-    presence_signal; p=$got; touched_within 2 && return 0
-    presence_signal; [ "$got" != "$p" ]
+# Does movement keep the kiosk UI up? Where it may open it too: not where MOTION_SHOWS has it light
+# only the screensaver (by day; at night the time is NIGHT_WAKE_SECS whatever it shows), nor where
+# it leaves the photo screensaver alone, which would then never get its turn in a busy room.
+movement_is_use() {
+    if [ -n "$SAVER" ]; then [ "$MOTION_SHOWS" = screensaver_then_kiosk ] || is_night || return 1
+    elif [ "$MOTION_ENDS_SCREENSAVER" != 1 ] && [ "$(idle_state)" = photos ]; then return 1; fi
+    motion_wake_allowed ""
 }
-
-# MOTION_SHOWS=screensaver_then_kiosk, and every night: waits until the kiosk UI has gone unused for the hold. A
-# touch, a wake request and, where motion counts, any movement start the hold again. It is looked
-# at every HOLD_LOOK seconds, so the UI can stay that much longer.
+# Waits until the kiosk UI has gone unused for the hold. A touch, a wake request (where no touch
+# event comes with it, the i350) and movement that counts start the hold again. It is looked at
+# every HOLD_LOOK seconds, so the UI can stay that much longer.
 HOLD_LOOK=5
 stay_while_used() {
     presence_signal; used=$got; left=$hold
@@ -507,7 +504,7 @@ stay_while_used() {
         look=$HOLD_LOOK; [ "$look" -le "$left" ] || look=$left
         if touched_within "$look"; then left=$hold; else left=$((left - look)); fi
         wake_signal; [ "$got" = "$wake_at" ] || { wake_at=$got; left=$hold; }
-        motion_wake_allowed "$SAVER" || continue
+        movement_is_use || continue
         presence_signal; [ "$got" = "$used" ] || { used=$got; left=$hold; }
     done
 }
@@ -528,16 +525,8 @@ while true; do
     # the request behind it must not start a second hold when this one runs out. Nor must one
     # made while the screen was waking (set_state takes a second, and nothing reads touches then).
     wake_signal; wake_at=$got
-    stay=""; [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && stay=1
-    if is_night; then hold=$NIGHT_WAKE_SECS; stay=1; else hold=$IDLE_DIM_SECS; fi
-    # Stay awake while being used. A wake request counts as use: where no touch event comes with
-    # it (the i350), it is seen when the hold runs out and starts another one.
-    # (With IDLE_BRIGHTNESS below 100 the look for movement takes 2 s more: a request made in
-    # them is use like one made before.)
-    if [ -n "$stay" ]; then stay_while_used
-    else while touched_within "$hold" || { wake_signal; [ "$got" != "$wake_at" ]; } ||
-            { [ -n "$STAGED" ] && [ -z "$SAVER" ] &&
-              { still_moving || { wake_signal; [ "$got" != "$wake_at" ]; }; }; }; do wake_signal; wake_at=$got; done; fi
+    if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
+    stay_while_used
     rest=$(idle_state); cur=$rest
     # Where motion shows the screensaver, that also follows the kiosk UI until nobody is
     # around: motion is not read while the UI is up, and whoever is still there must not see the

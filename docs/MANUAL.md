@@ -1439,16 +1439,17 @@ The **`ha-kiosk-display`** service owns the screen:
   * `screensaver`: the idle screen is back `MOTION_CLEAR_SECS` (60 s, at least 10) after the
     last movement.
   * `kiosk`: the kiosk UI stays for `IDLE_DIM_SECS` (5 minutes; `NIGHT_WAKE_SECS` at night),
-    as after a touch and however small the movement was. With an idle screen that is off or
-    dimmed it stays for another such time if the sensor still reports movement when that runs
-    out, so the screen does not go dark in front of you.
+    after the last touch or movement, however small, so the screen does not go dark in front of
+    you. Where motion leaves a lit photo screensaver alone (**Motion ends screensaver** off),
+    movement does not keep the kiosk UI up either: the photos would never get their turn.
   * `screensaver_then_kiosk`: as `screensaver` while only the screensaver came up. Once the
     kiosk UI has opened it stays as long as there is movement, however small, and for
     `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after the last touch or movement.
     Strong movement can open it again at any time after that.
 
   With `screensaver` and `screensaver_then_kiosk` the screensaver also shows first after you
-  have used the kiosk UI by day, until `MOTION_CLEAR_SECS` after the last movement. At night the screen goes off once
+  have used the kiosk UI by day, until `MOTION_CLEAR_SECS` after the last movement. At night the
+  screen goes off once
   `NIGHT_WAKE_SECS` have passed without a touch, or without movement where `MOTION_WAKE=always`,
   whatever `MOTION_SHOWS` says.
   `MOTION_WAKE` still says when motion counts at all (`off`: the screen stays off or dimmed
@@ -1620,7 +1621,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
 | `LOAD_NAMES` | — | Names of the panel's wired lights in Home Assistant, comma-separated in gang order (`Back steps,Office ceiling`: the first load, the second, …). An empty entry, or none, keeps the default: `Wired light`, `Wired light 2`, … Every load takes its place in the list, also one that has no light because Brilliant runs it always-on: to name only the second load, write `,Office ceiling`. Only the names change; the entities stay the same |
 | `MESH_LIGHTS` | `auto` | Brilliant's Smart Dimmers and Smart Plugs, the devices without a screen, in Home Assistant (section 2.7). `off` = this panel never serves them; another panel then does, so set it on every panel to have none |
-| `MOTION_CLEAR_SECS` | `60` | How long Motion stays on, and how long after the last movement a screensaver that motion lit (`MOTION_SHOWS`) goes back to the idle screen (at least 10 s there). The kiosk UI stays for `IDLE_DIM_SECS` whatever opened it (with `screensaver_then_kiosk` also while there is movement) |
+| `MOTION_CLEAR_SECS` | `60` | How long Motion stays on, and how long after the last movement a screensaver that motion lit (`MOTION_SHOWS`) goes back to the idle screen (at least 10 s there). The kiosk UI stays for `IDLE_DIM_SECS` whatever opened it (where movement may open it, also while there is movement) |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
 
