@@ -138,7 +138,11 @@ input[type=color]{width:44px;height:36px;padding:3px;box-sizing:border-box;curso
 .copy{border:1px solid var(--divider-color);border-radius:12px;padding:12px 16px;margin-bottom:12px}
 .status{font-weight:500;color:var(--success-color,#4caf50)}.status.off{color:var(--warning-color,#ffa600)}
 .copy .line{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.copy .hint{margin:8px 0 0}
-.copy progress{display:block;width:100%;height:6px;margin-top:12px;accent-color:var(--primary-color)}.copy progress[hidden]{display:none}
+.copy progress{display:block;width:100%;height:14px;margin-top:14px;appearance:none;-webkit-appearance:none;border:0;border-radius:7px;overflow:hidden;background:var(--divider-color)}
+.copy progress::-webkit-progress-bar{background:none}
+.copy progress::-webkit-progress-value{background:var(--primary-color);border-radius:7px;transition:width .4s}
+.copy progress::-moz-progress-bar{background:var(--primary-color);border-radius:7px}
+.copy progress[hidden]{display:none}
 .copy .busy::before{content:"";display:inline-block;box-sizing:border-box;width:1em;height:1em;margin-right:8px;vertical-align:-.12em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:copying .8s linear infinite}
 @keyframes copying{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.copy .busy::before{animation-duration:4s}}
