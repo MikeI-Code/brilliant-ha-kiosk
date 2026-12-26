@@ -24,7 +24,7 @@ These changes will be part of the next stable release.
 - **Control every light wired to a panel** from Home Assistant, not only the first one, even if they aren't tied to a slider.
 - **Gesture to control groups of lights** by swiping two fingers on the screen; even a mix of hardwired and smart lights.
 - **Enhanced Night Mode.** Optional red tint at night, and integration with Adaptive Lighting or other night switches.
-- **Enhanced Backlight Control.** More control over when the screen is bright, dimmed, or off, like at night or when nobody is around.
+- **Enhanced Backlight Control.** More control over backlight states in multiple scenarios, like time of day or length & intensity of motion detected.
 - **Enhanced Photo Slideshow Management.** Choose a photo folder for every panel, or use all your photos, Brilliant's built-in photos, or a mix of both.
 - **Set a color or gradient as the screensaver background** instead of a photo slideshow.
 - **Choose what appears when you walk up:** the controls, your photos, or photos first and then the controls.
