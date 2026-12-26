@@ -274,7 +274,7 @@ export const SECTIONS = [
       },
       { key: "screensaver_weather", unused: noPhotos },
       ...bothHours("photo", {
-        label: "Screensaver screen backlight",
+        label: "Screensaver backlight",
         unused: noPhotosIn,
         about: "How bright the screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
       }),
