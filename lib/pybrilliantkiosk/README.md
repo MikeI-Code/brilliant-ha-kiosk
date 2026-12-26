@@ -65,8 +65,8 @@ instead of reverting it, and abort if `kiosk.env` changed on the panel since it 
 raises `CannotConnect`.
 
 Errors: `CannotConnect`, `AuthFailed`, `HostKeyMismatch`, `CommandFailed(exit_status, stderr)`,
-`InvalidArgument`, `ChecksumMismatch`, `ConcurrentModification`, `ReleaseError`; all derive from
-`PanelError`:
+`InvalidArgument`, `ChecksumMismatch`, `UnsupportedPanel`, `ConcurrentModification`, `ReleaseError`;
+all derive from `PanelError`:
 
 | Exception | Meaning |
 |---|---|
@@ -76,6 +76,7 @@ Errors: `CannotConnect`, `AuthFailed`, `HostKeyMismatch`, `CommandFailed(exit_st
 | `CommandFailed(exit_status, stderr)` | A remote command failed. |
 | `InvalidArgument` | A key, value, unit name or fingerprint the library refuses (also a `ValueError`). |
 | `ChecksumMismatch` | A downloaded bundle did not match its hash or size. |
+| `UnsupportedPanel` | The bundle is from before the i350 port and the panel is not an i.MX6; nothing was changed. |
 | `ConcurrentModification` | `kiosk.env` changed on the panel during a write. |
 | `DeviceIdUnavailable` | The Brilliant device id could not be read (the stock bus is restarting). |
 | `ReleaseError` | GitHub release listing or download failed. |

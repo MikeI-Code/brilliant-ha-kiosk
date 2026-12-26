@@ -26,6 +26,10 @@ BUNDLE = b"bundle"
 SHA = hashlib.sha256(BUNDLE).hexdigest()
 
 
+#: The passwords the loopback "panel" was sent.
+passwords_seen: list[str] = []
+
+
 class _Server(asyncssh.SSHServer):
     def begin_auth(self, username: str) -> bool:
         return True
@@ -34,6 +38,7 @@ class _Server(asyncssh.SSHServer):
         return True
 
     def validate_password(self, username: str, password: str) -> bool:
+        passwords_seen.append(password)
         return username == "root" and password == "pw"
 
 
@@ -136,10 +141,14 @@ async def test_real_connect_pin_and_run(port: int):
         assert err.value.exit_status == 5  # type: ignore[attr-defined]
 
 
-async def test_real_pin_mismatch_before_auth(port: int):
+async def test_real_password_is_not_sent_to_a_machine_with_another_host_key(port: int):
+    passwords_seen.clear()
     with pytest.raises(HostKeyMismatch) as err:
         await Panel("127.0.0.1", port=port, password="pw", host_key="SHA256:wrong").connect()
     assert err.value.fingerprint == FP
+    assert passwords_seen == []
+    async with Panel("127.0.0.1", port=port, password="pw", host_key=FP):
+        assert passwords_seen == ["pw"]  # the right machine does get it
 
 
 async def test_real_bad_password(port: int):
@@ -215,6 +224,26 @@ async def test_real_timed_out_command_is_killed_and_the_connection_still_works(
         await _seen("signal:KILL")  # the process was told to die, not left running
         assert hung[0] == "started"
         assert panel._conn is conn  # the connection was not thrown away
+        assert (await panel._run("echo-stdin", stdin="still usable")).stdout == "still usable"
+
+
+@pytest.mark.parametrize("cancels", [1, 2])
+async def test_real_cancelled_command_is_killed_and_the_connection_still_works(
+    port: int, signals_seen: list[str], cancels: int
+):
+    async with Panel("127.0.0.1", port=port, password="pw") as panel:
+        await panel.connect()
+        conn = panel._conn
+        call = asyncio.create_task(panel._run("hang"))
+        await _seen("started")
+        for _ in range(cancels):  # the second one arrives during the clean-up
+            call.cancel()
+            await asyncio.sleep(0)
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        await _seen("signal:KILL")  # the process was told to die, not left running
+        await _seen("channel closed")
+        assert panel._conn is conn  # other commands on it are not disturbed
         assert (await panel._run("echo-stdin", stdin="still usable")).stdout == "still usable"
 
 

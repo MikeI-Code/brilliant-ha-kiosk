@@ -45,6 +45,10 @@ class ChecksumMismatch(PanelError):
     """A bundle's SHA-256 (or size) does not match the expected value."""
 
 
+class UnsupportedPanel(PanelError):
+    """The kiosk release does not run on this panel's hardware; nothing on the panel was changed."""
+
+
 class ConcurrentModification(PanelError):
     """``kiosk.env`` changed on the panel between reading it and writing it; nothing was written."""
 

@@ -23,12 +23,15 @@ from .exceptions import InvalidArgument
 
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _ASSIGN_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
-_BAD_VALUE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f]")
+#: Control characters include \x80-\x9f, U+2028 and U+2029: ``str.splitlines()`` ends a line at
+#: three of them, the shell that sources the file does not.
+_BAD_VALUE_RE = re.compile(r"[\"'`$\\\x00-\x1f\x7f-\x9f\u2028\u2029]")
 #: A line a root shell can ``.``-source without running anything: ``KEY="inert"``, ``KEY='inert'``
 #: or a bare value made of characters that need no quoting.
 _SAFE_LINE_RE = re.compile(
     r"^\s*[A-Za-z_][A-Za-z0-9_]*="
-    r"""(?:"[^"'`$\\\x00-\x1f\x7f]*"|'[^'"`$\\\x00-\x1f\x7f]*'|[A-Za-z0-9_@%+=:,./-]*)\s*$"""
+    r"""(?:"[^"'`$\\\x00-\x1f\x7f-\x9f\u2028\u2029]*"|'[^'"`$\\\x00-\x1f\x7f-\x9f\u2028\u2029]*'"""
+    r"""|[A-Za-z0-9_@%+=:,./-]*)\s*$"""
 )
 MAX_VALUE_LEN = 1024
 #: Settings ``ha-kiosk-setup`` accepts: a copy of ``KEYS`` in kiosk/ha-kiosk-setup (a test in the
@@ -55,12 +58,24 @@ KNOWN_KEYS = frozenset(
         "PHOTO_SYNC_MINS",
         "PHOTO_DIRS",
         "STOCK_ART",
+        "SCREENSAVER_COLOR",
+        "FACEPLATE_COLOR",
         "TZ",
         "TZ_LOCAL",
         "MOTION_WAKE",
         "MOTION_CLEAR_SECS",
         "MOTION_ENDS_SCREENSAVER",
         "MOTION_SCREENSAVER_GRACE",
+        "IDLE_BRIGHTNESS",
+        "MOTION_SHOWS",
+        "MOTION_STAY_SCORE",
+        "MOTION_STRONG_SECS",
+        "MOTION_STAY_SECS",
+        "MOTION_HOLD_SECS",
+        "NIGHT_SOURCE",
+        "NIGHT_ENTITY",
+        "NIGHT_TINT",
+        "NIGHT_TINT_STRENGTH",
         "CPU_AWAKE_GOV",
         "CPU_IDLE_GOV",
         "CPU_SLEEP_GOV",
@@ -74,6 +89,8 @@ KNOWN_KEYS = frozenset(
         "LUX_DARK",
         "LUX_BRIGHT",
         "LOAD_ENTITY",
+        "LOAD_ENTITIES",
+        "GESTURE_LIGHTS",
         "ROOM_SPEAKERS",
         "ROOM_LIGHTS",
         "TOUCH_DEVICE",
@@ -85,6 +102,8 @@ KNOWN_KEYS = frozenset(
         "MQTT_BASE",
         "MQTT_DISCOVERY_PREFIX",
         "MQTT_DEVICE_ID",
+        "LOAD_NAMES",
+        "MESH_LIGHTS",
         "DIAG_SECS",
         "KIOSK_VOICE",
         "VOICE_PORT",
@@ -106,6 +125,7 @@ KNOWN_KEYS = frozenset(
         "INTERCOM_BIND",
         "KIOSK_CAPTURE",
         "CAPTURE_VIDEO",
+        "CAPTURE_HIDE_TAB",
         "CAPTURE_PORT",
         "CAPTURE_ALLOW",
         "CAPTURE_BIND",
@@ -114,6 +134,17 @@ KNOWN_KEYS = frozenset(
         "CAPTURE_MIC",
         "CAPTURE_UPLOAD",
         "CAPTURE_UPLOAD_DIR",
+        "CAPTURE_LIVE_VIEW",
+        "CAPTURE_LIVE_MAX_SECS",
+        "CAPTURE_LIVE_FPS",
+        "CAPTURE_LIVE_QUALITY",
+        "CAPTURE_LIVE_SIZE",
+        "CAPTURE_LIVE_NOTICE",
+        "CAPTURE_LIVE_STILL_SECS",
+        "CAPTURE_LIVE_STILL_MOTION",
+        "CAPTURE_LIVE_STILL_ALWAYS",
+        "CAPTURE_LIVE_H264",
+        "CAPTURE_LIVE_AUDIO",
         "CAMERA_LIVE",
         "CAMERA_LIVE_ON",
         "CLIMATE_CONTROLLER",
@@ -123,6 +154,7 @@ KNOWN_KEYS = frozenset(
         "DOORBELL_MOTION",
         "DOORBELL_SECS",
         "SECURITY_TAB",
+        "SECURITY_HIDE_TAB",
         "SECURITY_ACCESS",
         "SECURITY_DEVICES",
         "PANEL_GROUP",
@@ -133,6 +165,8 @@ KNOWN_KEYS = frozenset(
         "SLIDER_SLOTS",
         "TEXT_SCALE",
         "TAB_LABELS",
+        "UI_THEME",
+        "UI_STYLE",
     ]
 )
 _GESTURE_KEY_RE = re.compile(r"^GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))$")
@@ -145,6 +179,11 @@ def is_secret(key: str) -> bool:
     """True if the key looks like it holds a secret."""
     upper = key.upper()
     return any(marker in upper for marker in SECRET_MARKERS)
+
+
+def mask_values(values: Mapping[str, str]) -> dict[str, str]:
+    """``values`` with every non-empty secret replaced by a mask."""
+    return {k: (MASK if v and is_secret(k) else v) for k, v in values.items()}
 
 
 def _unquote(raw: str) -> str:
@@ -278,9 +317,17 @@ class EnvFile:
 
     @classmethod
     def parse(cls, text: str) -> EnvFile:
-        """Parse file text."""
+        """Parse file text.
+
+        A line ends at a newline (or CR LF) and nowhere else, as for the shell that sources the
+        file: ``str.splitlines()`` would also end one at U+0085, U+2028 and U+2029, and so read a
+        setting out of the middle of a value.
+        """
         lines: list[_Line] = []
-        for raw in text.splitlines():
+        rows = text.split("\n")
+        if rows[-1] == "":
+            rows.pop()
+        for raw in (row.removesuffix("\r") for row in rows):
             match = None if raw.lstrip().startswith("#") else _ASSIGN_RE.match(raw)
             if match:
                 lines.append(_Line(raw, match.group(1), _unquote(match.group(2))))
@@ -302,7 +349,7 @@ class EnvFile:
 
     def masked_values(self) -> dict[str, str]:
         """Like :meth:`values` but non-empty secrets are replaced by a mask."""
-        return {k: (MASK if v and is_secret(k) else v) for k, v in self.values().items()}
+        return mask_values(self.values())
 
     def set(self, key: str, value: str) -> EnvFile:
         """Return a copy with ``key`` set.

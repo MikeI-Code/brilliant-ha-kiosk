@@ -31,6 +31,7 @@ SECRET_PATHS = (
     f"{ETC_DIR}/kiosk.env",
     f"{VAR_DIR}/config/token",
     f"{VAR_DIR}/config/kiosk.env",
+    f"{VAR_DIR}/capture-live-secret",
 )
 #: Units of the tool's ``services`` that :class:`~pybrilliantkiosk.models.PanelHealth` also reports.
 STATUS_UNITS = (

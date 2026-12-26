@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- `install_ssh_guard()` installs a key given without a newline at its end. Before, the guard skipped
+  that last line, so with a single key none was installed. The guard also no longer glues a new key
+  to an `authorized_keys` whose last line has no newline. A panel that already has the guard gets
+  this when `install_ssh_guard()` is run again.
+- `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
+- `kiosk_env_from_bundle()` raises `ReleaseError` for a bundle that is cut short or damaged.
+- A command whose call is cancelled is stopped on the panel and its channel closed, as after a
+  timeout. Before, it went on unseen and could keep the setup tool's lock.
+- `CAPTURE_HIDE_TAB` is accepted: no Capture tab on the panel's screen.
+- `SECURITY_HIDE_TAB` is accepted: no Security tab on the panel's screen.
+- `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `STOCK_ART=color`.
+- `UI_THEME` and `UI_STYLE` are accepted: the theme of the panel's screens, and a custom one.
+- `FACEPLATE_COLOR` is accepted: the colour of the panel's faceplate, read only by the page in Home
+  Assistant.
+- An env value may not hold a C1 control character (U+007F-009F), U+2028 or U+2029, as on the
+  panel, and `EnvFile.parse` ends a line at a newline (or CR LF) only, as the shell that sources
+  the file does. `str.splitlines()` also ended one at U+0085, U+2028 and U+2029, so a value
+  holding one of them was read as several lines, the middle one as a setting of its own.
+- Every key in the panel's `overrides.env` is now treated as a runtime override: `get_env` /
+  `get_settings` show it and `set_env` purges it when that key is set. Before, only the keys
+  listed in `OVERRIDE_KEYS` were, so `TEXT_SCALE`, `TAB_LABELS` and `MOTION_ENDS_SCREENSAVER`
+  set from Home Assistant kept winning after a `set_env`. `OVERRIDE_KEYS` is deprecated and frozen.
+- `OVERRIDE_KEYS` has the settings the kiosk's new Home Assistant entities write as runtime
+  overrides: the screen timing and brightness keys, `STOCK_ART`, `KIOSK_CAPTURE`, `CAPTURE_VIDEO`,
+  `CAPTURE_LIVE_*`, `KIOSK_VOICE`, `KIOSK_INTERCOM`, `INTERCOM_MIC`, `LOAD_NAMES` and
+  `SLIDER_TARGET/GANG/FEED_1`..`9`. `get_settings()` shows such a value and `set_env()` for the
+  same key removes it. No new setting name.
+- `LOAD_NAMES` is accepted: the names of a panel's wired lights in Home Assistant, comma-separated
+  in gang order (the kiosk now publishes one light per wired load).
+- The kiosk's night settings are accepted: `NIGHT_SOURCE`, `NIGHT_ENTITY`, `NIGHT_TINT` and
+  `NIGHT_TINT_STRENGTH`. They and `SLEEP_START` / `SLEEP_END` are in `OVERRIDE_KEYS`: the kiosk's
+  Night start, Night end, Night source, Night entity, Night red tint and Night red tint strength
+  entities write them as runtime overrides, so `get_settings()` shows such a value and
+  `set_env()` for the same key removes it.
+- The kiosk's live view settings are accepted: `CAPTURE_LIVE_VIEW`, `CAPTURE_LIVE_MAX_SECS`,
+  `CAPTURE_LIVE_FPS` and `CAPTURE_LIVE_QUALITY`. `secrets_present` of the status read without
+  the setup tool also reports the live view's secret file (`/var/lib/ha-kiosk/capture-live-secret`),
+  as the tool does.
+- `Panel.install()` refuses a kiosk bundle from before the i350 port on a panel that is not an
+  i.MX6 (`UnsupportedPanel`, new; nothing on the panel is changed). Such a bundle's display
+  drop-in stopped Brilliant's `message_bus` there until the installer's rollback removed it.
+  Installs on i.MX6 panels are unchanged.
+- The kiosk's idle display and motion settings are accepted: `IDLE_BRIGHTNESS`, `MOTION_SHOWS`,
+  `MOTION_STAY_SCORE`, `MOTION_STRONG_SECS`, `MOTION_STAY_SECS` and `MOTION_HOLD_SECS`.
+- `IDLE_BRIGHTNESS`, `MOTION_SHOWS` and `MOTION_STAY_SCORE` are in `OVERRIDE_KEYS`: the kiosk's
+  Idle brightness, Motion shows and Kiosk motion strength entities write them as runtime
+  overrides, so `get_settings()` now shows such a value and `set_env()` for the same key removes
+  it. Before, a value set from one of those entities stayed in force after `set_env()`.
+
 ## 0.1.8
 
 - The kiosk's text size settings are accepted (kiosk v1.7.0): `TEXT_SCALE` and `TAB_LABELS`.

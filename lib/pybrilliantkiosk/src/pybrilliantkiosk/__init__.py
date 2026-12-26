@@ -20,6 +20,7 @@ from .exceptions import (
     SetupBusy,
     SetupError,
     StockUIRestored,
+    UnsupportedPanel,
     VerificationFailed,
 )
 from .models import (
@@ -72,6 +73,7 @@ __all__ = [
     "SetupError",
     "SetupStatus",
     "StockUIRestored",
+    "UnsupportedPanel",
     "VerificationFailed",
     "__version__",
     "fetch_host_key",
