@@ -26,7 +26,9 @@ from slider_output import GestureOutput, LiveOutput
 # Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
 DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3, 4: 4}
 
-INPUT_EVENT = struct.Struct("<IIHHi")  # ARM32 input_event
+# The kernel's input_event in this panel's own layout: 16 bytes on the 32-bit i.MX6, 24 on the
+# 64-bit i350 (its two time fields are 8 bytes each).
+INPUT_EVENT = struct.Struct("llHHi")
 # Recorded on a real panel 2026-11-21: taps drift 17-53 units (lift-off), slides span 650+.
 TAP_SPAN, SLIDE_SPAN = 60, 65
 UPDATE_INTERVAL = 0.065

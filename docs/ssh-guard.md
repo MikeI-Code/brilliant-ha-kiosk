@@ -47,7 +47,7 @@ This removes the guard only. It does **not** disable SSH — your current access
 
 The guard's steps 1–3 cover the realistic case (an update resetting the enable state). Step 4 is
 belt-and-suspenders for the unlikely case where an update deletes the OpenSSH server binary. To
-enable it, put a static ARM (`armv7`) `dropbear` binary at `native/dropbear-armv7` before
+enable it, put a static ARM (`armv7`) `dropbear` binary (i.MX6 panels only) at `native/dropbear-armv7` before
 installing; the installer bundles it and the guard only uses it if OpenSSH ever goes missing
 (fallback port `2222`, override with `HA_SSH_GUARD_PORT`). Without the binary, steps 1–3 still
 work.

@@ -62,6 +62,15 @@ def text_scale_option(raw):
     return min(TEXT_SCALES, key=lambda o: abs(float(o) - v))
 BL = "/sys/class/backlight/backlight_lcd"
 
+
+def backlight_level(raw, maximum):
+    """The Backlight sensor's value, on the settings' 0-15 scale. On an i.MX6 that is the raw value."""
+    if maximum == common.LEVEL_MAX or not raw.isdigit():
+        return raw
+    return str(common.raw_to_level(raw, maximum))
+
+
+
 GESTURES = ["2_tap", "3_tap"] + [f"{n}_swipe_{d}" for n in (2, 3) for d in ("left", "right", "up", "down")]
 
 
@@ -644,7 +653,7 @@ class KioskMqtt:
     def _poll_display(self):
         cfg = {**read_env("/etc/ha-kiosk/kiosk.env"), **read_env(OVERRIDES)}
         self._pub("display_state", read(f"{STATE_DIR}/state", "unknown"))
-        self._pub("backlight", read(f"{BL}/brightness"))
+        self._pub("backlight", backlight_level(read(f"{BL}/brightness"), common.backlight_max(BL)))
         levels = read(f"{STATE_DIR}/levels").split()
         if levels:
             lo, hi = int(cfg.get("MIN_LEVEL", 5)), int(cfg.get("DAY_LEVEL", 15))

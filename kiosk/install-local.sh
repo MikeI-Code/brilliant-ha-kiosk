@@ -66,6 +66,41 @@ uninstall() {
     log "stock Brilliant UI restored"
 }
 
+# The display drop-in for message_bus: the bundle's header, then one bind per display file that
+# exists on this panel. The files sit at different sysfs paths on the i.MX6 and the i350 (and the
+# i350 has no fb@0), and binding onto a missing path stops message_bus with 226/NAMESPACE.
+SYS_BACKLIGHT="${SYS_BACKLIGHT:-/sys/class/backlight/backlight_lcd}"
+SYS_FB="${SYS_FB:-/sys/class/graphics/fb0}"
+real_dir() {    # the directory behind a sysfs class link, or nothing (plain POSIX: no readlink -f)
+    (cd -P "$1" 2>/dev/null && pwd -P) || true
+}
+render_dropin() {
+    cat "$BUNDLE/systemd/message_bus-ha-kiosk.conf"
+    backlight=$(real_dir "$SYS_BACKLIGHT")
+    fb=$(real_dir "$SYS_FB")
+    for bind in "brightness:$backlight/brightness" "bl_power:$backlight/bl_power" "blank:$fb/blank"; do
+        target=${bind#*:}
+        if [ -e "$target" ]; then echo "BindPaths=-/run/ha-kiosk-shadow/${bind%%:*}:$target"; fi
+    done
+}
+# Put the rendered drop-in in place. DROPIN_CHANGED=1 (message_bus is restarted) only when its
+# settings changed: comment lines do not count, and an installed drop-in with the same settings is
+# left as it is. So a reworded header restarts nothing on an upgrade, and nothing again on a
+# rollback to a release whose installer compares the whole file.
+dropin_settings() {
+    grep -v '^#' "$1" 2>/dev/null || true
+}
+install_dropin() {
+    DROPIN_CHANGED=0
+    render_dropin > "$DROPIN.new"
+    log "display drop-in: $(grep -c '^BindPaths=' "$DROPIN.new" || true) of 3 display files bound"
+    if [ -f "$DROPIN" ] && [ "$(dropin_settings "$DROPIN.new")" = "$(dropin_settings "$DROPIN")" ]; then
+        rm -f "$DROPIN.new"
+    else
+        mv -f "$DROPIN.new" "$DROPIN"; DROPIN_CHANGED=1
+    fi
+}
+
 install_files() {
     [ -f "$BUNDLE/ha-kiosk/native/main.qml" ] || die "bundle is incomplete (no ha-kiosk/native/main.qml next to this script)"
     if [ -f "$BUNDLE/MANIFEST.sha256" ]; then
@@ -109,19 +144,35 @@ install_files() {
     printf '[Service]\n' > /etc/systemd/system/ha-kiosk.service.d/native.conf   # neutralise an early-testing drop-in
     cp "$BUNDLE/systemd/ha-kiosk-tmpfiles.conf" "$TMPFILES"
     systemd-tmpfiles --create "$TMPFILES"
-    DROPIN_CHANGED=0
-    if ! cmp -s "$BUNDLE/systemd/message_bus-ha-kiosk.conf" "$DROPIN"; then
-        cp "$BUNDLE/systemd/message_bus-ha-kiosk.conf" "$DROPIN"; DROPIN_CHANGED=1
-    fi
+    install_dropin
     systemctl daemon-reload
     log "installed $(cat "$DEST/VERSION" 2>/dev/null || echo 'unknown version') to $DEST"
+}
+
+# Restart message_bus and see that it stays up. The unit is Type=simple with Restart=always, so
+# "systemctl restart" succeeds even when the service dies right after, and "is-active" can catch it
+# between two crashes: the same process must still run 8 seconds later.
+restart_message_bus() {
+    systemctl restart message_bus || return 1
+    sleep 2
+    bus_pid=$(systemctl show -p MainPID --value message_bus)
+    sleep 8
+    systemctl is-active --quiet message_bus && [ "${bus_pid:-0}" != 0 ] &&
+        [ "$(systemctl show -p MainPID --value message_bus)" = "$bus_pid" ]
 }
 
 start() {
     # Stop Brilliant's own screen-off logic from fighting the kiosk (see message_bus-ha-kiosk.conf).
     if [ "$DROPIN_CHANGED" = 1 ]; then
         log "restarting Brilliant services (message_bus) to apply the display drop-in"
-        systemctl restart message_bus
+        # Lights, sliders and HomeKit all hang off message_bus. If it does not stay up with the
+        # drop-in, take the drop-in away again and stop here, with Brilliant's UI still on.
+        if ! restart_message_bus; then
+            rm -f "$DROPIN"; systemctl daemon-reload
+            systemctl reset-failed message_bus 2>/dev/null || true
+            systemctl restart message_bus || true
+            die "message_bus did not stay up with the display drop-in; drop-in removed (journalctl -u message_bus)"
+        fi
     fi
     systemctl disable --now switch_ui_app 2>/dev/null || true
     systemctl enable ha-kiosk-swap.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk.service

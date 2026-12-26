@@ -62,7 +62,10 @@ _DENY = ("0", "off", "false", "no")
 MIC_DENIED = ENV.get("ALLOW_MIC", "").strip().lower() in _DENY        # privacy lock (deny wins)
 CAM_DENIED = ENV.get("ALLOW_CAMERA", "").strip().lower() in _DENY
 AUDIO = not MIC_DENIED
-VIDEO = ENV.get("CAPTURE_VIDEO", "0") == "1" and not CAM_DENIED
+# The camera code below is for the i.MX6 (its capture driver and VPU encoders). On the i350 those do
+# not exist, so snapshots and video are refused there; voice clips work.
+CAM_SUPPORTED = os.uname().machine != "aarch64"
+VIDEO = ENV.get("CAPTURE_VIDEO", "0") == "1" and not CAM_DENIED and CAM_SUPPORTED
 MAX_SECS = max(1.0, float(ENV.get("CAPTURE_MAX_SECS", "30")))
 VIDEO_MAX = 10.0
 TTL = max(10, int(ENV.get("CAPTURE_TTL", "300")))
@@ -326,7 +329,10 @@ class Recorder:
         if kind == "audio" and not AUDIO:
             return False, "microphone locked"
         if kind in ("video", "snapshot") and not VIDEO:
-            return False, "camera locked" if CAM_DENIED else "video capture is off (CAPTURE_VIDEO=0)"
+            if CAM_DENIED:
+                return False, "camera locked"
+            return False, ("video capture is off (CAPTURE_VIDEO=0)" if CAM_SUPPORTED
+                           else "the camera is not supported on this panel yet")
         with self.lock:
             if self.previewing or self.state in ("recording", "processing"):
                 return False, "busy"
@@ -780,6 +786,8 @@ def main():
         log("microphone locked by ALLOW_MIC=0: audio capture refused")
     if CAM_DENIED and ENV.get("CAPTURE_VIDEO", "0") == "1":
         log("camera locked by ALLOW_CAMERA=0: video and snapshots refused")
+    elif not CAM_SUPPORTED and ENV.get("CAPTURE_VIDEO", "0") == "1":
+        log("CAPTURE_VIDEO=1 has no effect: the camera is not supported on the i350 yet")
     ha_host = urllib.parse.urlsplit(ENV.get("HA_URL", "")).hostname or ""
     allow = {a.strip() for a in ENV.get("CAPTURE_ALLOW", "").split(",") if a.strip()}
     if not allow and ha_host:

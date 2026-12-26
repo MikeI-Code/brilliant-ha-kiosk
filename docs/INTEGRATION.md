@@ -518,7 +518,7 @@ The bridge handles these commands by writing `/var/lib/ha-kiosk/overrides.env` a
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
-| `<base>/wake/press` | any | none; one sync event is written to the touchscreen (`TOUCH_DEVICE`, else found by name) |
+| `<base>/wake/press` | any | none; one sync event is written to the touchscreen (`TOUCH_DEVICE`, else found by name). On an i350 `/run/ha-kiosk-display/wake` is rewritten instead |
 
 `overrides.env` is rewritten whole, sorted, as `KEY="value"` lines under a header comment, with
 the tool's value rules (`safe_override`); unsafe lines already in the file are dropped on rewrite.

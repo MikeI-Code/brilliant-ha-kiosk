@@ -215,7 +215,7 @@ To go back to the stock Brilliant interface at any time: `scripts/uninstall.sh p
 
 ```mermaid
 flowchart LR
-  subgraph Panel["Brilliant panel (i.MX6, Linux)"]
+  subgraph Panel["Brilliant panel (i.MX6 or i350, Linux)"]
     UI["Native UI<br/>Qt Quick (qmlscene)"]
     DISP["ha-kiosk-display<br/>backlight · night · screensaver<br/>motion wake · smart dim · CPU"]
     BR["ha-kiosk-bridge<br/>127.0.0.1:8765"]
@@ -301,7 +301,8 @@ docs/          Manual, hardware and service notes, screenshots
 ## Compatibility
 
 Tested on Brilliant Control panels (single-gang, no physical slider) running Brilliant OS
-**v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**. Other Brilliant
+**v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**, and on the newer
+i350 panels (two and three gangs) running v26.12.02.1; the camera is not supported there yet. Other Brilliant
 models and firmware versions may differ; see the manual's troubleshooting section.
 
 ## Credits
