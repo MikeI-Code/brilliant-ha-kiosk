@@ -14,7 +14,7 @@ Tile {
     Rectangle {
         id: artBox
         x: Theme.pad; y: Theme.pad
-        width: 56 * Theme.u; height: width; radius: 10 * Theme.u
+        width: 56 * Theme.u; height: width; radius: Theme.corner(10)
         color: Theme.track; clip: true
         Image {
             anchors.fill: parent
@@ -43,7 +43,8 @@ Tile {
             Item {
                 width: 40 * Theme.u; height: 44 * Theme.u
                 Icon { anchors.centerIn: parent; size: modelData.s === "media_play_pause" ? 32 : 24; name: modelData.i
-                       color: mb.pressed ? Theme.blue : Theme.text }
+                       color: mb.pressed ? Theme.blue : Theme.text
+                       opacity: mb.pressed && Qt.colorEqual(Theme.blue, Theme.text) ? 0.5 : 1 }
                 MouseArea { id: mb; anchors.fill: parent; enabled: !t.unavailable
                             onClicked: if (!Panel.multi) t.sent(Ha.callService("media_player", modelData.s, null, t.entity)) }
             }

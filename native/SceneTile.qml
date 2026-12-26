@@ -1,20 +1,26 @@
-// Scene/script button, or an action button (cfg.action). type "alloff" turns off every light (tap twice).
+// Scene/script button, or an action button (cfg.action). type "alloff" turns off every light (tap twice),
+// as does a button with a confirmation in HA's dashboard, and one that unlocks or opens a way in.
 import QtQuick 2.15
 import "."
+import "LovelaceLayout.mjs" as LovelaceLayout
 
 Tile {
     id: t
     property bool flash: false
     property bool armed: false
     readonly property bool allOff: cfg.type === "alloff"
+    function twice() {
+        return allOff || !!cfg.confirm || LovelaceLayout.guarded(cfg.action, function (e) {
+            var s = Ha.get(e); return s ? s.attributes.device_class : ""; });
+    }
     height: 86 * Theme.u + Theme.grow(13)
     opacity: 1
-    color: flash ? Theme.amberSoft : (armed ? "#3a1f1f" : (pressed ? Theme.cardPressed : Theme.card))
+    color: flash ? Theme.amberSoft : (armed ? Theme.redSoft : (pressed ? Theme.cardPressed : Theme.card))
 
     onTapped: {
+        if (!armed && twice()) { armed = true; disarm.restart(); return; }
+        armed = false;
         if (allOff) {
-            if (!armed) { armed = true; disarm.restart(); return; }
-            armed = false;
             sent(Ha.callService("light", "turn_off", null, "all"));
         } else if (cfg.action) {          // button card with a perform-action (from an HA dashboard)
             sent(Ha.callService(cfg.action.domain, cfg.action.service, cfg.action.data, cfg.action.target));

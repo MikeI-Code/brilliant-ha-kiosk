@@ -71,7 +71,7 @@ Rectangle {
                 model: [{ m: "armed_home", t: "Arm home", s: "Home", i: "shield-home" }, { m: "armed_away", t: "Arm away", s: "Away", i: "shield-lock" }]
                 Rectangle {
                     width: parent.width; height: 84 * Theme.u; radius: Theme.radius
-                    color: ab.pressed ? Theme.cardPressed : Theme.card; border.color: Theme.border
+                    color: ab.pressed ? Theme.cardPressed : Theme.card; border.color: Theme.border; border.width: Theme.line
                     opacity: pad.busy ? 0.5 : 1
                     Row {
                         anchors.centerIn: parent; spacing: 12 * Theme.u
@@ -91,7 +91,7 @@ Rectangle {
             Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 15; color: Theme.textDim
                     text: Theme.compact ? "Enter code" : "Enter the alarm code to disarm" }
             Rectangle {
-                width: parent.width; height: 56 * Theme.u; radius: 12 * Theme.u; color: Theme.card; border.color: Theme.border
+                width: parent.width; height: 56 * Theme.u; radius: Theme.corner(12); color: Theme.card; border.color: Theme.border; border.width: Theme.line
                 Label { anchors.centerIn: parent; size: 26; font.letterSpacing: 6 * Theme.u
                         text: pad.pin.length ? pad.pin.replace(/./g, "●") : " " }
             }
@@ -101,9 +101,9 @@ Rectangle {
                 Repeater {
                     model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
                     Rectangle {
-                        width: (pad.width - 48 * Theme.u - 20 * Theme.u) / 3; height: 64 * Theme.u; radius: 14 * Theme.u
+                        width: (pad.width - 48 * Theme.u - 20 * Theme.u) / 3; height: 64 * Theme.u; radius: Theme.corner(14)
                         color: kb.pressed ? Theme.cardPressed : (modelData === "OK" ? Theme.amberSoft : Theme.card)
-                        border.color: Theme.border
+                        border.color: Theme.border; border.width: Theme.line
                         opacity: pad.busy ? 0.5 : 1
                         Label { anchors.centerIn: parent; size: 24; text: modelData
                                 color: modelData === "OK" ? Theme.amber : Theme.text }

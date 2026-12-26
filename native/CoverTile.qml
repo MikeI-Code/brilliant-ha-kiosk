@@ -85,9 +85,9 @@ Tile {
             model: buttons.acts
             Rectangle {
                 width: (buttons.width - (buttons.acts.length - 1) * buttons.spacing) / buttons.acts.length
-                height: 44 * Theme.u; radius: 12 * Theme.u
+                height: 44 * Theme.u; radius: Theme.corner(12)
                 readonly property bool isArmed: t.armed === modelData
-                color: isArmed ? "#3a1f1f" : (bm.pressed ? Theme.cardPressed : Theme.track)
+                color: isArmed ? Theme.redSoft : (bm.pressed ? Theme.cardPressed : Theme.track)
                 Icon {
                     anchors.centerIn: parent; size: 20
                     name: modelData === "open" ? "arrow-up" : modelData === "close" ? "arrow-down" : "stop"

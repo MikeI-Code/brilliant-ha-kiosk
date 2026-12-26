@@ -11,6 +11,19 @@ Tile {
     readonly property var stillSt: (t.tick, t.attrs, Ha.rev, Ha.get(Ha.stillEntity(entity)))  // ring-mqtt's fresh snapshot for Ring; re-read each refresh (the picture's token rotates)
     readonly property string pic: (stillSt && stillSt.attributes.entity_picture) || ""   // carries an access token
     readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0) : ""
+    // The still to show now ("" off screen), the two pictures' addresses, and which of them shows.
+    readonly property string want: t.pic && t.visible ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
+    property var sources: ["", ""]
+    property int shows: 0
+    function load() {
+        var s = t.sources.slice()
+        if (t.want === "") s = ["", ""]             // off screen: nothing is fetched or kept
+        else if (s.indexOf(t.want) >= 0) return     // already asked for
+        else s[t.sources[t.shows] === "" ? t.shows : 1 - t.shows] = t.want
+        t.sources = s
+    }
+    onWantChanged: load()
+    Component.onCompleted: load()
     onTapped: Panel.showCamera(entity, name)
 
     // Refresh every 20 s, only while this tile is actually on screen.
@@ -22,14 +35,23 @@ Tile {
         id: frame
         x: Theme.pad; y: Theme.pad
         width: parent.width - 2 * Theme.pad; height: width * 9 / 16
-        radius: 10 * Theme.u; color: Theme.track
-        Image {
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false
-            sourceSize.width: width
-            source: t.pic && t.visible ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
-            visible: status === Image.Ready
-            onStatusChanged: if (status === Image.Error) { t.warm = true; Ha.stillFailed(t.entity) }
+        radius: Theme.corner(10); color: Theme.track
+        // Two pictures in turn: the one that shows stays until the next has arrived, so the tile
+        // does not go blank for the second a new still takes to load.
+        Repeater {
+            model: 2
+            Image {
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false
+                sourceSize.width: width
+                source: t.sources[index]
+                visible: t.shows === index && status === Image.Ready
+                onStatusChanged: {
+                    if (t.sources[index] !== t.want || t.want === "") return   // an older one, overtaken meanwhile
+                    if (status === Image.Ready) t.shows = index
+                    else if (status === Image.Error) { t.warm = true; Ha.stillFailed(t.entity) }
+                }
+            }
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
         Rectangle {                     // age of an old still (solid, no translucency)

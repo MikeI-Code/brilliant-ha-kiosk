@@ -43,12 +43,13 @@ Tile {
                                         idle: "Idle", drying: "Drying", fan: "Fan", preheating: "Preheating" })
     function nice(s) { return modeNames[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : ""); }
 
+    function moved(v) { return fmt(v === undefined || v === null ? v : v + pendingDelta); }
     function fmt(v) { return v === undefined || v === null ? "--" : (Math.round(v * 2) / 2).toString(); }
     function targetText() {
         if (unavailable) return "Unavailable";
         if (shownMode === "off") return "Off";
-        if (range) return fmt(tA.target_temp_low + pendingDelta) + "–" + fmt(tA.target_temp_high + pendingDelta) + "°";
-        return fmt(tA.temperature + pendingDelta) + "°";
+        if (range) return moved(tA.target_temp_low) + "–" + moved(tA.target_temp_high) + "°";
+        return moved(tA.temperature) + "°";
     }
     function bump(d) {
         if (unavailable || shownMode === "off") return;
@@ -102,7 +103,7 @@ Tile {
         anchors { left: parent.left; right: parent.right; top: reading.bottom; margins: Theme.pad; topMargin: 8 * Theme.u }
         spacing: 8 * Theme.u
         Rectangle {
-            width: t.showFan ? (parent.width - 8 * Theme.u) / 2 : parent.width; height: 44 * Theme.u; radius: 12 * Theme.u
+            width: t.showFan ? (parent.width - 8 * Theme.u) / 2 : parent.width; height: 44 * Theme.u; radius: Theme.corner(12)
             color: mc.pressed ? Theme.cardPressed : (t.shownMode === "off" ? Theme.track : Theme.amberSoft)
             Label { anchors.centerIn: parent; size: 14; color: t.shownMode === "off" ? Theme.text : Theme.amber
                     text: "Mode: " + t.nice(t.shownMode) }
@@ -110,7 +111,7 @@ Tile {
         }
         Rectangle {
             visible: t.showFan
-            width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: 12 * Theme.u
+            width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: Theme.corner(12)
             readonly property bool on: t.attrs.fan_mode === "on"
             color: fc.pressed ? Theme.cardPressed : (on ? Theme.blueSoft : Theme.track)
             Label { anchors.centerIn: parent; size: 14; color: parent.on ? Theme.blue : Theme.text
@@ -126,7 +127,7 @@ Tile {
         Repeater {
             model: [-1, 1]
             Rectangle {
-                width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: 12 * Theme.u
+                width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: Theme.corner(12)
                 color: pm.pressed ? Theme.cardPressed : Theme.track
                 opacity: t.shownMode === "off" ? 0.5 : 1
                 Icon { anchors.centerIn: parent; size: 20; name: modelData < 0 ? "minus" : "plus"; color: Theme.text }

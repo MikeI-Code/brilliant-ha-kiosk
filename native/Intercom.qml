@@ -6,7 +6,8 @@ import "."
 
 Item {
     id: ic
-    property string api: "http://127.0.0.1:10711"
+    property string api: "http://127.0.0.1:" + (Number(Ha.setting("INTERCOM_PORT", "") || 10710) + 1)
+    property string press: ""                          // names one press: its release may arrive first
     property bool mic: false
     property bool talking: false
     property bool pressedDown: false
@@ -32,6 +33,8 @@ Item {
         x.send();
     }
 
+    function talk(on) { call("/talk?on=" + on + "&press=" + press); }
+
     Timer { interval: ic.pressedDown || ic.talking ? 1000 : (ic.mic ? 5000 : 30000); running: true; repeat: true; triggeredOnStart: true
             onTriggered: ic.call("/status") }
 
@@ -39,16 +42,16 @@ Item {
         id: btn
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
         width: 64 * Theme.u; height: width; radius: width / 2
-        color: ic.talking || ic.pressedDown ? Theme.red : "#e6181b21"
+        color: ic.talking || ic.pressedDown ? Theme.red : Theme.sheet
         border.color: ic.icState.indexOf("listening") === 0 ? Theme.blue : Theme.border
         border.width: ic.icState.indexOf("listening") === 0 ? 3 : 1
         Icon { anchors.centerIn: parent; size: 30; name: "microphone"
-               color: ic.talking || ic.pressedDown ? "white" : Theme.textDim }
+               color: ic.talking || ic.pressedDown ? Theme.onRed : Theme.textDim }
         MouseArea {
             anchors.fill: parent
-            onPressed: { ic.pressedDown = true; ic.call("/talk?on=1"); }
-            onReleased: { ic.pressedDown = false; ic.call("/talk?on=0"); }
-            onCanceled: { ic.pressedDown = false; ic.call("/talk?on=0"); }
+            onPressed: { ic.pressedDown = true; ic.press = Date.now() + "-" + Math.random(); ic.talk(1); }
+            onReleased: { ic.pressedDown = false; ic.talk(0); }
+            onCanceled: { ic.pressedDown = false; ic.talk(0); }
         }
     }
     Label {

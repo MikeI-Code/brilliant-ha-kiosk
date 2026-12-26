@@ -38,8 +38,7 @@ Flickable {
     readonly property string disarmNote: !sec ? ""
         : sec.lockout_until ? "Panel disarm paused after 3 failed attempts. Try again in a few minutes, or use the Ring app or keypad."
         : !sec.caps.disarm ? "Disarm from the panel is unavailable: " + (sec.reasons.disarm || "not supported") + ". Use the Ring app or keypad."
-        : sec.last_disarm === "not_accepted" ? "The last disarm wasn't accepted (wrong code, or a Brilliant update changed something)."
-        : sec.disarm_unverified ? "Panel disarm hasn't been confirmed on this Brilliant firmware yet." : ""
+        : sec.last_disarm === "not_accepted" ? "The last disarm wasn't accepted (wrong code, or a Brilliant update changed something)." : ""
     function arm(mode, label) {
         alarmBusy = true; alarmMsg = label + "…";
         Panel.bridgePost("/alarm", { mode: mode }, function (r) {
@@ -61,7 +60,7 @@ Flickable {
             Label { text: "ALARM"; size: 15; color: Theme.textDim; font.weight: Font.DemiBold; leftPadding: 4 * Theme.u }
             Rectangle {
                 width: parent.width; height: alarmCol.height + 2 * Theme.pad; radius: Theme.radius
-                color: page.armed ? Theme.onTint : Theme.card; border.color: Theme.border
+                color: page.armed ? Theme.onTint : Theme.card; border.color: Theme.border; border.width: Theme.line
                 Column {
                     id: alarmCol
                     x: Theme.pad; y: Theme.pad; width: parent.width - 2 * Theme.pad
@@ -84,7 +83,7 @@ Flickable {
                         Repeater {
                             model: [{ m: "armed_home", t: "Arm home", s: "Home", i: "shield-home" }, { m: "armed_away", t: "Arm away", s: "Away", i: "shield-lock" }]
                             Rectangle {
-                                width: (parent.width - 10 * Theme.u) / 2; height: 64 * Theme.u; radius: 14 * Theme.u
+                                width: (parent.width - 10 * Theme.u) / 2; height: 64 * Theme.u; radius: Theme.corner(14)
                                 color: ab.pressed ? Theme.cardPressed : Theme.track; opacity: page.alarmBusy || !page.canArm ? 0.4 : 1
                                 Row {
                                     anchors.centerIn: parent; spacing: 8 * Theme.u
@@ -96,7 +95,7 @@ Flickable {
                         }
                     }
                     Rectangle {
-                        width: parent.width; height: 64 * Theme.u; radius: 14 * Theme.u
+                        width: parent.width; height: 64 * Theme.u; radius: Theme.corner(14)
                         visible: page.armed && !page.viewOnly
                         opacity: page.canDisarm ? 1 : 0.4
                         color: db.pressed ? Theme.cardPressed : Theme.track
@@ -136,9 +135,9 @@ Flickable {
                     readonly property bool locked: modelData.state === "locked"
                     readonly property bool jammed: modelData.state === "jammed"
                     onLockedChanged: pending = false
-                    color: lk.confirm ? "#3a1f1f" : (la.pressed ? Theme.cardPressed : (lk.locked ? Theme.card : Theme.onTint))
+                    color: lk.confirm ? Theme.redSoft : (la.pressed ? Theme.cardPressed : (lk.locked ? Theme.card : Theme.onTint))
                     border.color: lk.pending ? Theme.amber : Theme.border
-                    border.width: lk.pending ? Math.max(2, Theme.u * 1.5) : 1
+                    border.width: lk.pending ? Math.max(2, Theme.u * 1.5) : Theme.line
                     Timer { id: lkConfirm; interval: 3000; onTriggered: lk.confirm = false }
                     Timer { id: lkPending; interval: 20000; onTriggered: lk.pending = false }
                     Row {
@@ -146,7 +145,7 @@ Flickable {
                         spacing: 12 * Theme.u
                         Rectangle {
                             width: 52 * Theme.u; height: width; radius: width / 2
-                            color: lk.locked ? "#1d3324" : (lk.jammed ? "#3a1f1f" : Theme.amberSoft)
+                            color: lk.locked ? Theme.greenSoft : (lk.jammed ? Theme.redSoft : Theme.amberSoft)
                             Icon { anchors.centerIn: parent; size: 28
                                    name: lk.locked ? "lock" : (lk.jammed ? "lock-alert" : "lock-open-variant")
                                    color: lk.locked ? Theme.green : (lk.jammed ? Theme.red : Theme.amber) }

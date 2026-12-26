@@ -28,7 +28,7 @@ Rectangle {
     radius: Theme.radius
     color: pressed ? Theme.cardPressed : Theme.card
     border.color: pending ? Theme.amber : Theme.border
-    border.width: pending ? Math.max(2, Theme.u * 1.5) : Math.max(1, Theme.u * 0.5)
+    border.width: pending ? Math.max(2, Theme.u * 1.5) : Theme.line
     opacity: unavailable && entity !== "" ? 0.8 : 1   // the status line says "Unavailable"
 
     function refresh() {

@@ -23,8 +23,8 @@ Flickable {
         height: 28 * Theme.u
         visible: page.contentHeight > page.height + 4 && !page.atYEnd
         gradient: Gradient {
-            GradientStop { position: 0.0; color: "#000e1013" }
-            GradientStop { position: 1.0; color: "#e60e1013" }
+            GradientStop { position: 0.0; color: Theme.alpha(Theme.low, 0) }
+            GradientStop { position: 1.0; color: Theme.alpha(Theme.low, 0.9) }
         }
     }
 
