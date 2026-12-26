@@ -1282,7 +1282,7 @@ def test_a_strip_works_and_shows_the_wired_light_of_its_gang(tmp_path: Path) -> 
     )
     assert got[0] == ["0", "100"]
     assert got[1] == [
-        ["light.p_load_1", 100],
+        ["light.p_load_1", "turn_on"],
         ["light.p_load", "turn_off"],
         ["light.p_load_1", "turn_off"],
         ["light.elsewhere", "turn_on"],
@@ -1532,6 +1532,19 @@ def test_a_light_that_comes_on_at_a_level_of_its_own_has_answered(tmp_path: Path
         return [...seen, waits(), shows()];""",
     )
     assert got == [100 if ask == "tap()" else 80, True, False, 46, True, 30, False, 30]
+
+
+def test_a_tap_brings_a_light_back_at_its_last_level(tmp_path: Path) -> None:
+    """As on the wall: no level is sent, and the strip shows the one the light had."""
+    got = _strip(
+        tmp_path,
+        """says("on", 128);
+        tap(); says("off"); at(5000);
+        const seen = [shows(), tap()];
+        says("on", 128);
+        return [...seen, shows(), waits(), calls];""",
+    )
+    assert got == [0, 50, 50, False, [["turn_off", None], ["turn_on", None]]]
 
 
 def test_a_strip_tapped_off_and_on_again_does_not_blink(tmp_path: Path) -> None:

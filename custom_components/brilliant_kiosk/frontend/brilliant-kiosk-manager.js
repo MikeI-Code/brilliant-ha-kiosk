@@ -860,7 +860,8 @@ export class BrilliantKioskManager extends Base {
     return button;
   }
 
-  /* A touch slider: a tap switches its light, a drag dims it, as on the wall. */
+  /* A touch slider: a tap switches its light, a drag dims it, as on the wall. A tap names no level: the
+   * light comes on at the one it had. Until it says so, the strip shows the last one seen here. */
   strip(lightOf, label, ...also) {
     const fill = h("i");
     const el = h("div", { className: "strip", role: "slider", tabIndex: 0 }, fill);
@@ -872,9 +873,11 @@ export class BrilliantKioskManager extends Base {
       fill.style.height = `${level}%`;
       el.setAttribute("aria-valuenow", String(level));
     };
+    const last = (this.lastLevels ||= {});
     const draw = () => {
       const id = lightOf();
       const state = id && this.state(id);
+      if (levelOf(state)) last[id] = levelOf(state);
       const usable = !!state && state.state !== "unavailable";
       el.classList.toggle("none", !usable);
       el.setAttribute("aria-disabled", String(!usable));
@@ -900,7 +903,7 @@ export class BrilliantKioskManager extends Base {
       const call =
         level <= 0
           ? this._hass.callService("light", "turn_off", { entity_id: id })
-          : this._hass.callService("light", "turn_on", dims ? { entity_id: id, brightness_pct: level } : { entity_id: id });
+          : this._hass.callService("light", "turn_on", dims && !tapped ? { entity_id: id, brightness_pct: level } : { entity_id: id });
       call.catch(() => {
         asked = null; // refused: back to what the light says
         draw();
@@ -912,7 +915,7 @@ export class BrilliantKioskManager extends Base {
       return asked ? asked.level : level;
     };
     // By what was asked last: a second tap before the light has answered is the other way round.
-    const toggle = () => set(shown() ? 0 : 100, true);
+    const toggle = () => set(shown() ? 0 : last[lightOf()] || 100, true);
     const at = (e) => {
       const box = el.getBoundingClientRect();
       return Math.max(0, Math.min(100, Math.round(((box.bottom - e.clientY) / box.height) * 100)));
