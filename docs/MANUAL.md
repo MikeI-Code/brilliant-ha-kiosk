@@ -268,7 +268,7 @@ so they have no effect with the kiosk installed.
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Day brightness | Awake backlight level (1–15) |
-| Idle brightness | `IDLE_BRIGHTNESS`: the idle screen (the screensaver, or the dimmed screen) while nobody is around, 0–100 % of its usual brightness. 100 = on all the time, 0 = off until motion is detected or the screen is touched, between = dimmed until then |
+| Idle brightness | `IDLE_BRIGHTNESS`: the idle screen (the screensaver, or the dimmed screen) while nobody is around, 0–100 % of the full backlight, never brighter than the screensaver. 100 = on all the time, 0 = off until motion is detected or the screen is touched, between = dimmed until then |
 | Motion shows | `MOTION_SHOWS`: what motion brings up by day: `nothing`, `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver stays unless **Motion ends screensaver** is on), `screensaver`, or `screensaver_then_kiosk` (section 6) |
 | Motion keeps controls open | `MOTION_KEEPS_OPEN`: off (the default), the kiosk UI closes the set time after the last touch, even if someone is moving; on, it stays until nobody has touched the screen or moved for that time, whatever opened it (section 6) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
@@ -350,7 +350,8 @@ What you can do there:
 * **Settings** under a panel opens all its settings, sorted into sections. A setting that does nothing right
   now is grayed out, with the reason. The list with the panel's name at the top goes to another panel. The box
   above the sections copies settings to other panels. With night mode on, settings that can differ at night
-  show **Day Mode** and **Night Mode** side by side.
+  show **Day Mode** and **Night Mode** side by side. The page shows every brightness in percent of the full
+  backlight. The settings files and the panel's own entities have most of them as levels from 1 to 15.
 * **Appearance** changes how the panel's screens look: a ready-made theme or your own, the text size, and the
   tab names. A preview of the Home screen shows each change at once. Nothing changes on a panel yet: press
   **Save to…**, tick the panels you want, and press **Save**. You can't tick a panel that is offline
@@ -1375,11 +1376,10 @@ The **`ha-kiosk-display`** service owns the screen:
   each panel can have its own.
   * `IDLE_BRIGHTNESS` (**Idle brightness**) is the idle screen while nobody is around: `0` = off
     until motion is detected, `1`–`99` = dimmed to that percentage until motion is detected,
-    `100` = on all the time (the default, as before). The percentage is of the idle screen's
-    usual brightness, in steps of the 15 brightness levels and never below level 1, so several
-    values give the same level. With the default levels 96–99 (88–99 with `SCREENSAVER=0`)
-    round to the usual level, so nothing is dimmed, and on an i350 the lowest "dimmed" is 68
-    of the backlight's 1023 steps. The night hours have their own setting.
+    `100` = on all the time (the default, as before). The percentage is of the full
+    backlight, in steps of the 15 brightness levels (`40` = level 6) and never below level 1. It is
+    never brighter than `PHOTO_LEVEL` (`DIM_LEVEL` with `SCREENSAVER=0`): from that level up,
+    nothing is dimmed. Where smart dimming lowers the screensaver, it lowers this as much. The night hours have their own setting.
   * `MOTION_SHOWS` (**Motion shows**) is what motion brings up: `kiosk` = the kiosk UI at once
     (the default, as before); `screensaver` = the screensaver at its usual brightness, which then
     waits for a touch; `screensaver_then_kiosk` = the screensaver, then the kiosk UI as you come
@@ -1608,7 +1608,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
 | `MOTION_SCREENSAVER_GRACE` | | No longer used: motion that may end the photo screensaver does so at once. Still accepted, so that an older settings file keeps working |
 | `MOTION_KEEPS_OPEN` | `0` | `0` = the kiosk UI closes `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after the last touch, even if someone is moving. `1` = motion keeps it up as a touch does, whatever opened it: it closes once nobody has touched the screen or moved for that long |
-| `IDLE_BRIGHTNESS` | `100` | The idle screen while nobody is around, in percent of its usual brightness: `100` = on all the time, `0` = off until motion is detected (or a touch), `1`–`99` = dimmed until then (to the nearest of the 15 levels: the highest values dim nothing) |
+| `IDLE_BRIGHTNESS` | `100` | The idle screen while nobody is around, in percent of the full backlight: `100` = on all the time, `0` = off until motion is detected (or a touch), `1`–`99` = dimmed to that until then (to the nearest of the 15 levels, never brighter than `PHOTO_LEVEL`) |
 | `MOTION_SHOWS` | `kiosk` | What motion brings up by day: `nothing`, `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver only with `MOTION_ENDS_SCREENSAVER=1`), `screensaver` (it then waits for a touch) or `screensaver_then_kiosk` (the kiosk UI follows on strong movement) |
 | `MOTION_STAY_SCORE` | `60` | With `MOTION_SHOWS=screensaver_then_kiosk`: the motion score (15–100; 0–12 at rest) from which movement counts as strong. Lower = the kiosk UI opens on smaller movements |
 | `MOTION_STRONG_SECS` | `1` | For how many seconds (0–30) the score has to stay that high: this many + 1 readings in a row, about one a second |

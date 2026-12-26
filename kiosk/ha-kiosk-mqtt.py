@@ -318,13 +318,14 @@ SETTINGS = (
                   "does nothing.")),
     _number("idle_brightness", "IDLE_BRIGHTNESS", "Idle brightness", "mdi:brightness-4",
             0, 100, 100, "%", (DISPLAY_UNIT,),
-            says=("By day: how bright the screensaver or the dimmed screen is while nobody is nearby. 100 % = as bright"
-                  " as when someone is there. 50 % = half as bright until someone moves or touches it. 0 % = "
-                  "the screen is off until then.")),
+            says=("By day: how bright the screen is while nobody is nearby, in percent of its full backlight, until "
+                  "someone moves or touches it. Never brighter than the screensaver. 0 % = the screen is off "
+                  "until then. 100 % = the screensaver stays on as it is.")),
     _number("night_idle_brightness", "NIGHT_IDLE_BRIGHTNESS", "Night idle brightness", "mdi:brightness-3",
             0, 100, 0, "%", (DISPLAY_UNIT,),
-            says=("At night: how bright the screensaver or the dimmed screen is while nobody is nearby. 0 % = the "
-                  "screen is off until someone moves or touches it. 100 % = as bright as when someone is there.")),
+            says=("At night: how bright the screen is while nobody is nearby, in percent of its full backlight, "
+                  "until someone moves or touches it. Never brighter than the screensaver. 0 % = the screen is "
+                  "off until then. 100 % = the screensaver stays on as it is.")),
     _select("motion_shows", "MOTION_SHOWS", "Motion shows", "mdi:walk", MOTION_BRINGS, "kiosk", (DISPLAY_UNIT,),
             says=("What movement brings up by day. " + MOTION_SAYS)),
     # Unset, it follows MOTION_WAKE (night_motion_shows).

@@ -20,8 +20,21 @@ export const NIGHT = {
   close: "night_wake_secs", secs: "night_screensaver_secs", share: "night_idle_brightness", shows: "night_motion_shows",
 };
 const atNight = (v) => v.night_mode !== "off";
-/** How bright the unused screen is, in percent of its usual brightness. */
+/** How bright the unused screen is, in percent of the full backlight; 100 is "as it was". */
 export const shareOf = (v, hour) => Number(v[hour.share] ?? (hour === DAY ? 100 : 0));
+/** A backlight level of the panel, 1 to 15, in percent of the full backlight: what the page shows. */
+export const percentOf = (level) => Math.round((level * 100) / 15);
+/** The level the unused screen starts from, and the setting it is: that of the screensaver, or of the
+ * dimmed screen where there is none. It is never brighter than that. */
+export const fullLevel = (v, hour) => {
+  const key = off(v, "screensaver") ? "dim_level" : hour.photo;
+  return { key, level: Number(v[key]) || (key === "photo_level" ? 12 : 4) };
+};
+/** The level the unused screen is dimmed to. */
+export const idleLevel = (v, hour) => {
+  const share = shareOf(v, hour);
+  return share > 0 ? Math.min(Math.max(1, Math.round((share * 15) / 100)), fullLevel(v, hour).level) : 0;
+};
 /** Whether the screensaver stays on for as long as nobody uses the screen. */
 export const staysOn = (v, hour) => !off(v, "screensaver") && shareOf(v, hour) >= 100;
 
@@ -216,7 +229,7 @@ export const SECTIONS = [
         label: "Screen backlight",
         unused: (hour) => hour === NIGHT && ((v) => v.smart_dim === "on" && "[Smart dimming](smart_dim) sets the screen backlight at night."),
         about: (v) =>
-          "How bright the screen is while you use it, 1 to 15." +
+          "How bright the screen is while you use it." +
           (off(v, "smart_dim") ? "" : " With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker."),
       }),
       {
@@ -236,7 +249,7 @@ export const SECTIONS = [
       {
         key: "min_level", unused: noSmartDim,
         label: "Darkest screen backlight",
-        hint: "The lowest screen backlight [Smart dimming](smart_dim) goes down to in a dark room, 1 to 15.",
+        hint: "The lowest screen backlight [Smart dimming](smart_dim) goes down to in a dark room.",
         under: 1,
       },
       {
@@ -274,15 +287,15 @@ export const SECTIONS = [
       },
       { key: "screensaver_weather", unused: noPhotos },
       ...bothHours("photo", {
-        label: "Screensaver backlight",
+        label: "Maximum Screensaver backlight",
         unused: noPhotosIn,
-        about: "How bright the screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
+        about: "How bright the screensaver is. With [Smart dimming](smart_dim) on, this is for a bright room and it goes lower as the room gets darker.",
       }),
       {
         key: "dim_level",
         label: "Dimmed screen backlight",
         only: (v) => off(v, "screensaver"),
-        hint: "How bright the screen is, 1 to 15, where this panel dims it instead of showing the screensaver.",
+        hint: "How bright the screen is where this panel dims it instead of showing the screensaver.",
       },
     ],
   },
@@ -307,7 +320,11 @@ export const SECTIONS = [
         label: "Then the screen is",
         kind: "share",
         unused: (hour) => (v) => staysOn(v, hour) && `[The screensaver](${hour.secs}) is always on.`,
-        about: "Until someone touches it, or moves if movement brings something up. 50 % is half as bright as the screensaver usually is.",
+        about: "Until someone touches it, or moves if movement brings something up.",
+        hint: (hour) => (v) => {
+          const { key, level } = fullLevel(v, hour);
+          return `[${key === "dim_level" ? "Dimmed screen backlight" : "Maximum Screensaver backlight"}](${key}) is set to ${percentOf(level)} %.`;
+        },
       }),
     ],
   },
@@ -483,10 +500,11 @@ export function motionStory(v, hour = DAY) {
   if (shows === "nothing") return "Only a touch opens the controls.";
   if (shows === "kiosk") return "Any movement opens the controls.";
   // Photos that stay up have nothing to be brought up: movement makes the dimmed ones bright again.
-  const share = shareOf(v, hour);
+  const { key, level } = fullLevel(v, hour);
+  const idle = idleLevel(v, hour);
   const lights = v.screensaver === "off" ? "Any movement lights the dimmed screen"
-    : share >= 100 ? "The photos are always up"
-    : share > 0 ? `The photos stay up, dimmed to ${share} %. Any movement brings them back to full screensaver brightness`
+    : idle >= level ? "The photos are always up"
+    : idle ? `The photos are already up at ${percentOf(idle)} %. Any movement brightens them to [${percentOf(level)} %](${key})`
     : "Any movement lights the photos";
   if (shows === "screensaver") {
     const secs = Number(v[hour.secs]) || 60; // as ha-kiosk-display.sh: a minute where the time is 0

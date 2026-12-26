@@ -6,6 +6,7 @@
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
 const {
   APPEARANCE, DAY, NIGHT, SECTIONS, SET_FIRST, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shareOf, shownOf,
+  fullLevel, idleLevel, percentOf,
   staysOn, valuesOf, whyUnused, writeColors,
 } =
   await import("./brilliant-kiosk-rules.js" + V);
@@ -647,7 +648,11 @@ export class BrilliantKioskSettings extends Base {
     // All of it is the choice "Always" above. Where the screen dims instead, there is no such choice.
     return (value, v) => {
       what = v.screensaver === "off" ? "Dimmed to" : "Photos at"; // these stay up, only darker
-      draw(Array.from({ length: Number(value) >= 100 || v.screensaver === "off" ? 101 : 100 }, (_, i) => i), Number(value));
+      // In the steps the panel has, up to what the screen has before it is dimmed.
+      const all = Array.from({ length: fullLevel(v, hour).level + 1 }, (_, level) => percentOf(level)).filter((n) => n < 100);
+      const always = Number(value) >= 100;
+      if (always || v.screensaver === "off") all.push(100);
+      draw(all, always ? 100 : percentOf(idleLevel(v, hour)));
     };
   }
 
@@ -849,8 +854,12 @@ export class BrilliantKioskSettings extends Base {
     const range = h("input", { type: "range", id: row.rowId });
     const val = h("span", { className: "val" });
     const ends = row.item.ends || [];
+    const level = /_level$/.test(row.item.key); // 1 to 15 for the panel, in percent for people
     let unit = "";
-    const show = () => (val.textContent = `${range.value}${unit}`);
+    const show = () => {
+      val.textContent = level ? `${percentOf(range.value)} %` : `${range.value}${unit}`;
+      if (level) range.setAttribute("aria-valuetext", val.textContent);
+    };
     range.oninput = show;
     range.onchange = () => this.save(row.item.key, range.value);
     row.controls.append(...ends.slice(0, 1), range, ...ends.slice(1), val);

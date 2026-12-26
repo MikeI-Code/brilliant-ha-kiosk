@@ -68,9 +68,10 @@ MOTION_WAKE=${MOTION_WAKE:-day}
 # motion_wake_allowed).
 MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
 # IDLE_BRIGHTNESS: how bright the idle screen (the screensaver, or the dimmed screen with
-# SCREENSAVER=0) is while nobody is around, outside the night hours, in percent of its usual
-# brightness. 100 (default) = lit as always, 0 = off until someone walks up or touches it,
-# 1-99 = dimmed until then (to the nearest of the 15 levels, never quite off).
+# SCREENSAVER=0) is while nobody is around, outside the night hours, in percent of the backlight.
+# 100 (default) = lit as always, 0 = off until someone walks up or touches it, 1-99 = dimmed to
+# that until then: to the nearest of the 15 levels, never quite off, and never brighter than
+# PHOTO_LEVEL (DIM_LEVEL) has it.
 # MOTION_SHOWS: what motion brings up. nothing; kiosk (default) = the kiosk UI;
 # screensaver = the screensaver at its usual brightness,
 # and only a touch opens the UI; screensaver_then_kiosk = the same, then the UI for whoever
@@ -151,7 +152,7 @@ fi
 SHOWN=dim; [ "$SCREENSAVER" = 1 ] && SHOWN=photos
 # take_hour: the settings of this hour. night: 1 or 0. hold: how long the kiosk UI stays unused.
 # show_secs: how long the screensaver follows it. share: how bright the screen is after that, in
-# percent. shows: what motion brings up. lit_secs: how long a screensaver that is lit stays (10 s
+# percent of the backlight. shows: what motion brings up. lit_secs: how long a screensaver that is lit stays (10 s
 # at least; a minute where only motion lights it).
 # SAVER: what motion shows first (the screensaver, or the dimmed screen with SCREENSAVER=0);
 # empty when motion goes straight to the kiosk UI or does nothing. STAGED: one of these is in use.
@@ -278,8 +279,8 @@ night_photos() {
 }
 
 # hour_level <awake|photos|dim> <its level by day>: the level it is shown at in this hour (take_hour).
-# While nobody is seen ($STATE_DIR/dimmed, see set_state): $share percent of that, to the nearest
-# level but never off.
+# While nobody is seen ($STATE_DIR/dimmed, see set_state): $share percent of the backlight, to the
+# nearest level but never off. Where smart dimming has lowered the level, it lowers this as much.
 hour_level() {
     case "$2" in ''|*[!0-9]*) echo "$2"; return ;; esac
     lv=${2#"${2%%[!0]*}"}; lv=${lv:-0}
@@ -290,7 +291,11 @@ hour_level() {
         esac
     fi
     if [ -e "$STATE_DIR/dimmed" ] && [ "$lv" -gt 0 ]; then
-        lv=$(( (lv * share + 50) / 100 ))
+        full=$(whole "$PHOTO_LEVEL" 12); [ "$night" = 1 ] && full=$NIGHT_PHOTO_LEVEL
+        [ "$1" = dim ] && full=$(whole "$DIM_LEVEL" 4)
+        if [ "$full" -lt 1 ]; then full=1; fi
+        low=$(( (lv * share * 15 + full * 50) / (full * 100) ))
+        if [ "$low" -lt "$lv" ]; then lv=$low; fi
         if [ "$lv" -lt 1 ]; then lv=1; fi
     fi
     echo "$lv"
@@ -315,7 +320,7 @@ ambient_loop() {
 }
 
 set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
-    # dimmed: the idle screen (photos, or dim with SCREENSAVER=0) at $share percent. To
+    # dimmed: the idle screen (photos, or dim with SCREENSAVER=0), darker ($share). To
     # the UI and to smart dimming it is that state, with a mark that keeps it low (hour_level).
     shown=$1
     if [ "$1" = dimmed ]; then

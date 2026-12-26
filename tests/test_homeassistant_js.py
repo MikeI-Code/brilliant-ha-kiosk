@@ -314,11 +314,11 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
             {
                 "motion_shows": "screensaver_then_kiosk",
                 "night_motion_shows": "screensaver",
-                "night_idle_brightness": "50",
+                "night_idle_brightness": "20",
                 "night_screensaver_secs": "20",
             },
             "The photos are always up. The controls open once",
-            "dimmed to 50 %. Any movement brings them back to full screensaver brightness for 20 sec.",
+            "up at 20 %. Any movement brightens them to [27 %](night_photo_level) for 20 sec.",
         ),
         (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
@@ -644,8 +644,8 @@ def test_each_kind_of_control_shows_its_setting_and_sends_what_is_chosen(tmp_pat
             "Picture by picture (MJPEG)",
             "turn_off",
         ),
-        ("day_level", "15", "9", "9", 9),
-        ("night_idle_brightness", "Off", "50", "Photos at 50 %", 50),
+        ("day_level", "100 %", "9", "60 %", 9),
+        ("night_idle_brightness", "Off", "3", "Photos at 20 %", 20),
         ("night_screensaver_secs", "Don't show it", "1", "10 sec", 10),
         ("idle_dim_secs", "5 min", "1", "15 sec", 15),
         ("motion_strong_secs", "1 sec", "4", "5 sec", 5),
@@ -1431,6 +1431,26 @@ def test_the_table_of_the_page_names_every_setting_and_no_other(tmp_path: Path) 
     # What the page has a row for beside the settings of the panel's own table.
     others = {"live_view_allowed", "firmware_updates_disabled", "speaker_volume"}
     assert set(placed) - others <= set(KEYS)
+
+
+def test_the_page_shows_the_idle_brightness_the_panel_has_under_every_maximum(
+    tmp_path: Path,
+) -> None:
+    """The same rule as in ha-kiosk-display.sh (test_kiosk_idle_display.py), and a slider that ends
+    where the screen is before it is dimmed."""
+    got = _node(
+        tmp_path,
+        "brilliant-kiosk-rules",
+        """[["on", m.DAY, "photo_level"], ["on", m.NIGHT, "night_photo_level"],
+            ["off", m.DAY, "dim_level"], ["off", m.NIGHT, "dim_level"]].map(([screensaver, hour, key]) =>
+          Array.from({length: 15}, (_, i) => Array.from({length: 100}, (_, share) =>
+            m.idleLevel({screensaver, [key]: String(i + 1), [hour.share]: String(share)}, hour))))""",
+    )
+    want = [
+        [0, *(max(1, min(top, int(n * 15 / 100 + 0.5))) for n in range(1, 100))]
+        for top in range(1, 16)
+    ]
+    assert got == [want] * 4
 
 
 def test_smart_dimming_leaves_the_night_backlight_nothing_to_do(tmp_path: Path) -> None:

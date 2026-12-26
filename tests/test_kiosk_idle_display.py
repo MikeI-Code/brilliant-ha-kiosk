@@ -1199,12 +1199,12 @@ def _levels(tmp_path: Path, maximum: str, settings: str, states: str) -> list[st
 
 @pytest.mark.parametrize(
     ("maximum", "lit", "dimmed", "dim", "dimmed_dim"),
-    [("1023", "818", "136", "273", "68"), ("15", "12", "2", "4", "1")],
+    [("1023", "818", "205", "273", "205"), ("15", "12", "3", "4", "3")],
 )
-def test_a_dimmed_idle_screen_is_a_share_of_its_usual_level(
+def test_a_dimmed_idle_screen_is_a_share_of_the_full_backlight(
     tmp_path: Path, maximum: str, lit: str, dimmed: str, dim: str, dimmed_dim: str
 ) -> None:
-    """20 % of level 12 is level 2, of level 4 level 1. The UI and Home Assistant see the state
+    """20 % is level 3, whatever level the screen has before that. The UI and Home Assistant see the state
     it dims; going on to any other state removes the mark."""
     assert _levels(tmp_path, maximum, "IDLE_BRIGHTNESS=20", "photos dimmed photos asleep") == [
         f"photos photos {lit} 0 no",
@@ -1225,9 +1225,9 @@ def test_a_dimmed_idle_screen_is_a_share_of_its_usual_level(
     ("settings", "written"),
     [
         ("IDLE_BRIGHTNESS=1", "1"),  # never off
-        ("IDLE_BRIGHTNESS=50", "6"),
-        ("IDLE_BRIGHTNESS=99", "12"),
-        ("IDLE_BRIGHTNESS=50; PHOTO_LEVEL=08", "4"),  # 08 is eight
+        ("IDLE_BRIGHTNESS=40", "6"),
+        ("IDLE_BRIGHTNESS=99", "12"),  # no brighter than the screensaver
+        ("IDLE_BRIGHTNESS=40; PHOTO_LEVEL=08", "6"),  # 08 is eight
         ("IDLE_BRIGHTNESS=50; PHOTO_LEVEL=max", "max"),  # left to the kernel, as ever
     ],
 )
@@ -1281,6 +1281,33 @@ def test_the_night_has_its_own_brightness(
     assert got == [f"awake awake {awake} 0 no", f"photos photos {photos} 0 no"]
 
 
+@pytest.mark.parametrize("hour", ["day", "night"])
+@pytest.mark.parametrize("screen", ["photos", "dim"])
+def test_every_idle_brightness_is_what_it_says_under_every_maximum(
+    tmp_path: Path, hour: str, screen: str
+) -> None:
+    """For each maximum and each percentage: that share of the full backlight, to the nearest level,
+    never off and never above the maximum."""
+    maximum = {
+        "photos": "NIGHT_PHOTO_LEVEL" if hour == "night" else "PHOTO_LEVEL",
+        "dim": "DIM_LEVEL",
+    }
+    by_day = "$PHOTO_LEVEL" if (hour, screen) == ("night", "photos") else "$top"
+    script = (
+        f"{_display_manager(tmp_path, '15', 'night_photos', 'hour_level')}\n{SETTINGS}\n"
+        f"night={int(hour == 'night')}; MIN_LEVEL=1; touch $STATE_DIR/dimmed\n"
+        "for top in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do\n"
+        f"    {maximum[screen]}=$top; by_day={by_day}\n"
+        "    for share in 1 3 4 7 13 20 33 40 50 53 67 80 93 96 97 99; do\n"
+        f"        hour_level {screen} $by_day\n"
+        "    done\n"
+        "done"
+    )
+    shares = (1, 3, 4, 7, 13, 20, 33, 40, 50, 53, 67, 80, 93, 96, 97, 99)
+    want = [max(1, min(top, int(n * 15 / 100 + 0.5))) for top in range(1, 16) for n in shares]
+    assert [int(line) for line in _sh(script).split()] == want
+
+
 def test_the_night_brightness_stays_within_what_the_backlight_has() -> None:
     script = (
         f"NIGHT_LEVEL=0; NIGHT_PHOTO_LEVEL=99\n{SETTINGS}\necho $NIGHT_LEVEL $NIGHT_PHOTO_LEVEL"
@@ -1293,7 +1320,7 @@ def test_the_night_brightness_stays_within_what_the_backlight_has() -> None:
     [
         ("", False, "7"),  # as before
         ("", True, "7"),  # a mark nothing made is not looked at
-        ("IDLE_BRIGHTNESS=20", True, "1"),
+        ("IDLE_BRIGHTNESS=20", True, "2"),  # 3, as much lower as 7 is than 12
         ("IDLE_BRIGHTNESS=20", False, "7"),
         ("MOTION_SHOWS=screensaver; NIGHT=1", False, "4"),
     ],
