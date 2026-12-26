@@ -93,15 +93,15 @@ export const SECTIONS = [
       {
         match: /^slider_target_(\d)$/,
         kind: "strip",
-        label: (n) => `Touch Strip #${n} controls:`,
-        hint: "Tap the strip to switch the light, slide to dim it.",
+        label: (n) => `Touch Slider #${n} controls:`,
+        hint: "Tap the slider to switch the light, slide to dim it.",
       },
       {
         match: /^slider_feed_(\d)$/,
         kind: "feed",
-        label: (n) => `Wired light that powers Touch Strip #${n}'s bulbs`,
+        label: (n) => `Wired light that powers Touch Slider #${n}'s bulbs`,
         under: 1,
-        hint: "The strip switches it on when the smart bulbs need power.",
+        hint: "The slider switches it on when the smart bulbs need power.",
       },
     ],
   },
@@ -432,7 +432,7 @@ export const SECTIONS = [
         key: "security_hide_tab",
         label: "Disable Security Tab in UI",
         hint:
-          "Removes the Security tab from the panel's screen: arming, disarming, locks and its camera pictures. The " +
+          "Removes the Security tab from the panel's screen: arming, disarming, locks, and its camera pictures. The " +
           "alarm's status on Home and doorbell pop-ups stay. To disarm, use the Ring app or a keypad.",
       },
       { key: "firmware_updates_disabled" },
@@ -510,8 +510,8 @@ export function unusedBecause(key, v) {
   const strip = /^slider_(gang|feed)_(\d)$/.exec(key);
   if (strip) {
     const light = (v[`slider_target_${strip[2]}`] || "").startsWith("light.");
-    if (strip[1] === "feed") return light ? "" : "Only for a strip that controls smart bulbs.";
-    return light && !v[`slider_feed_${strip[2]}`] ? "The strip controls no wired light." : "";
+    if (strip[1] === "feed") return light ? "" : "Only for a slider that controls smart bulbs.";
+    return light && !v[`slider_feed_${strip[2]}`] ? "The slider controls no wired light." : "";
   }
   return (RULES[key] || PARTS[key])?.(v) || "";
 }

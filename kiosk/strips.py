@@ -1,4 +1,4 @@
-"""What each physical strip controls: a wired load on this panel, or a Home Assistant light.
+"""What each physical touch slider controls: a wired load on this panel, or a Home Assistant light.
 
 Grew out of the three-dimmer version in PR #6, generalised from exactly three wired
 dimmers to any number of strips. A strip is one of:

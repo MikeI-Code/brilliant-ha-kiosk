@@ -2,7 +2,7 @@
  *
  * The first page draws each panel in the shape of the switch on the wall: its screen with what it is
  * doing, buttons for the lights wired to it and a picture from its camera, and beside the screen its
- * touch strips, which work here as they do on the wall. Brilliant's screenless switches are drawn
+ * touch sliders, which work here as they do on the wall. Brilliant's screenless switches are drawn
  * too. "Settings" under a panel opens its own page, with the same drawing and all its settings
  * (brilliant-kiosk-settings.js). "Appearance" opens its colors and shapes beside a preview of its Home
  * screen (brilliant-kiosk-appearance.js), "Layout" the Home Assistant dashboard the panel shows.
@@ -716,7 +716,7 @@ export class BrilliantKioskManager extends Base {
           "div",
           { className: "side" },
           pill,
-          h("div", { className: "strips" }, ...strips.map((n) => this.strip(() => this.lightOfStrip(own, n, wired), `Touch Strip #${n}`, own[`slider_target_${n}`], own[`slider_gang_${n}`])))
+          h("div", { className: "strips" }, ...strips.map((n) => this.strip(() => this.lightOfStrip(own, n, wired), `Touch Slider #${n}`, own[`slider_target_${n}`], own[`slider_gang_${n}`])))
         )
       );
     }
@@ -818,7 +818,7 @@ export class BrilliantKioskManager extends Base {
     return button;
   }
 
-  /* A touch strip: a tap switches its light, a drag dims it, as on the wall. */
+  /* A touch slider: a tap switches its light, a drag dims it, as on the wall. */
   strip(lightOf, label, ...also) {
     const fill = h("i");
     const el = h("div", { className: "strip", role: "slider", tabIndex: 0 }, fill);

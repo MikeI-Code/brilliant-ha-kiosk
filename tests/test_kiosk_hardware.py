@@ -1097,7 +1097,7 @@ def test_without_the_shared_probe_a_script_says_so_and_stops(
     tmp_path: Path, script: str, says: str
 ) -> None:
     """A script that went on without it would find no touchscreen: the display manager would wait
-    on nothing, Qt would take the slider strips for a pointer."""
+    on nothing, Qt would take the touch sliders for a pointer."""
     copy = tmp_path / script
     copy.write_text((KIOSK / script).read_text(encoding="utf-8"))
     for command, hw in (

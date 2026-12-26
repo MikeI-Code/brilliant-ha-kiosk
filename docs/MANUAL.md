@@ -264,12 +264,12 @@ so they have no effect with the kiosk installed.
 | Shelly BLE sensors | Diagnostic: number of Shelly BLU sensors Brilliant's own Bluetooth scan tracks; motion, contact, battery, RSSI and last-heard time per sensor are in its attributes. `0` if you have none. |
 | Load minimum / maximum dim level, dimming edge, dim calibration | Diagnostics, **disabled by default** (enable them on the device page): the load's dimming calibration (levels 0–1000, raw edge flag, calibration `idle` / `running` / `success`). Read-only: change them in the Brilliant app, never from HA. |
 | **Motion** | On while the faceplate's motion sensor sees movement (clears `MOTION_CLEAR_SECS` after the last movement) |
-| Display | `awake`, `photos`, `dim` or `asleep` (`asleep` also by day with `IDLE_BRIGHTNESS=0`) |
+| Display | `awake`, `photos`, `dim`, or `asleep` (`asleep` also by day with `IDLE_BRIGHTNESS=0`) |
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Day brightness | Awake backlight level (1–15) |
 | Idle brightness | `IDLE_BRIGHTNESS`: the idle screen (the screensaver, or the dimmed screen) while nobody is around, 0–100 % of its usual brightness. 100 = on all the time, 0 = off until motion is detected or the screen is touched, between = dimmed until then |
-| Motion shows | `MOTION_SHOWS`: what motion brings up: `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver stays unless **Motion ends screensaver** is on), `screensaver` or `screensaver_then_kiosk` (section 6) |
+| Motion shows | `MOTION_SHOWS`: what motion brings up: `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver stays unless **Motion ends screensaver** is on), `screensaver`, or `screensaver_then_kiosk` (section 6) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
 | Night source | `NIGHT_SOURCE`: `clock` (the two times above) or `entity` (the Home Assistant entity named in **Night entity**) |
 | Night entity | `NIGHT_ENTITY`: the entity that says it is night while it is `on`, for example Adaptive Lighting's sleep mode switch. Used only with **Night source** = `entity`; empty = none |
@@ -277,18 +277,18 @@ so they have no effect with the kiosk installed.
 | **Faceplate color** | `FACEPLATE_COLOR`: the colour of the panel's faceplate on the wall (`white`, `ivory`, `light_almond`, `silver`, `gray`, `black`), for the *Brilliant Panels* page, which draws each panel in it. Changes nothing on the panel |
 | **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched within a minute of a change, without a restart |
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
-| Night decided by | Diagnostic: what decides the night on this panel right now. `clock` = **Night start** / **Night end**; `entity` = the **Night entity** (it answered `on` or `off` within the last 2 minutes); `clock_fallback` = **Night source** is `entity` but the two times decide, and the `reason` attribute says why: `no_entity` (none set, or not one entity id), `no_answer` (Home Assistant did not answer the panel about it: wrong id, token, `HA_URL`, network) or `not_on_or_off` (the entity is `unavailable`, `unknown` or not an on/off entity); `none` = **Night mode** is off. The `entity_state` attribute is what the panel last heard |
+| Night decided by | Diagnostic: what decides the night on this panel right now. `clock` = **Night start** / **Night end**; `entity` = the **Night entity** (it answered `on` or `off` within the last 2 minutes); `clock_fallback` = **Night source** is `entity` but the two times decide, and the `reason` attribute says why: `no_entity` (none set, or not one entity id), `no_answer` (Home Assistant did not answer the panel about it: wrong id, token, `HA_URL`, network) or `not_on_or_off` (the entity is `unavailable`, `unknown`, or not an on/off entity); `none` = **Night mode** is off. The `entity_state` attribute is what the panel last heard |
 | Night red tint | `NIGHT_TINT`: the native UI shifts its colours to red while it is night (section 6) |
 | Night red tint strength | `NIGHT_TINT_STRENGTH` (10–100 %, default 100 = red only). Applies within a few seconds, without restarting the display |
 | Kiosk motion strength | `MOTION_STAY_SCORE` (15–100, default 60): how strong a movement opens the kiosk UI. Lower = the kiosk opens on smaller movements. It only matters with **Motion shows** = `screensaver_then_kiosk` on a panel that reports a motion score (section 6). Applies at once, without restarting the display |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
-| **Theme** | `UI_THEME`: the colors and shapes of the panel's screens, `default`, `black`, `monochrome`, `midnight`, `forest`, `dusk`, `light`, `almond` or `custom` (section 6). Applies within a few seconds |
+| **Theme** | `UI_THEME`: the colors and shapes of the panel's screens, `default`, `black`, `monochrome`, `midnight`, `forest`, `dusk`, `light`, `almond`, or `custom` (section 6). Applies within a few seconds |
 | **Custom theme** | `UI_STYLE`: the theme shown as `custom`, normally written by the *Appearance* page below |
 | **Screensaver after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch before the screensaver, and how long a wake at night lasts. Restarts the display service |
-| **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL` and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
+| **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
-| **Motion wake mode** | `MOTION_WAKE` as `day`, `always` or `off`: the same setting as the **Motion wake** switch, with its third choice (the switch shows on for `day` and `always`, and switching it on keeps `always`). Restarts the display service |
+| **Motion wake mode** | `MOTION_WAKE` as `day`, `always`, or `off`: the same setting as the **Motion wake** switch, with its third choice (the switch shows on for `day` and `always`, and switching it on keeps `always`). Restarts the display service |
 | **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (0–30 s), see section 7. Restart the display service |
 | **Stock art** | `STOCK_ART`: `fallback`, `mix`, `only` (the built-in pictures alone) or `color` (no photos, not even your own: the clock and weather on the **Screensaver color**). Restarts the display service |
 | **Screensaver color** | `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right). Shown with **Stock art** on `color`. Nothing is restarted |
@@ -296,7 +296,7 @@ so they have no effect with the kiosk installed.
 | **Disable Capture tab** | `CAPTURE_HIDE_TAB`: takes the Capture tab off the panel's screen and leaves the live view as it is (section 2.11). Restarts the capture service and the UI |
 | **Disable Security tab** | `SECURITY_HIDE_TAB`: takes the Security tab off the panel's screen (section 2.12). Restarts the UI |
 | **Camera live view** | `CAPTURE_LIVE_VIEW`: whether Home Assistant may watch this panel's camera at all (section 2.11; **Live view allowed** is the switch for one viewing). It needs **Capture** and **Capture camera**: switch those on first. Restarts the capture service and the UI |
-| **Live view time limit**, **Live view frame rate**, **Live view JPEG quality** | `CAPTURE_LIVE_MAX_SECS` (30–7200 s, 0 = no limit; 1–29 count as 30), `CAPTURE_LIVE_FPS` (5, 10, 15 or 30) and `CAPTURE_LIVE_QUALITY` (30–85). Restart the capture service, which ends a viewing in progress |
+| **Live view time limit**, **Live view frame rate**, **Live view JPEG quality** | `CAPTURE_LIVE_MAX_SECS` (30–7200 s, 0 = no limit; 1–29 count as 30), `CAPTURE_LIVE_FPS` (5, 10, 15, or 30) and `CAPTURE_LIVE_QUALITY` (30–85). Restart the capture service, which ends a viewing in progress |
 | **Live view resolution** | `CAPTURE_LIVE_SIZE`: `640x360` or `1280x720`. Restarts the capture service |
 | **Live view notice** | `CAPTURE_LIVE_NOTICE`: the red "Camera live" bar with its **Stop** button. Off: the panel's screen is not lit for a viewing and shows nothing. Restarts the capture service |
 | **Camera still every** | `CAPTURE_LIVE_STILL_SECS`: dashboards show a picture of the room that is at most about this old (30–3600 s; 1–29 count as 30; 0 = off, a text picture). Restarts the capture service |
@@ -305,10 +305,10 @@ so they have no effect with the kiosk installed.
 | **Compressed live view** | `CAPTURE_LIVE_H264`: a second address with H.264 video (section 2.11). Restarts the capture service |
 | **Compressed live view sound** | `CAPTURE_LIVE_AUDIO`: that video has the panel's microphone. Refused while `ALLOW_MIC=0`. Restarts the capture service |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service |
-| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop or restart the intercom service |
-| **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical slider strips, per strip: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>` and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the strip the bulbs' `light.` entity instead. Starts, restarts or stops the slider service |
+| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
+| **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Name for load #*n*** | One per wired light: its name in Home Assistant (that load's entry in `LOAD_NAMES`; empty = `Wired light`, `Wired light 2`, …). The light keeps its entity id. Nothing is restarted |
-| **Last settings change** | Diagnostic: `applied`, `unchanged` or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_an_entity`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `capture_is_off`, `capture_camera_is_off`, `microphone_locked_and_camera_off`, `retained_command`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
+| **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_an_entity`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `capture_is_off`, `capture_camera_is_off`, `microphone_locked_and_camera_off`, `retained_command`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Disable firmware updates (experimental)** | Switch, only on panels that have Brilliant's updater (`update_manager.service`). **On** disables and stops it, so a Brilliant firmware update can no longer replace the system files the kiosk lives in; the panel then gets **no Brilliant fixes, security fixes included**. **Off** enables and starts it again. The panel keeps the choice when the kiosk, or its Home Assistant integration, is removed; uninstalling the kiosk asks whether to turn updates on again (section 8). Tried on one i350 panel only; what the Brilliant app shows for a panel that stops updating is not known. Installing the kiosk also stops the camera in the Brilliant app, whatever this switch says: that live view is served by Brilliant's own UI, which the kiosk replaces |
 | Panel generation | Diagnostic: `i350` (the newer panels) or `i.MX6` (the older ones, which are slower) |
 | **Wake screen** | Button: wakes the display as if touched |
@@ -336,17 +336,17 @@ a panel to it.
 
 * **All panels.** Each panel is drawn as it looks on the wall. You see what its screen is doing, and its
   camera if you turned on the live view
-  ([section 2.11](#211-voice-and-video-capture-api-optional-off-by-default)). The light buttons and touch strips
+  ([section 2.11](#211-voice-and-video-capture-api-optional-off-by-default)). The light buttons and touch sliders
   work: tap to switch, drag to dim. Brilliant's switches without a screen are drawn too.
 * **Settings** under a panel opens all its settings, sorted into sections. A setting that does nothing right
   now is grayed out, with the reason.
-* **Appearance** changes how the panel's screens look: a ready-made theme or your own, the text size and the
+* **Appearance** changes how the panel's screens look: a ready-made theme or your own, the text size, and the
   tab names. A preview of the Home screen shows each change at once. Nothing changes on a panel yet: press
-  **Save to…**, tick the panels you want and press **Save**. You can't tick a panel that is offline
+  **Save to…**, tick the panels you want, and press **Save**. You can't tick a panel that is offline
   or whose software is too old.
 * **Layout** opens the dashboard the panel shows (its `LAYOUT_DASHBOARD`).
 
-**To hide the page:** go to **Settings → Devices & services → Brilliant Kiosk**, click the cog of any panel
+**To hide the page:** go to **Settings → Devices & services → Brilliant Kiosk**, click the cog of any panel,
 and turn off **Show Brilliant Panels in the sidebar**. This one choice counts for all your panels. Turn it on
 again in the same place.
 
@@ -360,14 +360,14 @@ setting's attribute `explanation`.
 
 #### How the settings behave
 
-Switches, numbers, selects and texts are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
+Switches, numbers, selects, and texts are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
 which takes precedence over `kiosk.env`, and they survive reboots and reinstalls.
 
 What each of them restarts is in the table; those that say nothing about it (the switches
 from **Screensaver** to **Smart dimming**, **Day brightness**, **Idle brightness**, **Motion
-shows**, the night hours, **Night source**, **Night entity**, **Night red tint**, **Text size**
+shows**, the night hours, **Night source**, **Night entity**, **Night red tint**, **Text size**,
 and **Tab names**) restart the display service. Restarting the display service wakes the screen;
-restarting the UI takes a few seconds and restarts the bridge, the display service and the slider
+restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
 service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
 use (a text that is not a light or one of its loads, a number that is not a number, a night
 hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
@@ -377,11 +377,11 @@ privacy locks
 stay with the settings file: with `ALLOW_MIC=0` **Voice satellite** and **Intercom microphone**
 cannot be switched on, with `ALLOW_CAMERA=0` neither can **Capture camera** and **Camera live
 view**, and nothing set from Home Assistant lifts a lock. Home Assistant's address, the token,
-the MQTT settings, the time zone, `CAPTURE_ALLOW`, `CAPTURE_PORT` and the locks themselves
+the MQTT settings, the time zone, `CAPTURE_ALLOW`, `CAPTURE_PORT`, and the locks themselves
 cannot be set from Home Assistant at all.
 
 A feature switch is shown as on only where the feature really is: **Capture**, **Capture
-camera**, **Camera live view**, **Voice satellite** and **Intercom microphone** show off while
+camera**, **Camera live view**, **Voice satellite**, and **Intercom microphone** show off while
 a privacy lock, or a switch they need, keeps them from doing anything, whatever the settings
 file says. So **Camera live view** goes off when **Capture camera** is switched off, and comes
 back on with it.
@@ -525,7 +525,7 @@ panel (`/etc/asound.conf`) that means:
 are `hw:mtsndcard,2,0`, 32-bit stereo), so the settings above apply unchanged. Two things differ.
 The microphones are switched off until something records, and switching them on makes a thump:
 through `default` about 0.3 s clipped at full scale and another 0.2 s far off centre. The voice
-satellite, the intercom and Capture leave that part out, so a request, call or clip starts about
+satellite, the intercom, and Capture leave that part out, so a request, call, or clip starts about
 half a second after the microphone opens: wait a moment before speaking. And the microphones
 seem to read far higher than the figures above: in the first second after switching on, a quiet
 room read about −19 dBFS through `default` and about −48 dBFS raw (`plug_dsnoop_48000`). Nobody
@@ -623,7 +623,7 @@ locked, and disables it otherwise.
 | `CAPTURE_UPLOAD_DIR` | *(empty)* | Folder under `/media` for uploads; it must already exist. Empty = top level. Uploaded clips never appear in the photo screensaver, wherever they are stored. |
 | `CAPTURE_LIVE_VIEW` | `0` | `1` = Home Assistant may watch this panel's camera live (panels with the native UI; needs `KIOSK_CAPTURE=1` and `CAPTURE_VIDEO=1`). See "Live view in Home Assistant" below |
 | `CAPTURE_LIVE_MAX_SECS` | `600` | Camera time per viewing, 30 to 7200 seconds, or `0` for no limit. At the limit the panel switches live view off until it is switched on again |
-| `CAPTURE_LIVE_FPS` | `10` | Frames per second of the live view: 5, 10, 15 or 30 |
+| `CAPTURE_LIVE_FPS` | `10` | Frames per second of the live view: 5, 10, 15, or 30 |
 | `CAPTURE_LIVE_QUALITY` | `50` | JPEG quality of the live view, 30 to 85 |
 | `CAPTURE_LIVE_SIZE` | `640x360` | Size of the live view: `640x360` or `1280x720`. The larger one needs about four times the bandwidth |
 | `CAPTURE_LIVE_NOTICE` | `1` | `0` = no "Camera live" bar on the panel: the screen is not lit for a viewing, and there is no Stop button on it |
@@ -740,7 +740,7 @@ Assistant.** Read "Who can watch" below before you do.
 *What starts the camera, and what cannot.* Only a viewer who opens the stream and stays for a
 second (a fifth of a second at the compressed address) starts it. Nothing else does: not Home Assistant starting, not adding the camera, not a
 dashboard card showing its still picture, not the switch, not MQTT, not the panel's own UI. The
-still picture is a text picture ("Live view ready", "Live view is on" and so on) unless you ask
+still picture is a text picture ("Live view ready", "Live view is on", and so on) unless you ask
 for camera pictures with `CAPTURE_LIVE_STILL_SECS`.
 
 *Camera pictures on dashboards* (`CAPTURE_LIVE_STILL_SECS`, off by default). With 30 to 3600
@@ -792,7 +792,7 @@ camera and make the JPEGs cannot be locked that way; for them the service only a
 not to swap, which is best effort. What Home Assistant and the people watching do with what they
 see is outside the panel's control.
 
-*Snapshots, clips and the preview* answer `busy` during a viewing, and the Capture tab's camera
+*Snapshots, clips, and the preview* answer `busy` during a viewing, and the Capture tab's camera
 buttons are greyed out; voice clips still work. A dashboard picture that is just being taken gives way
 to them. A viewing that arrives during a snapshot or clip
 waits up to 12 seconds for it.
@@ -858,7 +858,7 @@ on one panel's Wi-Fi 1280x720 arrived at about 11 frames a second. H.264 needs a
 
 | Entity | Topic | What it is |
 |---|---|---|
-| Live view (sensor) | `<base>/capture/live/state` | `idle`, `starting`, `live`, `off`, `blocked` or `unsupported`. Attributes: `viewers`, `ends`, `blocked_until`, `reason` |
+| Live view (sensor) | `<base>/capture/live/state` | `idle`, `starting`, `live`, `off`, `blocked`, or `unsupported`. Attributes: `viewers`, `ends`, `blocked_until`, `reason` |
 | **Live view allowed** (switch, under Configuration) | `<base>/capture/live/allowed`, set with `.../allowed/set` | Off: nobody can watch. It turns itself off at the time limit and at **Stop**. Switching it on is refused during a block set at the panel |
 
 The switch cannot start the camera, and neither the addresses nor the secret are ever sent over
@@ -885,7 +885,7 @@ switch first.
 Assistant user (there is no per-entity permission), anything holding a valid Home Assistant
 token, add-ons with access to Home Assistant's API, a cast device playing the camera, and
 whoever is on the other end of remote access or the phone app. The panel cannot tell a viewer
-at home from one outside; the bar, the limit and Stop apply to all alike.
+at home from one outside; the bar, the limit, and Stop apply to all alike.
 
 **On your network.** The stream is plain HTTP: the pictures, and the address with the secret,
 cross your LAN unencrypted, like the clips above. Other devices on the LAN are refused (the
@@ -931,7 +931,7 @@ at the time of writing; this is one of the reasons the project builds on Brillia
 
 * A **Security** tab appears by itself when Brilliant reports any of these devices
   (the **Disable Security tab** switch in Home Assistant, `SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides it on a
-  panel). Without it the panel cannot arm, disarm or work a lock; the summary on Home and the doorbell
+  panel). Without it the panel cannot arm, disarm, or work a lock; the summary on Home and the doorbell
   pop-up stay, unless `SECURITY_ACCESS=off`. It has three sections:
   * **Alarm:** status, **Arm home** / **Arm away**, and **Disarm** with your alarm code.
   * **Locks:** one card per lock. Tap to lock; unlocking needs a second tap within 3 s.
@@ -1064,8 +1064,8 @@ Assistant (the MQTT sensors) is not filtered.
 
 **Mic and camera locks, deny wins.** `ALLOW_MIC=0` turns off this project's voice satellite, the
 intercom microphone (the panel can still receive) and audio capture. `ALLOW_CAMERA=0` turns off
-snapshots and video capture. `0`, `off`, `false` and `no` all count, and so does anything else that
-is not `1`, `on`, `true`, `yes` or empty: a slip locks, it does not open. A deny in **any** layer wins:
+snapshots and video capture. `0`, `off`, `false`, and `no` all count, and so does anything else that
+is not `1`, `on`, `true`, `yes`, or empty: a slip locks, it does not open. A deny in **any** layer wins:
 if the property file says `ALLOW_MIC=0`, a group or panel file cannot turn it back on. The install
 prints `privacy: mic blocked / camera blocked`, and with MQTT each panel has a diagnostic
 **Privacy** sensor (`open`, `mic_locked`, `camera_locked`, `mic_and_camera_locked`, with the group
@@ -1235,22 +1235,22 @@ dashboard looks in a browser or the phone app.
 
 <img src="images/dim.png" width="30%" align="right" alt="Two-finger dimming readout">
 
-On a **two- or three-gang panel**, an optional service handles the physical strips: tap to toggle,
-slide to dim. Set one `SLIDER_TARGET_<n>` per strip in the per-panel kiosk.env (strip 1 is the
+On a **two- or three-gang panel**, an optional service handles the physical touch sliders: tap to toggle,
+slide to dim. Set one `SLIDER_TARGET_<n>` per slider in the per-panel kiosk.env (slider 1 is the
 leftmost) and run the normal installer; the service starts when any target is set. With MQTT
-(section 2.7) the same three settings per strip are on the panel's device in Home Assistant
+(section 2.7) the same three settings per slider are on the panel's device in Home Assistant
 (**Slider *n* controls**, **gang**, **feed**; a plug-in panel without wired loads has only the first), where a change starts or restarts the service by
-itself. A fourth strip is offered there only with four entries in `SLIDER_SLOTS`.
+itself. A fourth slider is offered there only with four entries in `SLIDER_SLOTS`.
 
 * **A wired load** of this panel: use the name Brilliant shows for it. Tap toggles it; slide dims
   it if it is a dimmer. This works with Home Assistant offline. If the load sits on a different
-  gang than its strip, add `SLIDER_GANG_<n>`.
+  gang than its slider, add `SLIDER_GANG_<n>`.
 * **A Home Assistant light** (`light.living_room`): tap turns it on or off, slide sets brightness.
   For smart bulbs, first set that switch to always-on in Brilliant's app. If the bulbs are powered
-  through one of this panel's wired loads, name it in `SLIDER_FEED_<n>` and the strip switches it
+  through one of this panel's wired loads, name it in `SLIDER_FEED_<n>` and the slider switches it
   on when needed; otherwise the wired load is never touched.
 
-Before enabling it, confirm in stock mode which circuit each strip operates. The service checks
+Before enabling it, confirm in stock mode which circuit each slider operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a
 name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, and on a two-gang i350
 with v26.12.02.1. To disable, clear the
@@ -1518,10 +1518,10 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `KIOSK_MODE` | `native` | `native` (this UI) or `web` (HA's own dashboard in a browser; works, but slow on the i.MX6 panels' CPU; not yet run on an i350) |
 | `HA_ZOOM` | `2.0` | Web mode only: page zoom |
 | `TZ` / `TZ_LOCAL` | US Eastern | POSIX time zone for the clock (`TZ`) and the display schedule (`TZ_LOCAL`); set both the same (the panel runs in UTC) |
-| `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in. A theme without a sky (`UI_THEME`) shows none |
+| `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves, and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in. A theme without a sky (`UI_THEME`) shows none |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
-| `UI_THEME` | `default` | Colors and shapes of the panel's screens: `default`, `black`, `monochrome` (black and white, only red is red), `midnight`, `forest`, `dusk`, `light`, `almond`, or `custom` for `UI_STYLE`. `monochrome`, `light` and `almond` show their background instead of the weather sky. The photos and the doorbell's picture stay as they are |
+| `UI_THEME` | `default` | Colors and shapes of the panel's screens: `default`, `black`, `monochrome` (black and white, only red is red), `midnight`, `forest`, `dusk`, `light`, `almond`, or `custom` for `UI_STYLE`. `monochrome`, `light`, and `almond` show their background instead of the weather sky. The photos and the doorbell's picture stay as they are |
 | `FACEPLATE_COLOR` | `white` | Color of the faceplate on the wall (`white`, `ivory`, `light_almond`, `silver`, `gray`, `black`), for the drawing on the *Brilliant Panels* page only |
 | `UI_STYLE` | — | The custom theme, as settings with `; ` between them; what is left out is as in the default theme. `bg`: a color, or two to four and a direction in degrees; `card`, `border`, `accent` (what is on), `text`, `dim` (secondary text), `green`, `red`, `blue`, `orange`: a color; `radius` (0–30, the corners), `gap` (4–20, between cards), `line` (0–3, the borders); `sky off`: the background instead of the weather sky, behind the clock and on the weather page. Example, in quotes: `"bg #0b1526 #1a2f4f 180; card #16243a; accent #ffc46b; radius 12"` |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
@@ -1653,7 +1653,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `CAPTURE_UPLOAD_DIR` | — (top level) | Folder under `/media` for uploads; it must already exist |
 | `CAPTURE_LIVE_VIEW` | `0` | `1` = Home Assistant may watch this panel's camera live (native UI; needs `KIOSK_CAPTURE=1` and `CAPTURE_VIDEO=1`). §2.11 |
 | `CAPTURE_LIVE_MAX_SECS` | `600` | Camera time per viewing (30–7200 s, `0` = no limit); then live view switches itself off |
-| `CAPTURE_LIVE_FPS` / `CAPTURE_LIVE_QUALITY` / `CAPTURE_LIVE_SIZE` | `10` / `50` / `640x360` | Frames per second (5, 10, 15 or 30), JPEG quality (30–85) and size (or `1280x720`) of the live view |
+| `CAPTURE_LIVE_FPS` / `CAPTURE_LIVE_QUALITY` / `CAPTURE_LIVE_SIZE` | `10` / `50` / `640x360` | Frames per second (5, 10, 15, or 30), JPEG quality (30–85) and size (or `1280x720`) of the live view |
 | `CAPTURE_LIVE_NOTICE` | `1` | `0` = no "Camera live" bar on the panel during a viewing |
 | `CAPTURE_LIVE_STILL_SECS` | `0` | A picture of the room on dashboards, at most every 30–3600 s; `0` = off |
 | `CAPTURE_LIVE_STILL_MOTION` | `0` | `1` = also when somebody starts to move |
@@ -1875,10 +1875,10 @@ that offers the newest release of that channel ([home-assistant-integration.md](
 | **Intercom**: no microphone button | It needs `KIOSK_INTERCOM=1` **and** `INTERCOM_MIC=1` on this panel, and at least one other intercom panel online. `journalctl -u ha-kiosk-intercom` lists `peers: …`. |
 | **Intercom**: the other panel stays silent | Press **Intercom test tone**. The receiving panel's log should show `listening to <room>`; if not, check that both panels reach each other on UDP `INTERCOM_PORT`. Check its speaker volume. |
 | **Capture**: clip URL gives 403 | The downloading host is not in `CAPTURE_ALLOW` (default: the host in `HA_URL`). `CAPTURE_ALLOW` also decides who may open the live view. |
-| **Live view**: Home Assistant says it **cannot connect** when you add the camera | The panel answered "no such address" or "not supported". Check, on the panel, what `ha-kiosk-capture.py --live-url` prints: it names the reason (`CAPTURE_LIVE_VIEW`, `KIOSK_CAPTURE` or `CAPTURE_VIDEO` not `1`, the camera locked by `ALLOW_CAMERA`, the web UI, no camera found). Also check that the address was pasted whole, that the stream line went into **MJPEG URL** and the still line into **Still image URL**, and that Home Assistant's address is in `CAPTURE_ALLOW`. Home Assistant has now written the address to its log: see "Where the secret ends up" in §2.11. |
+| **Live view**: Home Assistant says it **cannot connect** when you add the camera | The panel answered "no such address" or "not supported". Check, on the panel, what `ha-kiosk-capture.py --live-url` prints: it names the reason (`CAPTURE_LIVE_VIEW`, `KIOSK_CAPTURE`, or `CAPTURE_VIDEO` not `1`, the camera locked by `ALLOW_CAMERA`, the web UI, no camera found). Also check that the address was pasted whole, that the stream line went into **MJPEG URL** and the still line into **Still image URL**, and that Home Assistant's address is in `CAPTURE_ALLOW`. Home Assistant has now written the address to its log: see "Where the secret ends up" in §2.11. |
 | **Live view**: the picture says **Live view is switched off** or **Time limit reached** | Switch **Live view allowed** on again, in Home Assistant or on the panel's Capture tab. **Stopped at the panel**: someone tapped Stop; it is blocked for 30 minutes unless the Capture tab's **Allow live view again** is tapped. |
 | **Live view**: **Not started: the panel screen is off** / **is too dim** / **could not show the camera notice** | The camera starts only with its red bar showing on a lit screen. Check `systemctl status ha-kiosk-display ha-kiosk`, that the day brightness is 5 or more, that `CAPTURE_PORT` is `10720`, and that the UI was restarted after `CAPTURE_LIVE_VIEW` was set (run `install.sh`). |
-| **Live view**: **Camera busy** or **Camera not ready** | A snapshot, clip or preview has the camera, four viewers are already connected, or the service has not yet found the camera. Try again. |
+| **Live view**: **Camera busy** or **Camera not ready** | A snapshot, clip, or preview has the camera, four viewers are already connected, or the service has not yet found the camera. Try again. |
 | **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off`. |
 | The panel **ignores the night entity** | With **Night source** = `entity` the panel falls back to **Night start** / **Night end** whenever it has no fresh `on` or `off`. The **Night decided by** sensor on the panel's device then reads `clock_fallback`, with the reason as an attribute. On the panel, `cat /run/ha-kiosk-shadow/night` shows what the bridge last heard (`<time> <on\|off\|unknown> <entity>`); no file, or an old time, means Home Assistant could not be asked: `journalctl -u ha-kiosk-bridge \| grep night` says why (wrong entity id, token, `HA_URL`). |
 | The stock UI came back after a firmware update | `/var/lib/ha-kiosk/ha-kiosk-setup reapply` on the panel. |

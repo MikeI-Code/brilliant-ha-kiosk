@@ -22,7 +22,7 @@ it keeps working as a light switch.**
 </p>
 <p align="center"><sub>Control and configure nearly every aspect of your panels in Home Assistant.</sub></p>
 <p align="center">
-  <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch strips and camera picture">
+  <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch sliders, and camera picture">
   <img src="docs/images/ha-settings.png" width="33.8%" alt="Settings page of one panel in Home Assistant, with the Night Mode section open">
   <img src="docs/images/ha-appearance.png" width="29.7%" alt="Appearance page in Home Assistant: theme and colors beside a preview of the panel's Home screen">
 </p>
@@ -97,7 +97,7 @@ That's why this project only replaces the screen and never removes Brilliant's b
 | 🏢 **Multi-unit ready (lite groups)** | For duplexes and rentals: group panels by unit with shared settings, keep the intercom inside the unit, limit each panel to its own doors and locks (or view only), and lock the mic or camera where needed. ([How it works and what it doesn't isolate](docs/MANUAL.md#213-multi-unit-and-rental-properties-lite-groups)) |
 | 🔒 **Private by design** | Your HA token, passwords and layout live in a git-ignored `.private/` folder. The local bridge listens on localhost only. |
 | 🧩 **Manage panels from Home Assistant** | The **Brilliant Kiosk** integration installs, updates and rolls back the kiosk, shows each panel's health, and changes its settings, and can set up Ring live video (ring-mqtt), all from Home Assistant. Install it from the Marketplace: [MikeI-Code/ha-brilliant-kiosk](https://github.com/MikeI-Code/ha-brilliant-kiosk). |
-| 🖼️ **Brilliant Panels page** | The integration adds a page to Home Assistant's sidebar: every panel drawn as on the wall with working lights and touch strips, all settings of each panel, and themes with a preview. ([More, and how to hide it](docs/MANUAL.md#brilliant-panels-pages)) |
+| 🖼️ **Brilliant Panels page** | The integration adds a page to Home Assistant's sidebar: every panel drawn as on the wall with working lights and touch sliders, all settings of each panel, and themes with a preview. ([More, and how to hide it](docs/MANUAL.md#brilliant-panels-pages)) |
 
 
 ---

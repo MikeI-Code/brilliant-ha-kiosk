@@ -1,4 +1,4 @@
-"""The physical strips: when the service refuses to start, and what it must never do to a light.
+"""The physical touch sliders: when the service refuses to start, and what it must never do to a light.
 
 Plain pytest: the real reader, output and strip objects, with a stand-in for the panel's bus and a
 clock of its own. No input device, thread or network.

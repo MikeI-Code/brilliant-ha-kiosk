@@ -470,7 +470,7 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
     assert {key for key, *_ in got} == set(KEYS) - inside - elsewhere | others | of_lights
     assert [row for row in got if not row[1] or not row[3]] == []
     unused = {key: why for key, _label, why, _controls in got if why}
-    bulbs = "Not used: Only for a strip that controls smart bulbs."
+    bulbs = "Not used: Only for a slider that controls smart bulbs."
     assert unused == {
         "dim_level": "Not used: Screensaver is on: the photos have their own screen backlight.",
         "slider_feed_1": bulbs,

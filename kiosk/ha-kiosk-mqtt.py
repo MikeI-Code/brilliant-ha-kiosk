@@ -21,7 +21,7 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
                                     (SETTINGS below: one line per entity)
   sensor  Night decided by          none / clock / entity / clock_fallback: what decides the night
                                     right now, and why not the entity (diagnostic)
-  text / select  Slider <n> controls / gang / feed   what each physical strip does (SLIDER_*_<n>)
+  text / select  Slider <n> controls / gang / feed   what each physical touch slider does (SLIDER_*_<n>)
   text    Name for load #<n>           the name of a wired light, one entry of LOAD_NAMES
   sensor  Last settings change      applied / unchanged / refused, and why (diagnostic)
   button  Wake screen
@@ -30,7 +30,7 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
                                     (ALLOW_MIC / ALLOW_CAMERA, plus PANEL_GROUP; diagnostic)
 
 Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env). The
-entities of SETTINGS, the slider strips and the load names say for themselves what they restart
+entities of SETTINGS, the touch sliders and the load names say for themselves what they restart
 (`restart` in the table; unit_commands): most the display service, some nothing, because their
 reader takes the value from the file while it runs. A retained command is ignored for every
 entity but the wired lights: the broker would deliver it again at every reconnect, and it would
@@ -857,7 +857,7 @@ class KioskMqtt:
     lights_known = None      # the last discovery read the panel's peripherals (None: none yet)
     lights_failing = set()   # lights whose state could not be published at the last poll
     next_lights = 0.0        # when the poll loop may next read the loads again (_retry_lights)
-    strips = 0               # physical slider strips offered to Home Assistant (_slider_strips)
+    strips = 0               # physical touch sliders offered to Home Assistant (_slider_strips)
     gangs = 0                # the panel's gangs: the highest gangbox number + 1
     named = ()               # gangbox numbers of the loads with a "Name for load #<n>" text
     change = ("none", "", "")   # "Last settings change": state, entity key, reason
@@ -1178,7 +1178,7 @@ class KioskMqtt:
         self.next_diag = 0.0
         self.publish_privacy()
 
-    # ---------- slider strips and load names ----------
+    # ---------- touch sliders and load names ----------
     def _withdraw_recorded(self, component, pattern, keep):
         """Remove our retained discovery for the entities of ``component`` whose key matches
         ``pattern`` and is not in ``keep``: only those this panel recorded publishing."""
@@ -1192,7 +1192,7 @@ class KioskMqtt:
     strips_said = 0         # num_cap_touch_sliders of hardware_peripheral, once it was read
 
     def _slider_strips(self):
-        """(strips, gangs): how many physical strips Home Assistant is offered, and how many
+        """(strips, gangs): how many physical touch sliders Home Assistant is offered, and how many
         gangs the panel has. As many strips as the panel says it has (a plug-in panel has two and
         no gang at all), else one per gang; on a panel that has the strips' input device, and no
         more than the slider service can read: one per entry of SLIDER_SLOTS (three by default; a
@@ -1429,7 +1429,7 @@ class KioskMqtt:
         return outcome
 
     def _setting_command(self, key, topic, payload):
-        """Handle a command for the entity ``key`` when that is one of SETTINGS, a slider strip
+        """Handle a command for the entity ``key`` when that is one of SETTINGS, a touch slider
         or a load name."""
         slider, named = SLIDER_KEY.fullmatch(key), LOAD_NAME_KEY.fullmatch(key)
         if not (key in SETTING_BY_KEY or slider or named):

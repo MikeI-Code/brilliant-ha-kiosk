@@ -22,10 +22,10 @@ const EMPTY = { theme: "default", custom_theme: "", text_scale: "1.0", tab_label
 const ROWS = [
   ["bg", "Background", "One color, or two to four for a gradient."],
   ["sky", "Weather Sky", "Behind the clock and on the weather page, in colors that follow the weather and the time of day. Off: the background shows there."],
-  ["card", "Cards", "The tiles. Sliders, buttons and tiles that are on get shades of it."],
+  ["card", "Cards", "The tiles. Sliders, buttons, and tiles that are on get shades of it."],
   ["accent", "Accent", "What is on or chosen: lights, the open tab, the level of a slider."],
   ["text", "Text", ""],
-  ["dim", "Secondary Text", "Section names, states and icons of what is off."],
+  ["dim", "Secondary Text", "Section names, states, and icons of what is off."],
   ["border", "Borders", ""],
   ["line", "Border Width", ""],
   ["radius", "Rounded Corners", ""],
@@ -34,7 +34,7 @@ const ROWS = [
 const STATUS = [
   ["green", "Green", "Locked and disarmed."],
   ["red", "Red", "Alarms, errors, and buttons that ask for a second tap."],
-  ["blue", "Blue", "Scenes, music and cooling."],
+  ["blue", "Blue", "Scenes, music, and cooling."],
   ["orange", "Orange", "Heating."],
 ];
 
@@ -274,7 +274,7 @@ export class BrilliantKioskAppearance extends Base {
           h("div", { className: "save" }, this.go, this.undo, this.note, this.pop),
           h("div", { className: "callout" },
             h("div", {}, h("strong", { textContent: "Screensaver" }),
-              h("span", { className: "hint", textContent: "The screensaver has a look of its own: photos, a color or a gradient, with the clock and weather." })),
+              h("span", { className: "hint", textContent: "The screensaver has a look of its own: photos, a color, or a gradient, with the clock and weather." })),
             this.saver)))
     );
   }

@@ -12,7 +12,7 @@ What every reader and publisher needs to agree on:
   MQTT service's "Night decided by" sensor.
 * ``service_env``: how the opt-in services (voice, intercom, capture) see the settings Home
   Assistant may change, and ``light_entity_id`` / ``load_label`` / ``load_name``: what the MQTT
-  service accepts for the slider strips and the load names.
+  service accepts for the touch sliders and the load names.
 * ``touch_device`` and the backlight scale: the hardware differs between the panel generations
   (i.MX6: touchscreen on event0, backlight 0-15; i350: touchscreen on event1 behind the power
   key, backlight 0-1023), so the services look it up instead of assuming the i.MX6 layout.
@@ -167,7 +167,7 @@ def night_decided_by(cfg, text, now):
 
 
 # ---------- settings Home Assistant may change ----------
-# What ha-kiosk-mqtt.py takes from Home Assistant for the slider strips and the load names, and
+# What ha-kiosk-mqtt.py takes from Home Assistant for the touch sliders and the load names, and
 # how the opt-in services (voice, intercom, capture) come to see what it wrote.
 LIGHT_ENTITY_ID = re.compile(r"light\.[a-z0-9_]+")
 LOAD_LABEL_MAX = 64                       # a wired load's name as Brilliant shows it
@@ -241,7 +241,7 @@ def service_env(environ, keys, path=None):
 
 # ---------- panel hardware ----------
 SYS_INPUT = "/sys/class/input"
-SLIDER_INPUT_NAME = "brilliant_captouch"      # the physical slider strips, never the screen
+SLIDER_INPUT_NAME = "brilliant_captouch"      # the physical touch sliders, never the screen
 BACKLIGHT_DIR = "/sys/class/backlight/backlight_lcd"
 LEVEL_MAX = 15                                # every *_LEVEL setting is on the i.MX6 scale, 0-15
 
@@ -261,7 +261,7 @@ def touch_device(settings=None, sys_input=SYS_INPUT):
     """The touchscreen's /dev/input/eventN.
 
     ``TOUCH_DEVICE`` (of ``settings``, else of kiosk.env and overrides.env) wins when set. Otherwise the lowest-numbered event device that reports
-    absolute axes and is not the slider strips: event0 on the i.MX6 panels, event1 on the i350
+    absolute axes and is not the touch sliders: event0 on the i.MX6 panels, event1 on the i350
     (its event0 is the power key). Falls back to event0, the i.MX6 layout.
     """
     if settings is None:
@@ -288,7 +288,7 @@ def touch_device(settings=None, sys_input=SYS_INPUT):
 
 
 def slider_strips_present(sys_input=None):
-    """True when the panel has physical slider strips (an input device named brilliant_captouch)."""
+    """True when the panel has physical touch sliders (an input device named brilliant_captouch)."""
     sys_input = sys_input or SYS_INPUT
     try:
         names = [n for n in os.listdir(sys_input) if _event_number(n) >= 0]
@@ -438,16 +438,16 @@ def read_topics(path=None):
 
 # ---------- what each setting does, for Home Assistant ----------
 # By the key of the entity (its unique id without the panel). Plain words, what it does first, then
-# what it needs or does not change. A digit in a key is written as #: one text for every strip.
+# what it needs or does not change. A digit in a key is written as #: one text for every slider.
 EXPLANATIONS = {
     "live_view_allowed": ("Everyday on/off for watching this panel's camera. It turns itself off when the time limit is"
                            " reached or someone presses Stop on the panel. Turn it on to watch again (after a Stop, only"
                            " 30 minutes later)."),
-    "slider_target_#": ("What this touch strip controls: a Home Assistant light such as light.living_room, or the "
-                         "name of a light wired to this panel. Empty = the strip does nothing."),
-    "slider_gang_#": ("Which of this panel's wired switches the strip works, counted from 1. Used only when the "
-                       "strip controls a wired light."),
-    "slider_feed_#": ("The wired light that powers the smart bulbs this strip controls; it is switched on when they"
+    "slider_target_#": ("What this touch slider controls: a Home Assistant light such as light.living_room, or the "
+                         "name of a light wired to this panel. Empty = the slider does nothing."),
+    "slider_gang_#": ("Which of this panel's wired switches the slider works, counted from 1. Used only when the "
+                       "slider controls a wired light."),
+    "slider_feed_#": ("The wired light that powers the smart bulbs this slider controls; it is switched on when they"
                        " need power. Leave empty if the bulbs always have power."),
     "load_name_#": ("The name of this wired light in Home Assistant. Empty = the standard name."),
     "speaker_volume": ("How loud the panel's own speaker is."),

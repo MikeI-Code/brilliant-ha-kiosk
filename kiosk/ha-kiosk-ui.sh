@@ -65,7 +65,7 @@ if [ "$QT_QPA_EGLFS_INTEGRATION" = eglfs_kms ]; then
         printf '{ "device": "%s", "hwcursor": false }\n' "$card" > "$conf"
         export QT_QPA_EGLFS_KMS_CONFIG="$conf"
     fi
-    # For Qt's evdev touch handler, only the screen is a pointer: the slider strips are a
+    # For Qt's evdev touch handler, only the screen is a pointer: the touch sliders are a
     # multi-touch device too, and ha-kiosk-sliders reads them itself. Where Qt uses libinput
     # instead (the i350 on Brilliant OS v26.12.02.1 does) this setting is ignored; there Brilliant's
     # own udev rule (99-captouch-seat.rules) keeps the strips on another seat, out of Qt's reach.

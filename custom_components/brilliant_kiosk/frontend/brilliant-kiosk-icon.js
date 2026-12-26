@@ -1,4 +1,4 @@
-/* Brilliant kiosk: the icon of the Brilliant Panels page, a panel with three touch strips.
+/* Brilliant kiosk: the icon of the Brilliant Panels page, a panel with three touch sliders.
  *
  * Home Assistant's sidebar takes icons by name only, so this gives it one: "brilliant:panel". The
  * integration has Home Assistant load this file with every page (../sidebar.py). Drawn like Home

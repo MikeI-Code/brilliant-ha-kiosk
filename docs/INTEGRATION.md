@@ -199,7 +199,7 @@ must run as root (exit 2 otherwise).
 | 2 | usage | Missing or unknown command/option, bad `--sha256` format, not root, stdin conflicts | unchanged |
 | 3 | verify | Bundle size or SHA-256 mismatch, unsafe tar member, not exactly one top-level directory, missing or invalid `VERSION`, `MANIFEST.sha256` mismatch | unchanged |
 | 4 | config | Settings rejected (`--env`, adopted `/etc/ha-kiosk/kiosk.env`, or `check-env`), or token not matching `^[A-Za-z0-9._-]{20,4096}$` | unchanged (install); `check-env` changes nothing anyway |
-| 5 | rolled_back | The new version did not come up; the previous one was activated (with `--allow-offline`) and is running, with the settings, token and layout from before | `active`, running `previous` |
+| 5 | rolled_back | The new version did not come up; the previous one was activated (with `--allow-offline`) and is running, with the settings, token, and layout from before | `active`, running `previous` |
 | 6 | stock_restored | The new version did not come up and there was no usable previous version (or it failed too); Brilliant's UI was restored | `failed` |
 | 7 | not_installed | `reapply`, `enable`, `disable`, `rollback`: no `current` release on the panel; or a release directory named by `activate` is missing. `uninstall` and `purge` do not need an installed kiosk | unchanged |
 | 8 | busy | A detached job is running, or another `ha-kiosk-setup` holds the lock | unchanged |
@@ -346,7 +346,7 @@ integration raises a repair issue.
 8. On success: `previous` ← old `current` (if different), `current` ← `VERSION`, `state=active`,
    copy the tool to `/var/lib/ha-kiosk/ha-kiosk-setup`.
 9. On failure (also when `install-local.sh` does not finish within 400 s): put back the settings,
-   token and layout from before the install; then, if `previous` exists and differs, activate it
+   token, and layout from before the install; then, if `previous` exists and differs, activate it
    with offline allowed; success is exit 5 (`state=active`). Otherwise restore the stock UI (`install-local.sh --uninstall` of the
    running copy, else of each release newest first, else `systemctl enable --now switch_ui_app`),
    `state=failed`, publish `kiosk_state=failed`, exit 6.
@@ -494,13 +494,13 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `text/night_entity` (config, 0-255 characters) | kiosk | `night_entity`: `NIGHT_ENTITY`, empty when unset or not an entity id | `night_entity/set` an entity id, or empty |
 | `switch/night_tint` "Night red tint" (config) | kiosk | `night_tint`, `ON`/`OFF` | `night_tint/set` `ON`/`OFF` |
 | `number/night_tint_strength` "Night red tint strength" (config, 10-100 %) | kiosk | `night_tint_strength`: `NIGHT_TINT_STRENGTH` as the native UI reads it (100 when unset or not a number, 10 or 100 when out of range) | `night_tint_strength/set` number |
-| `sensor/night_decided_by` "Night decided by" (diagnostic, enum) | kiosk | `night_decided_by`: `none` (`NIGHT_MODE` off), `clock`, `entity` (`NIGHT_ENTITY` said `on` or `off` in the last 120 s) or `clock_fallback` (`NIGHT_SOURCE=entity`, but the clock decides); `night_decided_by/attributes` JSON `{entity, entity_state, reason}`: `entity_state` is `on`, `off`, `unknown` or null, `reason` is null or, with `clock_fallback`, `no_entity`, `no_answer` or `not_on_or_off` | |
+| `sensor/night_decided_by` "Night decided by" (diagnostic, enum) | kiosk | `night_decided_by`: `none` (`NIGHT_MODE` off), `clock`, `entity` (`NIGHT_ENTITY` said `on` or `off` in the last 120 s) or `clock_fallback` (`NIGHT_SOURCE=entity`, but the clock decides); `night_decided_by/attributes` JSON `{entity, entity_state, reason}`: `entity_state` is `on`, `off`, `unknown`, or null, `reason` is null or, with `clock_fallback`, `no_entity`, `no_answer`, or `not_on_or_off` | |
 | the other `number` / `select` / `switch` of the settings table in 0.12 (`idle_dim_secs` … `intercom_mic`, config) | kiosk | same name: the setting as its reader takes it, the default when unset or not a value | `<key>/set`, not retained |
-| `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … strips, only with a `brilliant_captouch` input device) | kiosk | same name: `SLIDER_TARGET_<n>` / `SLIDER_GANG_<n>` (n when unset) / `SLIDER_FEED_<n>` | `<key>/set`, not retained |
+| `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device) | kiosk | same name: `SLIDER_TARGET_<n>` / `SLIDER_GANG_<n>` (n when unset) / `SLIDER_FEED_<n>` | `<key>/set`, not retained |
 | `text/load_name_<N>` "Name for load #N+1" (config; one per light of this panel, N = gangbox number) | panel | same name: entry N of `LOAD_NAMES`, empty = the default name | `<key>/set`, not retained |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
 | `switch/firmware_updates_disabled` "Disable firmware updates (experimental)" (config; only on panels with `update_manager.service`) | kiosk | same name: `ON` = Brilliant's updater is disabled, read from systemd | `<key>/set`, not retained; refused with `no_updater`, `systemctl_failed`. It replaces `switch/firmware_updates`, which meant the opposite and is withdrawn |
-| `sensor/panel_generation` (diagnostic, enum) | kiosk | same name: `i350` or `i.MX6`; `panel_generation/attributes` JSON `{wired_loads, motion_strength, gangs, model, dashboard, load_entities, weather_sky, security, security_tab, security_devices}`: Brilliant's names of the loads a slider strip can be set to, whether the faceplate says how strong a movement is, the number of wired switches (gang boxes), what Brilliant calls the panel ("2nd Gen 3-Switch Panel"), `LAYOUT_DASHBOARD`, the entities shown as this panel's own switches, and what it may show of the alarm and locks (`weather_sky`, for `WEATHER_FX=off`, `security` and `security_tab` are there only as `off`, `security_devices` only with `SECURITY_DEVICES`). Every switch of the settings has `<key>/attributes` JSON `{explanation, stored, blocked_by}`: its state is off while something keeps it from working, `stored` is the choice kept meanwhile and `blocked_by` the reason | |
+| `sensor/panel_generation` (diagnostic, enum) | kiosk | same name: `i350` or `i.MX6`; `panel_generation/attributes` JSON `{wired_loads, motion_strength, gangs, model, dashboard, load_entities, weather_sky, security, security_tab, security_devices}`: Brilliant's names of the loads a touch slider can be set to, whether the faceplate says how strong a movement is, the number of wired switches (gang boxes), what Brilliant calls the panel ("2nd Gen 3-Switch Panel"), `LAYOUT_DASHBOARD`, the entities shown as this panel's own switches, and what it may show of the alarm and locks (`weather_sky`, for `WEATHER_FX=off`, `security`, and `security_tab` are there only as `off`, `security_devices` only with `SECURITY_DEVICES`). Every switch of the settings has `<key>/attributes` JSON `{explanation, stored, blocked_by}`: its state is off while something keeps it from working, `stored` is the choice kept meanwhile and `blocked_by` the reason | |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
 | `sensor/privacy` (diagnostic, enum) | kiosk | `privacy`: `open`, `mic_locked`, `camera_locked`, `mic_and_camera_locked`; `privacy/attributes` JSON `{mic, camera, group}` | |
@@ -529,7 +529,7 @@ leaves (the broker's last will) or falls silent, the next one takes over and pub
 
 **Wired lights.** `light/load` is the bridge's own load: `BRIDGE_LOAD` in the bridge's
 environment, default `gangbox_peripheral_0` (not a `kiosk.env` key), which is also the load of
-`GET`/`POST /load` and of the screen. Its key, topics, `unique_id` and default name are the same
+`GET`/`POST /load` and of the screen. Its key, topics, `unique_id`, and default name are the same
 on every panel, whatever else the panel has. Every other gangbox N with an `on` variable gets
 `light/load_N` (so with the default `BRIDGE_LOAD` the keys follow the `_N` rule above; with
 `BRIDGE_LOAD=gangbox_peripheral_1` the first gangbox is `load_0`). The MQTT link keeps one map
@@ -611,7 +611,7 @@ view the sensor stays (`unsupported`) and the switch is withdrawn.
 The bridge handles these commands by writing `/var/lib/ha-kiosk/overrides.env` and restarting
 `ha-kiosk-display.service` (no restart for `motion_stay_score` and `night_tint_strength`, see below).
 They are lines of the `SETTINGS` table like the settings further down, so the validation,
-`settings_change` and retained-command rules below apply to them too: a payload that is not
+`settings_change`, and retained-command rules below apply to them too: a payload that is not
 listed here is refused (it used to be dropped without a word, and a switch took anything but
 `ON` for `OFF`), a command for the value the panel has already (in either file) writes nothing,
 and a retained command is ignored (it used to be applied at every reconnect):
@@ -651,7 +651,7 @@ command; `pybrilliantkiosk.Panel.set_env` purges an override when the same key i
 keys in its `OVERRIDE_KEYS` list, which is now deprecated.
 
 **The other settings (after 0.1.8).** One table in `ha-kiosk-mqtt.py` (`SETTINGS`) drives the
-discovery config, the check, the state and what is restarted for every settings entity: the
+discovery config, the check, the state, and what is restarted for every settings entity: the
 ones above, which were hand-written until they became its first lines, and these:
 
 | Key (`<base>/<key>/set`) | Entity | Setting | Accepted | Applied by |
@@ -708,9 +708,9 @@ ones above, which were hand-written until they became its first lines, and these
   already (in either file) writes nothing and restarts nothing. Every value still passes
   `safe_override` before it is written, and several keys of one command are written in one
   rewrite or not at all.
-* **One value, one line.** `parse_env` (in `ha-kiosk-common.py`, `ha-kiosk-setup` and the
+* **One value, one line.** `parse_env` (in `ha-kiosk-common.py`, `ha-kiosk-setup`, and the
   library's `EnvFile`) ends a line at a newline only, as the shell does, and the value rule
-  refuses every control character including U+0085, U+2028 and U+2029. Python's
+  refuses every control character including U+0085, U+2028, and U+2029. Python's
   `str.splitlines()` ends a line at those three as well: with it, a load name such as
   `a<U+2028>HA_URL=http://…<U+2028>b` was stored as one line and read back as three.
 * **Switch states.** A switch with a lock, `kiosk_capture` and `capture_live_view` publish `ON`
@@ -726,7 +726,7 @@ ones above, which were hand-written until they became its first lines, and these
   `mosquitto_pub -h <broker> -t '<base>/dim_level/set' -r -n`. The older command topics of
   this section (`screensaver`, `day_level`, `sleep_start`, …) used to
   apply a retained command at every reconnect; they ignore it now like the rest.
-* **`settings_change` across a UI restart.** `kiosk_capture`, `capture_hide_tab`, `security_hide_tab` and `capture_live_view` restart
+* **`settings_change` across a UI restart.** `kiosk_capture`, `capture_hide_tab`, `security_hide_tab`, and `capture_live_view` restart
   `ha-kiosk`, and with it the bridge and this MQTT service. `applied` is published before
   that call and left in `/var/lib/ha-kiosk/settings-change` (JSON `{at, entity}`), which the
   service that starts next takes over when it is at most 300 s old, and removes.
@@ -752,7 +752,7 @@ ones above, which were hand-written until they became its first lines, and these
 * **Who reads `overrides.env`.** `ha-kiosk-capture.py`, `ha-kiosk-voice.py` and
   `ha-kiosk-intercom.py` get `kiosk.env` as the unit's environment and take, from
   `overrides.env`, only their own keys of the table (`HA_KEYS` in each, through `service_env` in
-  `ha-kiosk-common.py`): never `ALLOW_MIC`, `ALLOW_CAMERA`, an address, a port or a login. With
+  `ha-kiosk-common.py`): never `ALLOW_MIC`, `ALLOW_CAMERA`, an address, a port, or a login. With
   none of those keys in the file their environment is `os.environ` itself. `install-local.sh`
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
   (the locks from `kiosk.env` alone), so `reapply` and an update keep what was switched from
@@ -1097,7 +1097,7 @@ Re-running `install` after any interruption is always safe.
 * **Current state:** steps 1, 3 (digest, size, manifest), 4 (staging directory, plain rename), 5
   (temp file + rename, no `fsync`), 7, 8 (through `install-local.sh`), 9 (heartbeat health check),
   10 (prune only), and the failure path (rollback to `previous`, else stock UI) exist as described
-  in 0.8. No `txn.json`, preflight, `min_version`, boot recovery or exit 12 check. The preflight
+  in 0.8. No `txn.json`, preflight, `min_version`, boot recovery, or exit 12 check. The preflight
   above names the i.MX6 panels' `armv7l` and `/dev/input/event0`; an i350 is `aarch64` and has its
   touchscreen on `event1`.
 * **Planned:** all of 4.3.
@@ -1350,7 +1350,7 @@ after every command result and on changes of `<base>/kiosk_state` or `<base>/ava
 |---|---|---|---|---|
 | Bridge HTTP `BRIDGE_PORT` (8765) | 127.0.0.1 | none needed | local processes | none (root-only box) |
 | Voice Wyoming TCP `VOICE_PORT` (10700) | `VOICE_BIND` (default: LAN address toward HA) | runtime `nft` accept rule in `inet firewall filter-input`, removed on stop (`--close-firewall`) | `VOICE_ALLOW` (default: HA host) | none |
-| Capture clip server TCP `CAPTURE_PORT` (10720) | `CAPTURE_BIND` (default: LAN address toward HA) | runtime `nft` rule as above | `CAPTURE_ALLOW` (default: HA host) | per-clip token in the URL. With `CAPTURE_LIVE_VIEW=1` the same listener also serves the live view, `GET /live.mjpg` (the camera, MJPEG, 640x360 or 1280x720), with `CAPTURE_LIVE_H264=1` `GET /live.mkv` (H.264, and the microphone with `CAPTURE_LIVE_AUDIO=1`), and `GET /live.jpg` (a status picture; with `CAPTURE_LIVE_STILL_SECS` above 0 a **picture of the room**): secret in the query string (`?auth=`), a different one for each address; a wrong, missing or repeated one answers 404 exactly like the setting switched off; 501 on a panel that cannot do it; plain HTTP |
+| Capture clip server TCP `CAPTURE_PORT` (10720) | `CAPTURE_BIND` (default: LAN address toward HA) | runtime `nft` rule as above | `CAPTURE_ALLOW` (default: HA host) | per-clip token in the URL. With `CAPTURE_LIVE_VIEW=1` the same listener also serves the live view, `GET /live.mjpg` (the camera, MJPEG, 640x360, or 1280x720), with `CAPTURE_LIVE_H264=1` `GET /live.mkv` (H.264, and the microphone with `CAPTURE_LIVE_AUDIO=1`), and `GET /live.jpg` (a status picture; with `CAPTURE_LIVE_STILL_SECS` above 0 a **picture of the room**): secret in the query string (`?auth=`), a different one for each address; a wrong, missing, or repeated one answers 404 exactly like the setting switched off; 501 on a panel that cannot do it; plain HTTP |
 | Capture local control TCP `CAPTURE_PORT+1` | 127.0.0.1 | none | local | none. `POST /preview` needs the header `X-Kiosk-Preview: 1`; with live view on, `POST /live/seen` (the UI is showing the camera notice), `/live/block` and `/live/allow` need `X-Kiosk-Live: 1`. None of them can start a viewing |
 | Intercom UDP `INTERCOM_PORT` (10710) | `INTERCOM_BIND` (default: LAN address toward broker) | TO VERIFY whether Brilliant's ruleset admits it | source IPs in retained `<base>/intercom/peers/#` | **none; LAN trust only**, spoofable |
 | Intercom control TCP `INTERCOM_PORT+1` | 127.0.0.1 | — | local | none |
@@ -1359,7 +1359,7 @@ Required broker ACL (template to ship in the docs; none is shipped yet): each pa
 `<base>/<node>/#`, `<base>/intercom/peers/<node>`, and its own discovery topics, and reads
 `<base>/intercom/peers/#`; the integration's user may write `<base>/<node>/display/+/set`. Without
 per-panel credentials, any broker client can register an intercom peer or blank screens, and change
-every setting that is a Home Assistant entity: it can switch on Capture, the live view and its sound, and
+every setting that is a Home Assistant entity: it can switch on Capture, the live view, and its sound, and
 switch off the "Camera live" bar. `ALLOW_CAMERA=0` and `ALLOW_MIC=0` in `kiosk.env` rule that out. Watching
 still takes the secret in the address and a host in `CAPTURE_ALLOW`.
 `status.listeners[]` and diagnostics report open ports.

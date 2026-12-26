@@ -4,7 +4,7 @@
 
 # touchscreen_device <input class dir> <fallback>: prints the touchscreen's /dev/input/eventN.
 # That is the lowest-numbered event device (event0..31, in number order; a missing number is
-# skipped) with absolute axes that is not the slider strips: event0 on the i.MX6 panels, event1
+# skipped) with absolute axes that is not the touch sliders: event0 on the i.MX6 panels, event1
 # on the i350 (its event0 is the power key). With none found it prints the fallback, or nothing
 # when that is empty. The input class dir is /sys/class/input on a panel.
 # The services have the same lookup in Python: touch_device in ha-kiosk-common.py.

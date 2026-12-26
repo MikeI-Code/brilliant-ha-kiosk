@@ -16,13 +16,13 @@ them differs. As read from one two-gang i350 on Brilliant OS v26.12.02.1 (kernel
 | | i.MX6 | i350 |
 |---|---|---|
 | Qt backend | `eglfs_viv`, `/dev/fb0` | `eglfs_kms` (GBM) on `/dev/dri/card1` (`mediatek-drm`, connector `DSI-1`); `card0` is `apu_drm` and has no display |
-| Touchscreen | Synaptics DSX, `event0` | Goodix, `event1` (`event0` is `mtk-pmic-keys`); the strips are `brilliant_captouch` on `event2` |
-| Qt input | (not recorded) | libinput (seat0): the power key and the touchscreen. Brilliant's udev rule `99-captouch-seat.rules` puts the strips on `seat1`, so Qt never opens them. `/dev/input/touchscreen0` points at the **strips** (`event2`), `/dev/input/brilliant_captouch` too |
+| Touchscreen | Synaptics DSX, `event0` | Goodix, `event1` (`event0` is `mtk-pmic-keys`); the touch sliders are `brilliant_captouch` on `event2` |
+| Qt input | (not recorded) | libinput (seat0): the power key and the touchscreen. Brilliant's udev rule `99-captouch-seat.rules` puts the touch sliders on `seat1`, so Qt never opens them. `/dev/input/touchscreen0` points at the **touch sliders** (`event2`), `/dev/input/brilliant_captouch` too |
 | `input_event` | 16 bytes | 24 bytes |
 | Backlight | `backlight_lcd`, 0–15 | `backlight_lcd` (`pwm-backlight`), 0–1023 |
 | `fb0` sysfs | `/sys/devices/platform/fb@0/graphics/fb0` | `/sys/devices/platform/soc/14000000.syscon/mediatek-drm.1.auto/graphics/fb0` |
 | Video | `imxvpu*` elements, `/dev/mxc_vpu` | V4L2 codecs behind `vpud`: `v4l2h264dec` and `v4l2h265dec` (`/dev/video1`), `v4l2h264enc` (`/dev/video2`), `v4l2convert` (`/dev/video3`, `mtk-mdp`); no `imx*` elements and no software decoders |
-| Camera | OV9732 on `/dev/video0` (`mxc_v4l2`: input 1 is the sensor; `frame_rate` and `gain` are controls of the node) | OV9732 (`/dev/v4l-subdev2`) → `seninf` → `camsv` → `/dev/video0`, one media-controller pipeline (`/dev/media0`); `frame_frequency`, `gain` and `exposure` are controls of the sensor sub-device |
+| Camera | OV9732 on `/dev/video0` (`mxc_v4l2`: input 1 is the sensor; `frame_rate` and `gain` are controls of the node) | OV9732 (`/dev/v4l-subdev2`) → `seninf` → `camsv` → `/dev/video0`, one media-controller pipeline (`/dev/media0`); `frame_frequency`, `gain`, and `exposure` are controls of the sensor sub-device |
 | Faceplate UART | `/dev/ttymxc0` | `/dev/faceplate_uart` → `/dev/ttyS1`, 57600 baud (motion, temperature, LED; see section 2) |
 | CPU governors | `performance`, `schedutil`, `powersave` used by the display service | the same three exist (one policy, `policy0`); also `ondemand`, `userspace` |
 | Memory, swap | 1 GB; no zram, so the kiosk's 256 MB swap file | 2 GB; no zram either, the same swap file is created |
@@ -37,11 +37,11 @@ them differs. As read from one two-gang i350 on Brilliant OS v26.12.02.1 (kernel
 | | |
 |---|---|
 | Decoder output | `v4l2h264dec` offers one format, `NV12_16L32S` (MediaTek's tiled `MM21`). Qt's video sink does not take it: without a converter the pipeline fails with `could not link v4l2h264dec0 to qgstvideorenderersink` |
-| Converter | `v4l2convert` (the MDP) turns it into NV12, I420, BGRx and others, and scales. Its output matched a software reference exactly on colour bars |
+| Converter | `v4l2convert` (the MDP) turns it into NV12, I420, BGRx, and others, and scales. Its output matched a software reference exactly on colour bars |
 | Kiosk pipeline | `rtph264depay ! h264parse ! v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! qtvideosink` (`native/Doorbell.qml`). `ha-kiosk-ui.sh` finds the decoder with `gst-inspect-1.0 --exists` and leaves `imx` or `v4l2` in `/run/ha-kiosk/video-decoder` |
 | Frame copies | Reading the decoder's and the converter's buffers back is slow: copying a 1280×720 NV12 frame out of them costs about 12 ms of CPU, and a BGRx frame (2.7 times the bytes) about 70 ms. The dmabuf hand-over between the two avoids one such copy; NV12 keeps the one on the way to Qt small, and GStreamer makes it on its own thread |
 | Speed | 1280×720 decodes and converts at about 55 fps, 1920×1080 at about 48 fps when scaled to 1280×720 |
-| CPU, 720p 15 fps 2 Mbit/s over RTSP | drawn on the screen: about 46% of one of the four cores in the UI process, 6% in `vpud`, 1% in `mdpd`, with the UI still drawing 60 frames a second. Without drawing (Qt's off-screen mode): about 30%, 8% and 1–2% |
+| CPU, 720p 15 fps 2 Mbit/s over RTSP | drawn on the screen: about 46% of one of the four cores in the UI process, 6% in `vpud`, 1% in `mdpd`, with the UI still drawing 60 frames a second. Without drawing (Qt's off-screen mode): about 30%, 8%, and 1–2% |
 | Picture | A screenshot of the drawn test stream (seven 100% colour bars, BT.601) matched the expected colours to within 2 of 255 |
 | H.265 | `v4l2h265dec` decodes it in hardware (tried with `v4l2h265enc`). The kiosk still plays H.264 only |
 | Stock `switch-ui` | Going by the strings in the binary, its intercom receive pipeline is `rtph264depay ! h264parse ! v4l2h264dec ! v4l2convert` to BGRx, drawn with `glupload` and `qmlglsink`; its camera pipeline was not observed |
@@ -52,7 +52,7 @@ also lists 640×360, untested), but `/dev/video0` refuses to stream (`VIDIOC_STR
 argument) until every pad between the sensor and the capture node carries the sensor's format;
 after boot they hold a driver default (`SGRBG10_1X10/1920x1080`). libcamera sets them (its `cam`
 tool captured frames this way), and Brilliant's own UI names `libcamerasrc`, `bayer2yuv`,
-`v4l2convert` and `v4l2h264enc` (read from the `switch-ui` binary; its pipeline was not
+`v4l2convert`, and `v4l2h264enc` (read from the `switch-ui` binary; its pipeline was not
 observed). The kiosk's Capture service sets the pads with `media-ctl -V` and then reads frames
 with `v4l2-ctl`, as on the i.MX6. Neither libcamera nor the kiosk puts the pads back. `bayer2yuv`
 is Brilliant's CPU debayer there (`libgstbrlbayer.so`); `gst-inspect-1.0 --exists bayer2yuv`
@@ -85,8 +85,8 @@ view: seven camera runs of 6 to 10 s, 52.6 s in all, **in a dark room**):
   to 3 frames later. The sensor's `auto_exposure` control does nothing by itself. A lower frame rate
   gives no longer exposure (checked from 30 down to 5 frames per second), so a room too dark for the
   highest gain is brightened by a tone curve in `ha-kiosk-capture.py`.
-* The sensor has no automatic white balance. Its gains for red, green and blue are the controls `red_balance`,
-  `green_balance` (called `gamma` by the i350's driver) and `blue_balance`, 1023, 562 and 994 by default, on both models.
+* The sensor has no automatic white balance. Its gains for red, green, and blue are the controls `red_balance`,
+  `green_balance` (called `gamma` by the i350's driver) and `blue_balance`, 1023, 562, and 994 by default, on both models.
   With those a room under 2700 K lamps comes out (i.MX6; the i350 measured alike in a dim room) with 1.5 times as much red as green and 0.75 times as much blue.
   `ha-kiosk-capture.py` measures the raw frames and sets them (about 500, 430, 1023 there); they can be set while
   the camera streams, and are kept for the next stream. The balance properties of `bayer2yuv` (`r-balance`, `wb-mode`)
@@ -212,7 +212,7 @@ recorded only if something else has `enable_pir_motion_score` on.
 
 * **Touch**: Synaptics DSX (`dsx-i2c`, I2C bus 0 `0-0020`), events on `/dev/input/event0` (the kiosk reads it for wake-on-touch; to wake the screen from
   software it writes one sync event to it and rewrites `/run/ha-kiosk-display/wake`, which the display service checks every 2 s).
-* **No physical slider on single-gang panels** (two- and three-gang panels expose their strips
+* **No physical slider on single-gang panels** (two- and three-gang panels expose their sliders
   as `brilliant_captouch` input slots; see the manual's dimming section): `brilliant_captouch` (I2C bus 1, `1-000a`) has no driver
   bound ("waiting for supplier") and `hardware_peripheral` reports `num_cap_touch_sliders = 0`.
   Dimming is done on the touchscreen (Synaptics DSX, 720×1280, **10 touch points**).

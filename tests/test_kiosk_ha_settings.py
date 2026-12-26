@@ -1,7 +1,7 @@
 """The rest of the panel's settings as Home Assistant entities.
 
 Screen timing, the motion wake mode, capture / camera / live view, voice, intercom, the physical
-slider strips and the names of the wired lights. One table in ha-kiosk-mqtt.py (SETTINGS) drives
+touch sliders and the names of the wired lights. One table in ha-kiosk-mqtt.py (SETTINGS) drives
 registration, validation, state and what is restarted, and most tests here walk that table.
 
 Plain pytest, no Home Assistant: the kiosk scripts are loaded by path, paho and the bus are stubs,
@@ -63,7 +63,7 @@ def off(unit: str) -> list[list[str]]:
 
 @pytest.fixture
 def panel(mqtt_mod: types.ModuleType, tmp_path: Path) -> Any:  # noqa: F811
-    """A panel with one dimmer and no slider strips; kiosk.env is ``panel.kiosk_env``."""
+    """A panel with one dimmer and no touch sliders; kiosk.env is ``panel.kiosk_env``."""
     return _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER})
 
 
@@ -1206,7 +1206,7 @@ def test_clock_and_weather_can_be_read_on_the_color_behind_them(
     assert _saver("return [inkAt(0.2, 0.88), inkAt(0.8, 0.88)];", [case]) == [[clock, weather]]
 
 
-# ---------------------------------------------------------------- slider strips
+# ---------------------------------------------------------------- touch sliders
 
 
 def _slider_keys(k: Any) -> set[str]:

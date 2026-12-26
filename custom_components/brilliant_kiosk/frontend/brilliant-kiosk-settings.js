@@ -490,7 +490,7 @@ export class BrilliantKioskSettings extends Base {
         if (m) out.push({ ...item, key, n: Number(m[1]), label: item.label?.(m[1]) });
       }
     }
-    // Each touch strip with its own two settings, not all of one kind and then all of the next.
+    // Each touch slider with its own two settings, not all of one kind and then all of the next.
     const strip = (i) => /^slider_/.test(i.key);
     const strips = out.filter(strip).sort((a, b) => a.n - b.n);
     let k = 0;

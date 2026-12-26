@@ -1,4 +1,4 @@
-"""Read a Brilliant panel's physical capacitive strips (any gang count). Default to dry run.
+"""Read a Brilliant panel's physical touch sliders (any gang count). Default to dry run.
 
 Settings come from kiosk.env and overrides.env, read like every other kiosk service.
 Strip 1 is the leftmost.
@@ -366,7 +366,7 @@ def main():
         "--device",
         action="store_true",
         required=True,
-        help="Read the panel capacitive strips",
+        help="Read the panel's touch sliders",
     )
     parser.add_argument(
         "--apply",

@@ -197,7 +197,7 @@ start() {
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
     # Anything else that is not a plain yes locks too, as in denied() in ha-kiosk-common.py.
     envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in ''|1|on|true|yes) return 1 ;; esac; return 0; }
-    # Physical slider strips: on when any SLIDER_TARGET_<n> has a value (last assignment wins).
+    # Physical touch sliders: on when any SLIDER_TARGET_<n> has a value (last assignment wins).
     sliders_set() {
         for n in 1 2 3 4 5 6 7 8 9; do
             [ -n "$(settings | sed -n "s/^SLIDER_TARGET_$n=//p" | tail -n 1 | tr -d '\"\047 \r')" ] && return 0
@@ -205,7 +205,7 @@ start() {
         return 1
     }
     if sliders_set; then
-        if opt_in ha-kiosk-sliders.service; then log "slider strips enabled (SLIDER_TARGET_<n>)"; fi
+        if opt_in ha-kiosk-sliders.service; then log "touch sliders enabled (SLIDER_TARGET_<n>)"; fi
     else
         systemctl disable --now ha-kiosk-sliders.service 2>/dev/null || true
     fi
