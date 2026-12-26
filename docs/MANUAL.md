@@ -906,10 +906,10 @@ one in use highlighted. `SLIDER_OVERLAY=0` turns it off.
 
 Before enabling it, confirm in stock mode which circuit each strip operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a
-name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, on panels with up to three
-gangs: the fourth strip of a four-gang panel is supported but not tested yet (if it does not respond,
-set `SLIDER_SLOTS`, the input slot of each strip in order). To disable, clear the
-targets and reinstall. Returning to stock stops the service.
+name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, on panels with up to four
+gangs. If the strips answer in the wrong order, set `SLIDER_SLOTS`, the input slot of each strip in
+order. The service starts, restarts or stops by itself when the integration's **Set settings** action
+changes a `SLIDER_*` setting; after editing `kiosk.env` by hand, reinstall. Returning to stock stops the service.
 `journalctl -u ha-kiosk-sliders` shows each tap and slide.
 
 On single-gang panels there is no physical slider: dimming happens on the touchscreen. A small local service,
@@ -1031,6 +1031,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
+| `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
 | `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |

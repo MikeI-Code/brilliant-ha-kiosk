@@ -7,6 +7,8 @@ QtObject {
     // TEXT_SCALE in kiosk.env (or the HA "Text size" select): enlarges ordinary text. Labels of
     // size 28 and up (clock, header temperature, screensaver) are already large and stay put.
     property real textScale: 1
+    // CLOCK_WEIGHT: thickness of the screensaver's time and temperature.
+    property int clockWeight: Font.Light
     // Extra height a box needs at the current TEXT_SCALE for text lines totalling px (in u) of font size.
     // Large text (1.25 and up): views drop secondary words so the essentials fit.
     readonly property bool compact: textScale >= 1.25

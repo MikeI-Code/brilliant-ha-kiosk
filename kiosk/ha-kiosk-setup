@@ -44,6 +44,11 @@ REL = f"{VAR}/releases"
 CFG = f"{VAR}/config"
 KEEP = "/var/lib/ha-kiosk-keep"          # non-secret preferences kept by `uninstall`
 ETC = "/etc/ha-kiosk"
+MODEL = "/sys/firmware/devicetree/base/model"
+# The display files systemd/message_bus-ha-kiosk.conf binds over (i.MX6 paths).
+SCREEN_FILES = ("/sys/devices/platform/backlight_lcd/backlight/backlight_lcd/brightness",
+                "/sys/devices/platform/backlight_lcd/backlight/backlight_lcd/bl_power",
+                "/sys/devices/platform/fb@0/graphics/fb0/blank")
 HEARTBEAT = "/run/ha-kiosk/heartbeat.json"
 DISCOVERY_TOPICS = f"{VAR}/mqtt-discovery-topics"   # written by the services that publish discovery
 LOCK = "/run/ha-kiosk-setup.lock"
@@ -77,6 +82,7 @@ CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC
 CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL DOORBELL_CAMERAS DOORBELL_MOTION
 DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES PANEL_GROUP ALLOW_MIC ALLOW_CAMERA
 WEATHER_FX SLIDER_DEBUG SLIDER_SLOTS SLIDER_OVERLAY TEXT_SCALE TAB_LABELS
+CLOCK_WEIGHT
 """.split())
 KEY_PATTERNS = (re.compile(r"GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))"), re.compile(r"SLIDER_(TARGET|GANG|FEED)_[1-9]"))
 SECRET_KEYS = {"MQTT_PASSWORD"}
@@ -356,9 +362,23 @@ def prune():
 
 
 # ---------- commands ----------
+def check_panel():
+    """Refuse a panel this release cannot run on, before anything changes. The same test as
+    check_panel in install-local.sh, which also covers installs that do not use this tool."""
+    model = read(MODEL).replace("\0", "")
+    if "MT8365" in model:
+        raise Fail(EXIT["error"], f"this is an i350 panel ({model}), which this release does not "
+                                  "support; nothing was changed")
+    for path in SCREEN_FILES:
+        if not os.path.exists(path):
+            raise Fail(EXIT["error"], f"this panel has no {path}, so this release does not support "
+                                      "it; nothing was changed")
+
+
 def cmd_install(a):
     if not a.get("bundle") or not a.get("sha256"):
         raise Fail(EXIT["usage"], "install needs --bundle and --sha256")
+    check_panel()
     want = a["sha256"].lower()
     if not re.fullmatch(r"[0-9a-f]{64}", want):
         raise Fail(EXIT["usage"], "--sha256 must be 64 hex characters")

@@ -169,6 +169,10 @@ Window {
             var tm = t.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || t.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
             var tl = tm ? tm[1] : "auto";
             if (win.tabLabelsMode !== tl) win.tabLabelsMode = tl;
+            var c = /^\s*CLOCK_WEIGHT\s*=\s*"?(light|normal|demibold|bold)/m;
+            var cm = c.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || c.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+            var cw = { normal: Font.Normal, demibold: Font.DemiBold, bold: Font.Bold }[cm ? cm[1] : ""] || Font.Light;
+            if (Theme.clockWeight !== cw) Theme.clockWeight = cw;
         } }
     Rectangle {
         anchors { bottom: tabs.top; horizontalCenter: parent.horizontalCenter; bottomMargin: 10 * Theme.u }

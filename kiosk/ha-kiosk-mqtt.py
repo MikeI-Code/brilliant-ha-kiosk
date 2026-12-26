@@ -569,7 +569,7 @@ class KioskMqtt:
     def _pub_load(self, key, v):
         state = {"state": "ON" if v["on"] == "1" else "OFF"}
         if "intensity" in v:
-            state["brightness"] = round(100 * int(v["intensity"]) / int(v.get("max_intensity_value") or 1000))
+            state["brightness"] = round(100 * int(v["intensity"]) / common.level_max(v))
         self._pub(f"{key}/state", json.dumps(state))
 
     def _poll_diagnostics(self):

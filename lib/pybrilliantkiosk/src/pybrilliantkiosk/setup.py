@@ -42,6 +42,7 @@ STATUS_UNITS = (
     "ha-kiosk-voice",
     "ha-kiosk-intercom",
     "ha-kiosk-capture",
+    "ha-kiosk-sliders",
 )
 EXIT_IN_PROGRESS = 9
 STATE_NOT_INSTALLED = "not_installed"

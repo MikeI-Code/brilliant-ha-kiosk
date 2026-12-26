@@ -66,7 +66,19 @@ uninstall() {
     log "stock Brilliant UI restored"
 }
 
+# Stop before anything changes on a panel this release cannot run on. The message_bus drop-in binds
+# over the i.MX6's display files; on the newer i350 (MediaTek MT8365) one of them does not exist,
+# which stops message_bus from starting, and the wall switches with it (#33).
+check_panel() {
+    model=$(tr -d '\000' < "${SYSROOT:-}/sys/firmware/devicetree/base/model" 2>/dev/null || true)
+    case "$model" in *MT8365*) die "this is an i350 panel ($model), which this release does not support; nothing was changed" ;; esac
+    for f in $(sed -n 's/^BindPaths=-\{0,1\}[^:]*:\([^:]*\).*/\1/p' "$BUNDLE/systemd/message_bus-ha-kiosk.conf"); do
+        [ -e "${SYSROOT:-}$f" ] || die "this panel has no $f, so this release does not support it; nothing was changed"
+    done
+}
+
 install_files() {
+    check_panel
     [ -f "$BUNDLE/ha-kiosk/native/main.qml" ] || die "bundle is incomplete (no ha-kiosk/native/main.qml next to this script)"
     if [ -f "$BUNDLE/MANIFEST.sha256" ]; then
         (cd "$BUNDLE" && sha256sum -c MANIFEST.sha256 >/dev/null) || die "bundle checksum mismatch"
@@ -121,7 +133,13 @@ start() {
     # Stop Brilliant's own screen-off logic from fighting the kiosk (see message_bus-ha-kiosk.conf).
     if [ "$DROPIN_CHANGED" = 1 ]; then
         log "restarting Brilliant services (message_bus) to apply the display drop-in"
-        systemctl restart message_bus
+        # Lights and switches hang off message_bus: if it does not start with the drop-in, take the
+        # drop-in away again and stop here, with Brilliant's own UI still in place.
+        if ! systemctl restart message_bus; then
+            rm -f "$DROPIN"; systemctl daemon-reload; systemctl reset-failed message_bus 2>/dev/null || true
+            systemctl restart message_bus || true
+            die "message_bus did not start with the display drop-in; drop-in removed (journalctl -u message_bus)"
+        fi
     fi
     systemctl disable --now switch_ui_app 2>/dev/null || true
     systemctl enable ha-kiosk-swap.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk.service

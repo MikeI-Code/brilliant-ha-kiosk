@@ -16,12 +16,29 @@ These changes will be part of the next stable release.
 - **Integration 0.5.7: Check for updates button** on each panel's device in Home Assistant. It looks for
   new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
   of the integration too. It installs nothing.
+- **`CLOCK_WEIGHT`:** thickness of the time and temperature on the screensaver, `light` (as before),
+  `normal`, `demibold` or `bold` ([#35](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/35)).
+- **The slider service** is in the integration's list of logs, with its own (disabled by default)
+  sensor ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
 
 ### Changed
 - **The touchscreen is found by its name** instead of always being `/dev/input/event0`, and
   `TOUCH_DEVICE` now also applies to waking the screen for motion, doorbells and Home Assistant.
   Touches are also read correctly on a 64-bit panel. First step towards the i350
   ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)), which is not supported yet.
+- **The fourth slider strip is confirmed** on a real four-gang panel
+  ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
+
+### Fixed
+- **An i350 panel is refused before anything changes.** Earlier releases could stop Brilliant's own
+  services there, the wall switches included. Do not install v1.7.4 or older on an i350
+  ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)). On any panel, the installer now
+  also undoes its display change and stops if Brilliant's `message_bus` does not start with it.
+- **Setting `SLIDER_TARGET_<n>` from Home Assistant starts the slider service**, and clearing the last
+  one stops it ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
+- **Dimming on loads that use a 0–100 scale:** a load without `max_intensity_value` was treated as
+  0–1000. Not seen on a real panel yet.
+- The log line for an always-on or unwired first gang says that other gangs are not affected.
 
 ## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
 

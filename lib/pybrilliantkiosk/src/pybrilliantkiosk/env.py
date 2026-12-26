@@ -134,6 +134,7 @@ KNOWN_KEYS = frozenset(
         "SLIDER_OVERLAY",
         "TEXT_SCALE",
         "TAB_LABELS",
+        "CLOCK_WEIGHT",
     ]
 )
 _GESTURE_KEY_RE = re.compile(r"^GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))$")

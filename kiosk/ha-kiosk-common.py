@@ -120,6 +120,16 @@ DISCOVERY_TOPICS = "/var/lib/ha-kiosk/mqtt-discovery-topics"
 _TOPIC = re.compile(r"[^\s#+\x00-\x1f\x7f]+/config")
 
 
+def level_max(variables):
+    """The top of a wired load's `intensity` scale, from its {variable: value}. Loads that report
+    `max_intensity_value` use that (1000). Older ones without it use 0-100; a level above 100 there
+    can only be the 0-1000 scale."""
+    top = int(variables.get("max_intensity_value") or 0)
+    if top > 0:
+        return top
+    return 1000 if int(variables.get("intensity") or 0) > 100 else 100
+
+
 def valid_topic(topic):
     """A discovery config topic: <prefix>/<component>/<node>/<key>/config, no wildcards or blanks."""
     return bool(_TOPIC.fullmatch(topic)) and topic.count("/") >= 4 and "//" not in topic
