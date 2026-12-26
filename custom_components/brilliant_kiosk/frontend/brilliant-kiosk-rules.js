@@ -160,7 +160,7 @@ export const SECTIONS = [
         key: "motion_clear_secs",
         kind: "duration",
         label: "Count the room as empty after",
-        hint: "Time since the last movement. The Motion sensor then turns off, and photos that movement lit go away.",
+        hint: "How long after the last movement Home Assistant's Motion sensor changes to \"no motion\". If movement lit up the photos, the screen also goes back to dim or off.",
       },
     ],
   },
