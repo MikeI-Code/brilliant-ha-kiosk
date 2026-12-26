@@ -13,28 +13,40 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 These changes will be part of the next stable release.
 
 ### New features at a glance
-- **2nd generation panels work.** The kiosk now runs on Brilliant's newer panels (i350) as well as the older ones.
-- **See and control all your panels on one page** in Home Assistant, drawn as they look on your wall.
+- **Support for all 2nd generation hardware.** The kiosk now runs on Brilliant's newer panels (i350) and takes full advantage of the new hardware.
+- **Support for all 1st generation hardware.** Including multi-gang panels and the plug-in panel, as well as Brilliant smart plugs & dimmers through the Brilliant mesh network.
+- **Performance Improvements** for 1st gen panels, with many interactions and updates running 2x to 4x faster.
+- **Brilliant Panels dashboard.** See and control all your panels on one page** in Home Assistant, drawn as they look on your wall.
 - **Change almost any setting from Home Assistant**, and copy settings from one panel to others.
-- **Choose a theme** for your panels, or make your own, with a preview before you save it.
-- **Watch a panel's camera live** in Home Assistant. Before, you could only take a photo or record a short clip. This is
-  off until you turn it on.
-- **Better camera colors.** Pictures no longer turn yellow under warm lights, and dark rooms are easier to see.
-- **Control every light wired to a panel** from Home Assistant, not only the first one.
-- **Control Brilliant's switches without a screen** from Home Assistant.
-- **Dim several lights at once** with two fingers on the screen.
-- **Red tint at night**, which is easier on your eyes in the dark.
-- **Let Home Assistant decide when it is night**, so all your panels can follow one switch.
-- **A darker screen when nobody is around.** It can dim or turn off until someone walks up.
+- **Choose a UI theme** or make your own, with accurate previews before you save it. Save themes to multiple panels at once.
+- **Watch a panel's camera live** in Home Assistant, not just a recording. Enable in Settings.
+- **Better camera brightness and colors.** Pictures no longer turn yellow under warm lights, and darker rooms are easier to see.
+- **Control every light wired to a panel** from Home Assistant, not only the first one, even if they aren't tied to a slider.
+- **Gesture to control groups of lights** by swiping two fingers on the screen; even a mix of hardwired and smart lights.
+- **Enhanced Night Mode** Optional red tint at night and integration with Adaptive Lighting or other night switches.
+- **Enhanced Backlight Control** More control over backlight states in multiple scenarios, like time of day or length & intensity of motion detected.
+- **Enhanced Photo Slideshow Management.** A photo folder for every panel; Or choose across all folders for a panel, or Brilliant's built-in photos, or a mix.
+- **Set a color or gradient as the screensaver background** instead of a photo slideshow.
 - **Choose what appears when you walk up:** the controls, your photos, or photos first and then the controls.
-- **Use a color or gradient as the screensaver** instead of photos.
-- **Hide the Capture and Security tabs** if you don't use them.
-- **Turn off Brilliant's own firmware updates** (experimental).
-
+- **Hide the Capture or Security tabs** if you don't use them.
+- **Disable firmware updates** (experimental).
+  
 ### Added
-- **Support for 2nd generation panels (i350).** It has been used on seven of them, with two and three light switches,
-  on Brilliant OS v26.12.02.1. Not tested on these panels yet: talking to the voice assistant, talking over the
-  intercom, and web mode (`KIOSK_MODE=web`). 1st generation panels (i.MX6) keep working as they did.
+- **Support for 2nd generation panels (i350).** Before, the kiosk could not run on these panels. Trying to install it also stopped Brilliant's own software, which runs the light switches and the Brilliant app, until you removed the kiosk again. Now the same download works on both generations.
+  - **Installing:** the screen's system files are in different places on these panels. The installer now looks them up, so
+    Brilliant's services, which also run the light switches, keep working.
+  - **Screen:** these panels have a different graphics chip, so the kiosk draws to the screen in a different way.
+  - **Touch:** the kiosk finds the touchscreen and the touch strips by itself, and can read the strips there.
+  - **Brightness:** these panels have 1,024 steps instead of 16. For simplicity, currently the settings are aligned to act more like the 1st Gen's panels.
+  - **Live video:** doorbell and camera video uses the new panels' own video chip.
+  - **Camera:** photos, video clips, and the live view start the camera in a different way.
+  - **Motion:** walking up to the panel works even if motion detection is turned off in Brilliant's settings.
+  - **Microphone:** it makes a thump each time it switches on. The kiosk waits for that to pass.
+- **Support for Brilliant accessories.** Smart Plugs appear in Home Assistant as a switch/outlet and Smart Dimmers as lights.
+  - They have no Wi-Fi connection to Home Assistant. A panel passes your commands over Brilliant's Bluetooth mesh
+    network. If that panel goes offline, another one takes over by itself.
+  - The Brilliant Panels page draws them too, and you can control them there.
+  - If you don't want these lights, set `MESH_LIGHTS=off` on every panel.
 - **More settings in Home Assistant.** You can now change most of a panel's settings there, such as brightness, the
   screensaver, motion, the camera, the intercom and the touch strips. This needs MQTT.
   - The panel checks each change before using it. If it can't use a value, it keeps the old one, and the **Last
@@ -48,30 +60,29 @@ These changes will be part of the next stable release.
 - **Themes.** Choose Default (the look you know), Black, Monochrome, Midnight, Forest, Dusk, Light or Almond, or make
   your own. The panel changes within seconds. (`UI_THEME`, `UI_STYLE`)
 - **Live view of a panel's camera in Home Assistant.** It is off until you turn it on (`CAPTURE_LIVE_VIEW`).
-  - The camera runs only while someone is watching, and stops after a time limit.
-  - Meanwhile the panel shows a red bar with a **Stop** button. You can turn the bar off (`CAPTURE_LIVE_NOTICE=0`).
+  - The camera runs only by intentionally starting the feed, and stops when the user closes the feed, a user presses Stop on the screen, or after a time limit, whichever comes first..
+  - Meanwhile the panel shows a red bar with a **Stop** button. You can turn the bar off (`CAPTURE_LIVE_NOTICE=0`) but you cannot turn off the red LED that informs people the camera is on.
   - Sound is optional and off by default. Only the devices you list can connect.
   - The video is not encrypted on your home network. Please read section 2.11 of the manual before you turn it on.
-- **Better camera colors.** The camera adjusts to the light in the room, and brightens dark pictures. This applies to
-  the live view, snapshots and video clips.
+- **Better camera colors.** Both 1st and 2nd gen cameras adjust to the light in the room, and brightens dark pictures. This applies to
+  the live view, snapshots, and video clips.
 - **A light in Home Assistant for every light wired to a panel.** Before, only the first one appeared. You can give
   them your own names (`LOAD_NAMES`). Your existing "Wired light" stays as it is.
-- **A light in Home Assistant for each Brilliant switch without a screen.** If you don't want these lights, set
-  `MESH_LIGHTS=off` on every panel.
+- **A light in Home Assistant for each Brilliant Smart Dimmer switch.** If you don't want these lights, set
+  `MESH_LIGHTS=off` on every panel. Smart plugs and dimmers communicate in a Wifi and Bluetooth mesh that reaches every panel. If one panel is offline, the device will simply reach Home Assistant through another on the network.
 - **Two-finger gestures for the lights you choose.** Tap with two fingers to turn them on or off, or slide to dim them
   together. They can be any lights in Home Assistant. (`GESTURE_LIGHTS`)
-- **Red tint at night.** The screen turns red during the night hours. (`NIGHT_TINT`)
-- **Let Home Assistant decide when it is night.** Choose a switch, and it is night while that switch is on. If the
-  panel can't read it, the panel uses its own start and end times. (`NIGHT_SOURCE`, `NIGHT_ENTITY`)
+- **Red tint at night.** The screen turns red during the night hours. Set the timing and the level of tint in Settings. (`NIGHT_TINT`)
+- **Let Home Assistant decide when it is night.** Choose a switch (like one from Adaptive Lighting), and it is night while that switch is on. If the
+  panel can't read it, the panel uses its own start and end times like before. (`NIGHT_SOURCE`, `NIGHT_ENTITY`)
 - **A darker screen when nobody is around.** The screensaver can dim or turn off until someone moves or touches the
   screen. (`IDLE_BRIGHTNESS`)
-- **Choose what appears when you walk up:** the controls, your photos, or photos first and then the controls.
-  (`MOTION_SHOWS`)
-- **Motion can end the photo screensaver** (#28). Set `MOTION_ENDS_SCREENSAVER=1` and walking up
-  ends the screensaver as well as waking a dark screen. Motion in the first
-  `MOTION_SCREENSAVER_GRACE` seconds (default 60) of the screensaver is ignored, so it still gets
-  to show. Off by default: normally only a touch ends the screensaver. The panel's device in Home
-  Assistant has a **Motion ends screensaver** switch for it.
+- **Choose what happens when you walk up to a panel.** There are two settings, and both are in Home Assistant too:
+  - **Motion shows** (`MOTION_SHOWS`) picks what appears on an idle screen: the controls, your photos, or photos first
+    and then the controls.
+  - **Motion ends screensaver** (`MOTION_ENDS_SCREENSAVER=1`, #28) makes walking up end a photo screensaver that is
+    already showing. It is off by default: normally only a touch ends the screensaver. Motion in the first
+    `MOTION_SCREENSAVER_GRACE` seconds (default 60) of the screensaver is ignored, so it still gets to show.
 - **A color or gradient as the screensaver** instead of photos (`STOCK_ART=color`, `SCREENSAVER_COLOR`). This replaces
   the old "off" choice for Brilliant's stock photos. If you used "off", you will still see your own photos, or a black
   screen if you have none.
@@ -83,14 +94,14 @@ These changes will be part of the next stable release.
 
 ### Changed
 - **Settings check what you send them.** If a value isn't allowed, the panel now tells you. Before, it ignored the value
-  without saying so. Sending the value a setting already has no longer restarts anything.
+  without saying so. Sending a value a setting already has no longer restarts anything.
 - **Old MQTT commands no longer change your settings.** If a settings command was saved on the MQTT broker ("retained"),
   the panel used to apply it again each time it reconnected. It now ignores it. Lights still accept saved commands.
 - **A typo in a privacy or security setting now locks it.** Before, a mistake such as `ALLOW_MIC=locked` left the
   microphone on. Now the microphone or camera stays off, and the alarm and locks can be seen but not used, until you
   fix the typo.
-- **Dashboard buttons control everything you set them to**, including whole rooms. They ask for a second tap before they
-  unlock a door or move a garage door or gate, and when you asked for a confirmation in Home Assistant.
+- **Dashboard buttons can control a whole room**, floor, device or label. Before, a button on the panel only worked for the individual lights and other entities you had picked for it, and ignored the rest.
+- **Some dashboard buttons ask for a second tap.** To prevent accidents, they now say "Tap again" and do nothing unless you tap a second time within 3 seconds. These are buttons that unlock a door, buttons that open or close a garage door or gate, and buttons with confirmation turned on in your Home Assistant dashboard.
 - **A two-finger tap switches all the lights** you listed in `LOAD_ENTITIES`. Nothing changes if you have one light.
 - **Tap beside the clock to open the weather page**, even if the animated sky is turned off.
 - **The motion sensor also works** on panels whose first light circuit is always on.
