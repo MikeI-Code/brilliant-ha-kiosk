@@ -2327,6 +2327,20 @@ def test_a_first_generation_panel_has_no_photos_then_controls(panel: Any) -> Non
     assert _change(panel) == ("refused", "motion_shows", "not_an_option")
 
 
+def test_the_night_of_a_first_generation_panel_shows_a_choice_it_offers(panel: Any) -> None:
+    """It showed "screensaver_then_kiosk", which such a panel does not have: unknown in Home Assistant."""
+    (Path(panel.mod.BL) / "max_brightness").write_text("15\n")
+    both = {"MOTION_SHOWS": "screensaver_then_kiosk", "MOTION_WAKE": "always"}
+    assert panel.mod.set_overrides(both, ())
+    _configs(panel)
+    assert _state(panel, "night_motion_shows") == "kiosk"
+    _send(panel, "motion_shows", "screensaver")
+    assert _overrides(panel)["NIGHT_MOTION_SHOWS"] == "kiosk"
+    night = {"NIGHT_MOTION_SHOWS": "screensaver_then_kiosk", "MOTION_WAKE": "day"}
+    assert panel.mod.set_overrides(night, ())
+    assert _state(panel, "night_motion_shows") == "kiosk"  # as ha-kiosk-display.sh takes it
+
+
 def test_the_wake_strength_shows_the_panels_own_level_until_one_is_set(panel: Any) -> None:
     """Brilliant calibrates each panel: 45 on one, 22 on another."""
     assert _state(panel, "motion_wake_score") == "25"  # not read yet

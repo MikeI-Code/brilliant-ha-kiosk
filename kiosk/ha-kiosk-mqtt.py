@@ -613,10 +613,12 @@ def text_fits(s, value):
             and bool(re.fullmatch(s.pattern, value)))
 
 
-def night_motion(cfg):
+def night_motion(cfg, options):
     """What movement brings up at night where NIGHT_MOTION_SHOWS does not say, as ha-kiosk-display.sh
-    has it: with MOTION_WAKE=always what it does by day, else nothing."""
-    return setting_state(SETTING_BY_KEY["motion_shows"], cfg) if cfg.get("MOTION_WAKE") == "always" else "nothing"
+    has it: with MOTION_WAKE=always what it does by day, else nothing. ``options``: what this panel has."""
+    if cfg.get("MOTION_WAKE") != "always":
+        return "nothing"
+    return cfg["MOTION_SHOWS"] if cfg.get("MOTION_SHOWS") in options else "kiosk"
 
 
 def setting_state(s, cfg, base=None):
@@ -645,8 +647,10 @@ def setting_state(s, cfg, base=None):
             return min(s.options, key=lambda option: abs(float(option) - number))
         if s.reader == "capture":       # clamped first, as _live_config does
             raw = common.env_int(raw, s.default, int(s.options[0]), int(s.options[-1]))
+        if s.var == "NIGHT_MOTION_SHOWS" and raw not in MOTION_BRINGS:
+            return night_motion(cfg, s.options)
         if s.var == "NIGHT_MOTION_SHOWS" and raw not in s.options:
-            return night_motion(cfg)
+            return "kiosk"              # what a first-generation panel takes the last one for
         if s.var == "STOCK_ART" and raw == "off":
             raw = "color"               # nothing to show yet, on black: see _leave_stock_art_off
         return raw if raw in s.options else s.default
@@ -1439,8 +1443,11 @@ class KioskMqtt:
         if s.var in CAPPED_BY_DAY:
             value = str(min(int(value), int(whole(cfg.get("DAY_LEVEL"), 15, 1, 15))))
         values = {s.var: value}
-        if "NIGHT_MOTION_SHOWS" not in cfg and night_motion(cfg) != night_motion({**cfg, **values}):
-            values["NIGHT_MOTION_SHOWS"] = night_motion(cfg)    # a choice for the day leaves the night alone
+        if "NIGHT_MOTION_SHOWS" not in cfg:
+            has = self.offered["night_motion_shows"].options
+            night = night_motion(cfg, has)
+            if night != night_motion({**cfg, **values}, has):
+                values["NIGHT_MOTION_SHOWS"] = night    # a choice for the day leaves the night alone
         return self._write(values, restart)
 
     def _set_slider(self, kind, n, payload):
