@@ -38,7 +38,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
   - **Brightness:** these panels have 1,024 steps instead of 16. For simplicity, currently the settings are aligned to act more like the 1st Gen's panels.
   - **Live video:** doorbell and camera video uses the new panels' own video chip.
   - **Camera:** photos, video clips, and the live view start the camera in a different way.
-  - **Motion:** motion sensors run even if Brilliant's setting was to disable motion; whether motion is used or not is determined by the integration's own motion settings, overriding Brilliant's.
+  - **Motion:** motion sensors run even if Brilliant's setting was to disable motion; whether motion is used or not is determined by the kiosk's own motion settings, overriding Brilliant's.
   - **Microphone:** it makes a thump each time it switches on. The kiosk waits for that to pass.
 - **Support for Brilliant accessories.** Smart Plugs appear in Home Assistant as a switch/outlet and Smart Dimmers as lights.
   - They have no Wi-Fi connection to Home Assistant. A panel passes your commands over Brilliant's Bluetooth mesh network. If that panel goes offline, another one takes over by itself.
@@ -74,7 +74,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 - **A sensor that shows which kind of panel you have**, with its model and number of light switches.
 
 ### Changed
-- **Settings check what you send them.** If a value isn't allowed, the panel keeps the old one, and the **Last settings change** sensor shows why. Before, some settings ignored a wrong value without saying so, and a wrong value for an on/off setting turned it off. 
+- **Settings check what you send them.** If a value isn't allowed, the panel keeps the old one, and the **Last settings change** sensor shows why. Before, some settings ignored a wrong value without saying so, and a wrong value for an on/off setting turned it off.
 - **Some dashboard buttons ask for a second tap.** To prevent accidents, they now say "Tap again" and do nothing unless you tap a second time within 3 seconds. These are buttons that unlock a door, buttons that open or close a garage door or gate, and buttons with confirmation turned on in your Home Assistant dashboard. Before, they worked on the first tap.
 - **Panels ignore saved (retained) MQTT commands.** Lights wired to a panel still accept saved commands. If an automation or tool sends a different kind of command with MQTT's "retain" option, the broker saves it and sends it again each time a panel connects, which could undo a setting you changed, or start the microphone or camera in unwanted situations. Panels now act only on new commands, lights exempted.
 
