@@ -517,14 +517,14 @@ polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.e
 `<prefix>/light/brilliant_mesh/<id>/config` (unique id `brilliant_mesh_<id>`, one device "Brilliant
 switches"), state `<MQTT_BASE>/mesh/<id>/state`, command `<MQTT_BASE>/mesh/<id>/set`, JSON as for the
 wired lights. One panel serves them at a time. Each panel in full mode that can read them says so
-with a retained `1` on `<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot, or with
-`MESH_LIGHTS=off` in its settings file); the first by node name of those whose
+every 5 s with a retained `1` on `<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot, or with
+`MESH_LIGHTS=off` in its settings file). An offer counts for 20 s. The first by node name of those that offer and whose
 `<MQTT_BASE>/<node>/availability` is `online` publishes the discovery and the states and carries out
 the commands. Every panel works that out by itself from the same retained topics, 15 s after it
 connected at the earliest. A panel that could not read the switches three times in a row withdraws
-its offer until it can. The discovery lists the availability topics of all offering panels with
-`availability_mode: any`, so a light stays available while one of them is connected, and the broker's
-last will of the serving panel hands the work to the next.
+its offer until it can. A light is available while the panel that serves it is connected and
+`<MQTT_BASE>/mesh/availability` says that one does (`availability_mode: all`). When the serving panel
+leaves (the broker's last will) or falls silent, the next one takes over and publishes the discovery anew.
 
 **Wired lights.** `light/load` is the bridge's own load: `BRIDGE_LOAD` in the bridge's
 environment, default `gangbox_peripheral_0` (not a `kiosk.env` key), which is also the load of
