@@ -153,7 +153,7 @@ export const SECTIONS = [
     items: [
       {
         key: "motion_wake_score",
-        label: "Motion Detection Sensitivity",
+        label: "Movement strength for wake",
         ends: ["Slight", "Strong"],
         hint:
           "Lower notices smaller movements, and wakes the screen sooner as you walk up. If it lights up with nobody " +
