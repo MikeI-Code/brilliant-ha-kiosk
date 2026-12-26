@@ -131,21 +131,30 @@
         "data": {
           "mqtt_provider": "MQTT provider",
           "mqtt_device_id": "brilliant-mqtt device id",
-          "manage_installs": "Manage installs"
+          "manage_installs": "Manage installs",
+          "show_page": "Show Brilliant Panels in the sidebar"
         },
         "data_description": {
           "mqtt_device_id": "Required for brilliant-mqtt (MQTT_DEVICE_ID in kiosk.env): the kiosk's entities join that device.",
           "manage_installs": "Allow installing, updating and rolling back the kiosk from Home Assistant. Off by default when brilliant-mqtt manages the panel.",
-          "mqtt_provider": "Who publishes the panel's entities over MQTT: the kiosk itself (built-in, KIOSK_MQTT=1) or the brilliant-mqtt project (KIOSK_MQTT=kiosk)."
+          "mqtt_provider": "Who publishes the panel's entities over MQTT: the kiosk itself (built-in, KIOSK_MQTT=1) or the brilliant-mqtt project (KIOSK_MQTT=kiosk).",
+          "show_page": "A page for administrators with all your panels, their lights and their settings. This choice is shared: changing it here changes it for all panels."
+        }
+      },
+      "page": {
+        "title": "Brilliant Kiosk options",
+        "description": "This panel is not connected right now, so its other options cannot be changed.",
+        "data": {
+          "show_page": "Show Brilliant Panels in the sidebar"
+        },
+        "data_description": {
+          "show_page": "A page for administrators with all your panels, their lights and their settings. This choice is shared: changing it here changes it for all panels."
         }
       }
     },
     "error": {
       "device_id_required": "Enter the brilliant-mqtt device id (letters, digits, - and _).",
       "unknown": "Unexpected error"
-    },
-    "abort": {
-      "not_loaded": "The panel is not connected right now."
     }
   },
   "selector": {

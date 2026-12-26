@@ -155,7 +155,7 @@ def test_every_translation_key_the_code_uses_exists(name: str) -> None:
     used -= {"mqtt_provider", "unknown_error"}
     assert used <= set(errors), used - set(errors)
     aborts = set(re.findall(r'reason="(\w+)"', flow))
-    known = set(texts["config"]["abort"]) | set(texts["options"]["abort"])
+    known = set(texts["config"]["abort"])
     assert aborts <= known, aborts - known
 
 
@@ -210,9 +210,14 @@ def test_the_integration_never_reads_other_integrations_config_entries() -> None
     """No code path may list another integration's entries (the MQTT broker's holds a password)."""
     listing = {"async_entries", "async_loaded_entries"}
     for source in COMPONENT.glob("*.py"):
-        tree = ast.parse(source.read_text(encoding="utf-8"))
-        used = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-        assert not used & listing, source.name
+        nodes = list(ast.walk(ast.parse(source.read_text(encoding="utf-8"))))
+        used = [n for n in nodes if isinstance(n, ast.Attribute) and n.attr in listing]
+        own = [
+            n.func
+            for n in nodes
+            if isinstance(n, ast.Call) and n.args and ast.unparse(n.args[0]) == "DOMAIN"
+        ]
+        assert [n for n in used if n not in own] == [], source.name
 
 
 # -- every form field explains itself ----------------------------------------------------------

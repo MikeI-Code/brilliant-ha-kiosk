@@ -1,5 +1,5 @@
 """The look of a panel: its themes (native/Style.mjs), the Appearance page in Home Assistant that
-sets them, and the preview of the Home screen there (homeassistant/brilliant-kiosk-appearance.js and
+sets them, and the preview of the Home screen there (brilliant-kiosk-appearance.js and
 -preview.js). They run in node, with as much of a browser as tests/test_homeassistant_js.py has."""
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from tests.test_homeassistant_js import HERE, HOUSE, MQTT, _manager, _node
+from tests.test_homeassistant_js import HERE, HOUSE, MQTT, ROOT, _manager, _node
 
-NATIVE = HERE.parent / "native"
+NATIVE = ROOT / "native"
 THEMES = [name for name in MQTT.THEMES if name != "custom"]
 
 
@@ -313,7 +313,7 @@ def test_a_panel_that_cannot_have_the_look_cannot_be_ticked(
 def test_save_and_the_preview_stay_in_view_while_the_page_scrolls() -> None:
     """The window scrolls. An element around them with a scroll bar of its own, even one that never
     shows, would hold them in place at the wrong end of a long page."""
-    page = (HERE.parent / "homeassistant" / "brilliant-kiosk-manager.js").read_text("utf-8")
+    page = (HERE / "brilliant-kiosk-manager.js").read_text("utf-8")
     (host,) = re.findall(r"^:host\{(.*)$", page, re.M)
     assert "overflow" not in host and "min-height:100vh" in host
 

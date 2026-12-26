@@ -1,6 +1,6 @@
 // The panel's colors and shapes: the ready-made themes, a theme of one's own, and every color worked
 // out from them. Used by Theme.qml on the panel and by the Appearance page in Home Assistant
-// (homeassistant/brilliant-kiosk-appearance.js), so that its preview cannot differ from the panel.
+// (brilliant-kiosk-appearance.js of the integration, which has a copy of this file), so that its preview cannot differ from the panel.
 //
 // Settings: UI_THEME, the name of a theme or "custom", and UI_STYLE, the custom one, as
 //   "bg #0b1526 #1a2f4f 180; card #16243a; radius 12"

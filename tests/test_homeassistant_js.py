@@ -1,4 +1,4 @@
-"""The scripts Home Assistant loads (homeassistant/*.js), run with node where there is one."""
+"""The scripts Home Assistant loads (frontend/ of the integration), run with node where there is one."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ import pytest
 
 from tests.test_kiosk_ha_settings import KEYS, TABLE, UNSET, _load
 
-HERE = Path(__file__).parent.parent / "homeassistant"
+ROOT = Path(__file__).parent.parent
+HERE = ROOT / "custom_components" / "brilliant_kiosk" / "frontend"
 NODE = shutil.which("node")
 RULES = HERE / "brilliant-kiosk-rules.js"
 SETTINGS = HERE / "brilliant-kiosk-settings.js"
@@ -133,7 +134,7 @@ def _node(tmp_path: Path, name: str, code: str, setup: str = "") -> Any:
             pytest.fail("node is not installed: the pages of Home Assistant are not tested")
         pytest.skip("node is not installed")
     # The panel's own files that the pages use lie beside them in Home Assistant.
-    for path in [*HERE.glob("*.js"), *(HERE.parent / "native").glob("*.mjs")]:
+    for path in [*HERE.glob("*.js"), *HERE.glob("*.mjs")]:
         # Each file fetches the next with the "?v=N" of its own address: here they are plain files.
         text = re.sub(
             r'import\("(\./[\w-]+)\.m?js" \+ V\)', r'import("\1.mjs")', path.read_text("utf-8")
@@ -1476,3 +1477,29 @@ def test_the_hover_text_stays_inside_the_window(tmp_path: Path) -> None:
         [146, 594],
         [146, 6],
     ]
+
+
+def test_a_smart_plug_is_drawn_as_one_and_switched_as_the_switch_it_is(tmp_path: Path) -> None:
+    """By what it is in Home Assistant. A light that is only on or off is a wall switch."""
+    code = """(() => {
+      const calls = [];
+      const page = Object.create(m.BrilliantKioskManager.prototype);
+      Object.assign(page, {
+        live: [], short: () => "Heater",
+        _hass: {
+          states: {
+            "switch.heater": { state: "on", attributes: {} },
+            "light.hall": { state: "on", attributes: { supported_color_modes: ["onoff"] } },
+            "light.starting": { state: "unavailable", attributes: {} },
+          },
+          callService: (...call) => { calls.push(call); return Promise.resolve(); },
+        },
+      });
+      const find = (el) => (el.onclick ? el : [...(el.children || [])].map(find).find(Boolean));
+      find(page.plug("switch.heater")).onclick();
+      const ids = ["switch.heater", "light.hall", "light.starting", "switch.unknown"];
+      return [ids.map((id) => page.kindOf(id)), calls];
+    })()"""
+    kinds, calls = _node(tmp_path, "brilliant-kiosk-manager", code, BROWSER)
+    assert kinds == ["plug", "dimmer", "", ""]
+    assert calls == [["switch", "toggle", {"entity_id": "switch.heater"}]]

@@ -27,6 +27,7 @@ from custom_components.brilliant_kiosk.const import (
     PROVIDER_BUILTIN,
 )
 from custom_components.brilliant_kiosk.pinned import PinnedRelease
+from homeassistant.components import frontend
 from homeassistant.config_entries import OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
@@ -45,7 +46,7 @@ from pybrilliantkiosk import (
     Release,
     SetupStatus,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_component
 
 HOST = "192.168.1.50"
 FINGERPRINT = "SHA256:abcdef"
@@ -246,6 +247,18 @@ def _no_mqtt_broker() -> Generator[None]:
         patch("homeassistant.components.mqtt.async_setup_entry", return_value=True),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _a_frontend_without_its_files(request: pytest.FixtureRequest) -> None:
+    """Home Assistant's own frontend is a large package that the tests do without: what the
+    integration gives it lands in ``hass.data`` as usual."""
+    if "hass" not in request.fixturenames:
+        return
+    hass: HomeAssistant = request.getfixturevalue("hass")
+    for name in ("frontend", "panel_custom"):
+        mock_component(hass, name)
+    hass.data[frontend.DATA_EXTRA_MODULE_URL] = frontend.UrlManager(lambda change, url: None, [])
 
 
 @pytest.fixture(autouse=True)

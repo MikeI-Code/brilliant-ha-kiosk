@@ -4,11 +4,7 @@
  * description. The panel sends one with every setting as the attribute "explanation"; this shows it.
  * Without this file the same text is in the entity's own window, under its attributes.
  *
- * Install: copy this file and brilliant-kiosk-rules.js to /config/www/, then in configuration.yaml
- *   frontend:
- *     extra_module_url:
- *       - /local/brilliant-kiosk-tooltips.js?v=1
- * and restart Home Assistant. After replacing the file, raise the number: browsers keep it for a month.
+ * The integration has Home Assistant load this file with every page (../sidebar.py).
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
 const { panelsOf, unusedBecause, valuesOf } = await import("./brilliant-kiosk-rules.js" + V);

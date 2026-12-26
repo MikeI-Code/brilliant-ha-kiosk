@@ -7,17 +7,10 @@
  * (brilliant-kiosk-settings.js). "Appearance" opens its colors and shapes beside a preview of its Home
  * screen (brilliant-kiosk-appearance.js), "Layout" the Home Assistant dashboard the panel shows.
  *
- * Installed by configuration.yaml:
- *   panel_custom:
- *     - name: brilliant-kiosk-manager
- *       url_path: brilliant-panels
- *       sidebar_title: Brilliant Panels
- *       sidebar_icon: brilliant:panel   # from brilliant-kiosk-icon.js; or any mdi: icon
- *       module_url: /local/brilliant-kiosk-manager.js?v=1
- *       require_admin: true
+ * The integration puts it in the sidebar (../sidebar.py) and gives this file an address that ends in
+ * "?v=" and the version of all the files: they fetch each other with the same one, because browsers
+ * keep them for a month.
  */
-// The number after "?v=" in configuration.yaml: the other files are fetched with the same one, so that
-// it is raised in that one place when a file is replaced (browsers keep them for a month).
 const V = new URL(import.meta.url).search;
 const { adopt, entityName, h, lastPanels, panelName } = await import("./brilliant-kiosk-settings.js" + V);
 const { panelsOf } = await import("./brilliant-kiosk-rules.js" + V);
@@ -963,13 +956,15 @@ export class BrilliantKioskManager extends Base {
     );
   }
 
-  /* "dimmer", "plug", or "" while Home Assistant has not said what the light can do. */
+  /* A Smart Plug is a switch in Home Assistant, a Smart Dimmer a light. "" while Home Assistant has
+     not told of it, or not yet what the light can do. */
   kindOf(id) {
-    const modes = this.state(id)?.attributes.supported_color_modes;
-    return modes ? (this.dims(id) ? "dimmer" : "plug") : "";
+    const state = this.state(id);
+    if (id.startsWith("switch.")) return state ? "plug" : "";
+    return state?.attributes.supported_color_modes ? "dimmer" : "";
   }
 
-  /* One that dims is the Smart Dimmer; one that only switches, the Smart Plug. */
+  /* Whether a light can be dimmed, or only be on or off. */
   dims(id) {
     return (this.state(id)?.attributes.supported_color_modes || []).some((mode) => mode !== "onoff");
   }
@@ -983,7 +978,7 @@ export class BrilliantKioskManager extends Base {
       h("span", { className: "face" }, h("i", { className: "slot l" }), h("i", { className: "slot r" }), h("i", { className: "slot g" })),
       h("i", { className: "lamp" })
     );
-    body.onclick = () => this._hass.callService("light", "toggle", { entity_id: id }).catch(() => {});
+    body.onclick = () => this._hass.callService("switch", "toggle", { entity_id: id }).catch(() => {});
     this.follow([id], () => {
       const state = this.state(id)?.state;
       body.classList.toggle("on", state === "on");

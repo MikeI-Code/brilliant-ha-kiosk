@@ -19,7 +19,7 @@ What every reader and publisher needs to agree on:
 * ``MicSettle``: holds back the thump a microphone makes while it switches on (the i350's does),
   for the services that open the microphone: voice, intercom and capture.
 * ``explain``: the sentence that says what a setting does, added to its entity in Home Assistant as
-  the attribute ``explanation`` (homeassistant/brilliant-kiosk-tooltips.js shows it on hover).
+  the attribute ``explanation`` (the integration's brilliant-kiosk-tooltips.js shows it on hover).
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.

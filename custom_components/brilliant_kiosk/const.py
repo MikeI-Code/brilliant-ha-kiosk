@@ -88,6 +88,7 @@ SERVICE_REMOVE_SSH_GUARD: Final = "remove_ssh_guard"
 ATTR_AUTHORIZED_KEYS: Final = "authorized_keys"
 
 CONF_MANAGE_INSTALLS: Final = "manage_installs"
+CONF_SHOW_PAGE: Final = "show_page"  # one choice for all panels, see sidebar.py
 #: ha-kiosk-setup v1.4.0 accepts 1/0/kiosk (not "full"/"off"); "1" is the built-in full mode.
 PANEL_MQTT_KIOSK: Final = "kiosk"
 PANEL_MQTT_FULL: Final = "1"

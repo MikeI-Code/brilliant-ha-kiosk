@@ -27,6 +27,7 @@ from .const import (
 from .coordinator import BrilliantKioskCoordinator, async_delete_issues
 from .ring_live import async_acquire_ring_live
 from .services import async_setup_services
+from .sidebar import async_setup_page
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,8 +46,9 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the integration's actions."""
+    """Register the integration's actions and the page in the sidebar."""
     async_setup_services(hass)
+    await async_setup_page(hass)
     return True
 
 

@@ -1,7 +1,7 @@
 /* Brilliant kiosk: the settings of a panel, in sections.
  *
  * It only shows and sets the entities the panels publish. brilliant-kiosk-manager.js shows it on
- * each panel's page, and its head says how the two are installed.
+ * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
 const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, mmss, panelsOf, photoHint, readColors, shownOf, unusedBecause, valuesOf, writeColors } =

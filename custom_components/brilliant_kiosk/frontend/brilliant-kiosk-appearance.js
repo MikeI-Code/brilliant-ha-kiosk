@@ -3,7 +3,7 @@
  *
  * A change shows in the preview at once and nowhere else: "Save to…" sends it to the panels ticked there,
  * by the entities they publish. brilliant-kiosk-manager.js shows this on the address of a panel with
- * /appearance behind it, and its head says how these files are installed.
+ * /appearance behind it.
  */
 const V = new URL(import.meta.url).search;
 const { CSS, adopt, colorField, h, icon, notHex, panelName, setOptions } = await import("./brilliant-kiosk-settings.js" + V);

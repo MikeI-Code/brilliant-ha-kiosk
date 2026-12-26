@@ -1,10 +1,9 @@
 /* Brilliant kiosk: the icon of the Brilliant Panels page, a panel with three touch strips.
  *
- * Home Assistant's sidebar takes icons by name only, so this gives it one: "brilliant:panel".
- * Copy the file to /config/www/ and name it in configuration.yaml, under `frontend:` →
- * `extra_module_url:`, as /local/brilliant-kiosk-icon.js?v=1; then `sidebar_icon: brilliant:panel`
- * for the page. Drawn like Home Assistant's own (Material Design, 24 × 24, one filled shape):
- * the faceplate, with the screen, the three strips and the motion sensor's window cut out. */
+ * Home Assistant's sidebar takes icons by name only, so this gives it one: "brilliant:panel". The
+ * integration has Home Assistant load this file with every page (../sidebar.py). Drawn like Home
+ * Assistant's own (Material Design, 24 × 24, one filled shape): the faceplate, with the screen, the
+ * three strips and the motion sensor's window cut out. */
 export const PANEL_ICON =
   "M4 3H20A2 2 0 0 1 22 5V19A2 2 0 0 1 20 21H4A2 2 0 0 1 2 19V5A2 2 0 0 1 4 3Z" + // the faceplate
   "M4 5V19H10.5V5Z" + // the screen

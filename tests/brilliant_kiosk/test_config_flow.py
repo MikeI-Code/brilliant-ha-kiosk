@@ -20,6 +20,7 @@ from custom_components.brilliant_kiosk.const import (
     CONF_MQTT_PROVIDER,
     CONF_MQTT_USER,
     CONF_NODE,
+    CONF_SHOW_PAGE,
     CONF_TOKEN,
     DOMAIN,
     PROVIDER_BRILLIANT_MQTT,
@@ -849,10 +850,20 @@ async def test_options_builtin_without_device_id_and_no_change_on_panel(
     panel.restart.assert_not_awaited()
 
 
-async def test_options_abort_when_not_loaded(hass, panel: MagicMock, releases: MagicMock) -> None:
+async def test_options_of_a_panel_that_is_not_loaded_are_only_about_the_page(
+    hass, panel: MagicMock, releases: MagicMock
+) -> None:
     entry = make_entry()
+    panel.poll_error = CannotConnect("down")
     entry.add_to_hass(hass)
-    assert entry.state is ConfigEntryState.NOT_LOADED
+    await hass.config_entries.async_setup(entry.entry_id)
+    before = dict(entry.options)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "not_loaded"
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "page")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SHOW_PAGE: False}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == before
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert [key.default() for key in result["data_schema"].schema] == [False]

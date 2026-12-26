@@ -69,6 +69,7 @@ from .const import (
     CONF_NEW_HOST_KEY,
     CONF_NODE,
     CONF_PRIVATE_KEY,
+    CONF_SHOW_PAGE,
     CONF_TOKEN,
     DEFAULT_MQTT_PORT,
     DEFAULT_PORT,
@@ -86,6 +87,7 @@ from .const import (
 )
 from .errors import InstallRefused
 from .install import async_fetch_bundle
+from .sidebar import async_choose_page, async_page_chosen
 
 _LOGGER = logging.getLogger(__name__)
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -892,21 +894,22 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(config_entry: BrilliantKioskConfigEntry) -> OptionsFlow:
-        """Options: MQTT provider and install management."""
+        """Options: MQTT provider, install management, and the page in the sidebar."""
         return BrilliantKioskOptionsFlow()
 
 
 class BrilliantKioskOptionsFlow(OptionsFlow):
-    """Choose the panel's MQTT provider and whether this integration manages installs.
+    """Choose the panel's MQTT provider, whether this integration manages installs, and the page.
 
-    The flow only validates and stores; the update listener applies the provider on the panel.
+    The flow only validates and stores; the update listener applies the provider on the panel. The
+    page is one for all panels: that choice is not among the options of this one (sidebar.py).
     """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and store the options."""
         entry: BrilliantKioskConfigEntry = self.config_entry
         if entry.state is not ConfigEntryState.LOADED:
-            return self.async_abort(reason="not_loaded")
+            return await self.async_step_page()
         errors: dict[str, str] = {}
         options = entry.options
         if user_input is not None:
@@ -915,6 +918,7 @@ class BrilliantKioskOptionsFlow(OptionsFlow):
             if provider == PROVIDER_BRILLIANT_MQTT and not _DEVICE_ID_RE.match(device_id):
                 errors[CONF_MQTT_DEVICE_ID] = "device_id_required"
             else:
+                await async_choose_page(self.hass, user_input[CONF_SHOW_PAGE])
                 return self.async_create_entry(
                     data={
                         **options,
@@ -943,7 +947,20 @@ class BrilliantKioskOptionsFlow(OptionsFlow):
                         CONF_MANAGE_INSTALLS,
                         default=options.get(CONF_MANAGE_INSTALLS, provider_now == PROVIDER_BUILTIN),
                     ): bool,
+                    probatio.Required(CONF_SHOW_PAGE, default=async_page_chosen(self.hass)): bool,
                 }
             ),
             errors=errors,
+        )
+
+    async def async_step_page(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """While the panel is not connected: the one choice that does not need it."""
+        if user_input is not None:
+            await async_choose_page(self.hass, user_input[CONF_SHOW_PAGE])
+            return self.async_create_entry(data=dict(self.config_entry.options))
+        return self.async_show_form(
+            step_id="page",
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_SHOW_PAGE, default=async_page_chosen(self.hass)): bool}
+            ),
         )
