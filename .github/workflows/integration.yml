@@ -18,8 +18,16 @@ on:
       - "lib/pybrilliantkiosk/**"
       - "tests/**"
       - "kiosk/**"
+      - "homeassistant/**"
       - "config/kiosk.env.example"
       - "native/**"
+      - "systemd/**"                  # the kiosk tests in tests/ read all of these as well
+      - "scripts/**"
+      - "tools/**"
+      - "ssh-guard/**"
+      - "docs/**"
+      - "README.md"
+      - "CHANGELOG.md"
       - "pyproject.toml"
       - "requirements_test.txt"
       - "hacs.json"
@@ -30,8 +38,16 @@ on:
       - "lib/pybrilliantkiosk/**"
       - "tests/**"
       - "kiosk/**"
+      - "homeassistant/**"
       - "config/kiosk.env.example"
       - "native/**"
+      - "systemd/**"                  # the kiosk tests in tests/ read all of these as well
+      - "scripts/**"
+      - "tools/**"
+      - "ssh-guard/**"
+      - "docs/**"
+      - "README.md"
+      - "CHANGELOG.md"
       - "pyproject.toml"
       - "requirements_test.txt"
       - "hacs.json"
@@ -74,7 +90,7 @@ jobs:
           cache: pip
           cache-dependency-path: lib/pybrilliantkiosk/pyproject.toml
       # ruff and mypy: the same pins as requirements_test.txt, so both jobs format alike.
-      - run: pip install -e "lib/pybrilliantkiosk[dev]" ruff==0.17.5 mypy==2.4.1
+      - run: pip install -e "lib/pybrilliantkiosk[dev]" ruff==0.17.7 mypy==2.4.1
       - name: Ruff
         run: ruff check lib/pybrilliantkiosk
       - name: Ruff format

@@ -333,6 +333,34 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         if task is not None and not task.done():
             task.cancel()
 
+    # -- a panel that is already added --------------------------------------------------
+
+    @callback
+    def _abort_if_added(
+        self, entry: ConfigEntry[Any] | None, address: dict[str, Any] | None
+    ) -> None:
+        """Abort for a panel that is already added (as ``entry``), after storing its ``address``.
+
+        A loaded entry is reloaded by its own update listener, so Home Assistant is asked to do it
+        only for an entry that has none (its setup is being retried).
+        """
+        self._abort_if_unique_id_configured(
+            address, reload_on_update=entry is None or not entry.update_listeners
+        )
+
+    @callback
+    def _store_and_reload(self, entry: ConfigEntry[Any], data: dict[str, Any]) -> ConfigFlowResult:
+        """Store new connection data, connect with it, and finish the flow.
+
+        The update listener of a loaded entry reloads it when the data changed. Without a listener
+        (the setup failed), or with the same data (the old password is accepted again, but polling
+        stopped when it was refused), the reload is started here.
+        """
+        changed = self.hass.config_entries.async_update_entry(entry, data=data)
+        if not (changed and entry.update_listeners):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_update_and_abort(entry)
+
     # -- discovery ----------------------------------------------------------------------
 
     async def async_step_mqtt(self, discovery_info: MqttServiceInfo) -> ConfigFlowResult:
@@ -373,11 +401,11 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         ):
             if flow["flow_id"] != self.flow_id and not flow["context"].get("prefilled"):
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
-        await self.async_set_unique_id(node)
+        added = await self.async_set_unique_id(node)
         # A panel that is already added but now reports a different address (DHCP) gets its
         # stored host updated and the entry reloaded. Safe: the connection still has to present
         # the pinned SSH host key, so a wrong or spoofed address cannot be used.
-        self._abort_if_unique_id_configured(updates={CONF_HOST: found.host} if found.host else None)
+        self._abort_if_added(added, {CONF_HOST: found.host} if found.host else None)
         if found.state != KIOSK_STATE_ACTIVE:
             return self.async_abort(reason="kiosk_not_active")
         self._discovered_node = node
@@ -486,9 +514,9 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         self._room = probe.room or self._room
         if self._discovered_node is not None and probe.node != self._discovered_node:
             return self.async_abort(reason="unique_id_mismatch")
-        await self.async_set_unique_id(probe.node)
-        self._abort_if_unique_id_configured(
-            updates={CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
+        added = await self.async_set_unique_id(probe.node)
+        self._abort_if_added(
+            added, {CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
         )
         # A version 1 entry that is not converted yet has the host key as its unique id.
         for existing in self._async_current_entries(include_ignore=False):
@@ -756,9 +784,8 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
                         for k, v in entry.data.items()
                         if k not in (CONF_PASSWORD, CONF_PRIVATE_KEY)
                     }
-                    return self.async_update_reload_and_abort(
-                        entry,
-                        data={**data, **credentials, CONF_HOST_KEY: probe.fingerprint},
+                    return self._store_and_reload(
+                        entry, {**data, **credentials, CONF_HOST_KEY: probe.fingerprint}
                     )
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -849,9 +876,9 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._reconfigure_failed(entry, {"base": "unknown"})
         if self._node_mismatch(entry, probe):
             return self.async_abort(reason="unique_id_mismatch")
-        return self.async_update_reload_and_abort(
+        return self._store_and_reload(
             entry,
-            data_updates={CONF_HOST: host, CONF_PORT: port, CONF_HOST_KEY: probe.fingerprint},
+            {**entry.data, CONF_HOST: host, CONF_PORT: port, CONF_HOST_KEY: probe.fingerprint},
         )
 
     def _reconfigure_failed(

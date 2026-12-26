@@ -209,6 +209,8 @@ class BrilliantKioskCoordinator(DataUpdateCoordinator[KioskData]):
             name=f"{DOMAIN} {entry.data[CONF_HOST]}",
             update_interval=SCAN_INTERVAL,
         )
+        #: What the connection below is made with; the update listener reloads when it changes.
+        self.entry_data = entry.data
         self.panel = Panel(
             entry.data[CONF_HOST],
             username=entry.data[CONF_USERNAME],
@@ -268,10 +270,10 @@ class BrilliantKioskCoordinator(DataUpdateCoordinator[KioskData]):
         A fingerprint changes when the panel is re-flashed, so it cannot identify the panel. The
         id is read from the stock firmware (:meth:`Panel.device_id`); when that fails the entry
         keeps its old id and the next poll tries again. The device and the entities follow the
-        new id (their identifiers and unique ids are built from it); a reload picks it up
-        unless this is the very first refresh, before any entity exists. If another entry
-        already has that node (the panel was added twice), nothing is changed and the user is
-        told once.
+        new id (their identifiers and unique ids are built from it); the update listener reloads
+        the entry for it, unless this is the very first refresh, before any entity exists. If
+        another entry already has that node (the panel was added twice), nothing is changed and
+        the user is told once.
         """
         entry = self.config_entry
         old = str(entry.unique_id)
@@ -312,8 +314,8 @@ class BrilliantKioskCoordinator(DataUpdateCoordinator[KioskData]):
         _LOGGER.info(
             "The unique id of %s is now %s (was a host key fingerprint)", entry.title, node
         )
-        if not first:
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        if first:
+            self.entry_data = entry.data
 
     # -- device registry ----------------------------------------------------------------
 
