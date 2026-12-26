@@ -899,6 +899,8 @@ leftmost) and run the normal installer; the service starts when any target is se
   through one of this panel's wired loads, name it in `SLIDER_FEED_<n>` and the strip switches it
   on when needed; otherwise the wired load is never touched.
 
+Sliding all the way down turns the light off. With `SLIDER_FEED_<n>`, the bulbs' power stays on.
+
 While a strip is touched, a small popup on the screen shows every strip's name and level, with the
 one in use highlighted. `SLIDER_OVERLAY=0` turns it off.
 

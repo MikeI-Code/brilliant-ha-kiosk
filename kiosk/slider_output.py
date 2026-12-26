@@ -29,7 +29,8 @@ class GestureOutput:
         if start == 0 and delta <= 0 and last is None:
             return  # sliding down on a light that is off must not turn it on
         value = int(round(start + delta * maximum / 1000.0))
-        value = max(max(1, maximum // 100), min(maximum, value))
+        # Below 1% is the bottom of the strip: off. A dimmer or light has no useful level there.
+        value = 0 if value < max(1, maximum // 100) else min(maximum, value)
         if value != last:
             self.show(slot, "slide", int(round(value * 1000.0 / maximum)))
             self.loads.set_level(slot, value)

@@ -49,6 +49,8 @@ These changes will be part of the next stable release.
 - **The full-screen weather page loads its forecast again** (#31). It asked for the forecast before
   its weather entity was set, so it stayed empty and Home Assistant logged "Entity ID is an invalid
   entity ID". The kiosk also never sends a forecast request without an entity now.
+- **Sliding a physical strip all the way down turns the light off** (#31). It stopped at 1%, for
+  Home Assistant lights and wired loads alike; an on/off wired load could not be slid off at all.
 - **The Motion sensor in Home Assistant works when the first load is always-on.** It was offered but
   never updated on such a panel.
 
