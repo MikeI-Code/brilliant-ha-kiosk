@@ -517,6 +517,7 @@ def test_a_wake_does_not_depend_on_the_touch_event_once_the_display_was_asked(
     wake that was requested into an error (the bridge answers /wake with 503 on OSError)."""
     asked: list[bool] = []
     device = tmp_path / "event"
+    device.touch()
     monkeypatch.setattr(common, "request_wake", lambda: asked[-1])
     monkeypatch.setattr(common, "touch_device", lambda: str(device))
     wake_screen = common.wake_screen

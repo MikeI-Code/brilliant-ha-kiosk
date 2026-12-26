@@ -84,6 +84,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 - **A sensor that shows which kind of panel you have**, with its model and number of light switches.
 
 ### Changed
+- **The touchscreen is found automatically** instead of always being `/dev/input/event0` ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)). `TOUCH_DEVICE` now also applies to waking the screen for motion, doorbells, and Home Assistant.
 - **Motion ends the screensaver at once.** With **Motion ends screensaver** on, the panel no longer waits for the screensaver's first 60 seconds. `MOTION_SCREENSAVER_GRACE` is still accepted but does nothing.
 - **Settings check what you send them.** If a value isn't allowed, the panel keeps the old one, and the **Last settings change** sensor shows why. Before, some settings ignored a wrong value without saying so, and a wrong value for an on/off setting turned it off.
 - **Some dashboard buttons ask for a second tap.** To prevent accidents, they now say "Tap again" and do nothing unless you tap a second time within 3 seconds. These are buttons that unlock a door, buttons that open or close a garage door or gate, and buttons with confirmation turned on in your Home Assistant dashboard. Before, they worked on the first tap.

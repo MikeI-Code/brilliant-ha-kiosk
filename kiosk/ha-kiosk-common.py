@@ -331,7 +331,7 @@ def wake_screen():
     sync event to the touchscreen. Raises OSError only when neither reached it."""
     asked = request_wake()
     try:
-        with open(touch_device(), "wb", buffering=0) as f:
+        with open(touch_device(), "r+b", buffering=0) as f:      # never creates a file
             f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
     except OSError:
         if not asked:
