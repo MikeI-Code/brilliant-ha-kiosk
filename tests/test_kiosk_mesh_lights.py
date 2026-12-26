@@ -22,7 +22,7 @@ from tests.test_kiosk_bridge_bus import bridge  # noqa: F401  (fixture)
 from tests.test_kiosk_ha_settings import _panel
 from tests.test_kiosk_overrides import mqtt_mod  # noqa: F401  (fixture)
 
-RECESSED, HALL = "0a" * 16, "0b" * 16
+RECESSED, HALL, HEATER = "0a" * 16, "0b" * 16, "0c" * 16
 ROOT = "brilliant_kiosk"
 CONFIG = "homeassistant/light/brilliant_mesh/{}/config"
 SWITCHES = {
@@ -128,6 +128,36 @@ def test_a_panel_alone_gives_home_assistant_a_light_for_each(
     }  # but that it is still there, now and then
 
 
+def test_a_smart_plug_is_a_switch_for_home_assistant_and_not_a_light(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """It may feed anything. A wall switch that cannot be dimmed (HALL) stays a light."""
+    k = _with_mesh(mqtt_mod, tmp_path)
+    k.control.switches[HEATER] = {"display_name": "Heater", "on": "1", "is_plug": True}
+    k._poll_mesh()
+    k._poll_mesh()
+    said = _said(k)
+    config = f"homeassistant/switch/brilliant_mesh/{HEATER}/config"
+    assert CONFIG.format(HEATER) not in said
+    assert CONFIG.format(HALL) in said
+    plug = json.loads(said[config])
+    assert (plug["name"], plug["device_class"]) == ("Heater", "outlet")
+    assert plug["device"] == json.loads(said[CONFIG.format(HALL)])["device"]
+    # what it says of its state is what the discovery tells Home Assistant to look for
+    assert plug["value_template"] == "{{ value_json.state }}"
+    assert json.loads(said[plug["state_topic"]])["state"] == plug["state_on"]
+    for command in (plug["payload_off"], plug["payload_on"]):
+        _hear(k, plug["command_topic"], command)
+    assert k.control.sent == [({"on": False}, HEATER), ({"on": True}, HEATER)]
+    del k.control.switches[HEATER]  # removed in Brilliant's app
+    for _ in range(mqtt_mod.MESH_GONE):
+        k._poll_mesh()
+    said = _said(k)
+    assert said[config] == ""
+    assert CONFIG.format(HEATER) not in said
+
+
 def test_a_panel_just_connected_waits_for_the_others_words(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
@@ -211,7 +241,7 @@ def test_commands_go_to_that_switch_and_to_no_other(
     _hear(k, f"{ROOT}/mesh/{RECESSED}/set", '{"state": "ON", "brightness": 40}')
     _hear(k, f"{ROOT}/mesh/{RECESSED}/set", '{"state": "OFF"}')
     assert k.control.sent == [({"brightness": 40}, RECESSED), ({"on": False}, RECESSED)]
-    _hear(k, f"{ROOT}/mesh/{'0c' * 16}/set", '{"state": "ON"}')  # no such switch
+    _hear(k, f"{ROOT}/mesh/{'0d' * 16}/set", '{"state": "ON"}')  # no such switch
     _hear(k, f"{ROOT}/mesh/offers/set", '{"state": "ON"}')  # nor is this one
     # kept by the broker and delivered again at every reconnect: of some other time
     _hear(k, f"{ROOT}/mesh/{RECESSED}/set", '{"state": "ON"}', retain=True)
@@ -394,11 +424,15 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
     parts = {
         RECESSED: {k: _variable(v) for k, v in SWITCHES[RECESSED].items()},
         HALL: {k: _variable(v) for k, v in SWITCHES[HALL].items()},
+        HEATER: {k: _variable(v) for k, v in SWITCHES[HALL].items()},
         "configuration": {"name": _variable("x")},
         "empty": None,
     }
     device = SimpleNamespace(
-        peripherals={n: SimpleNamespace(variables=v) for n, v in parts.items()}
+        peripherals={
+            n: SimpleNamespace(variables=v, peripheral_type=83 if n == HEATER else 27)
+            for n, v in parts.items()
+        }
     )
 
     class Bus:
@@ -414,7 +448,11 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
 
     bridge.Bus = Bus
     control = bridge.LoadControl()
-    assert control.mesh() == SWITCHES
+    assert control.mesh() == {
+        RECESSED: {**SWITCHES[RECESSED], "is_plug": False},
+        HALL: {**SWITCHES[HALL], "is_plug": False},
+        HEATER: {**SWITCHES[HALL], "is_plug": True},  # by Brilliant's own type for it
+    }
     control.apply_mesh({"brightness": 40}, RECESSED)
     control.apply_mesh({"toggle": True}, HALL)
     control.apply_mesh({"brightness": 40}, HALL)  # it has no level
@@ -425,6 +463,6 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
         (HALL, {"on": "1"}),
     ]
     with pytest.raises(KeyError):
-        control.apply_mesh({"on": True}, "0c" * 16)
+        control.apply_mesh({"on": True}, "0d" * 16)
     device.peripherals = {}
     assert control.mesh() == {}

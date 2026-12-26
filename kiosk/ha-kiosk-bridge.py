@@ -42,6 +42,7 @@ common = _load_common()
 
 LOAD = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
 MESH_DEVICE = "ble_mesh"           # the bus device that holds the switches without a screen
+SMART_PLUG = 83                    # Brilliant's type of its plug (BRILLIANT_PLUG); a wall switch is a LIGHT, 27
 PORT = int(os.environ.get("BRIDGE_PORT", "8765"))
 
 
@@ -113,9 +114,11 @@ class LoadControl:
 
     def mesh(self):
         """Brilliant's switches without a screen, which belong to no panel (every panel reaches
-        them over Bluetooth mesh): {id: {variable: value}} of those that can be switched."""
+        them over Bluetooth mesh): {id: {variable: value}} of those that can be switched, with
+        "is_plug" added: whether it is a Smart Plug."""
         dev = self.device(MESH_DEVICE)
-        found = {name: {k: x.value for k, x in (p.variables or {}).items()}
+        found = {name: {**{k: x.value for k, x in (p.variables or {}).items()},
+                        "is_plug": p.peripheral_type == SMART_PLUG}
                  for name, p in ((dev.peripherals if dev else None) or {}).items()}
         return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
 

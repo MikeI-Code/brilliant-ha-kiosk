@@ -119,14 +119,15 @@ def json_light(name, has_level):
     return {"name": name, "schema": "json", **({"brightness": True, "brightness_scale": 100} if has_level else {})}
 
 
-def mesh_lights(now):
-    """{id: (name, has a level, state)} of the switches a look found, without those that cannot be
-    read as a light just now (a value missing or not a number)."""
+def mesh_switches(now):
+    """{id: (name, kind, state)} of the switches a look found, without those that cannot be read
+    just now (a value missing or not a number). The kind: "plug", "dimmer" or "light" (on and off)."""
     found = {}
     for i, v in sorted(now.items()):
         try:
             if MESH_ID.fullmatch(i):
-                found[i] = ((v.get("display_name") or "").strip() or "Brilliant switch", "intensity" in v,
+                kind = "plug" if v.get("is_plug") else "dimmer" if "intensity" in v else "light"
+                found[i] = ((v.get("display_name") or "").strip() or "Brilliant switch", kind,
                             json.dumps(load_state(v)))
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
@@ -945,9 +946,10 @@ class KioskMqtt:
         return self.peers_online, self.peers_offer
 
     # Brilliant's switches without a screen belong to the home, and every panel reaches them over
-    # Bluetooth mesh. Home Assistant gets one light for each, whichever panel serves it. Every panel
-    # that can says every MESH_BEAT seconds that it offers to (<MQTT_BASE>/mesh/offers/<node>), and
-    # the first by name of those that are connected and were heard of late does it (mesh_server).
+    # Bluetooth mesh. Home Assistant gets one light for each (a switch for a Smart Plug, which may
+    # feed anything), whichever panel serves it. Every panel that can says every MESH_BEAT seconds
+    # that it offers to (<MQTT_BASE>/mesh/offers/<node>), and the first by name of those that are
+    # connected and were heard of late does it (mesh_server).
     # A panel that leaves is known by its availability (the broker's last will), one that hangs by
     # its silence, and the next takes over. The light is available while the serving panel is
     # connected and <MQTT_BASE>/mesh/availability says someone serves.
@@ -967,8 +969,14 @@ class KioskMqtt:
             offers.add(self.node)
         return mesh_server(online, offers) == self.node, others
 
-    def _mesh_config(self, i, name, has_level):
-        return {"unique_id": f"brilliant_mesh_{i}", **json_light(name, has_level),
+    def _mesh_topic(self, i, kind):
+        return f"{self.disc}/{'switch' if kind == 'plug' else 'light'}/brilliant_mesh/{i}/config"
+
+    def _mesh_config(self, i, name, kind):
+        # A plug has the topics of a light: the same words go both ways.
+        plug = {"name": name, "device_class": "outlet", "value_template": "{{ value_json.state }}",
+                "state_on": "ON", "state_off": "OFF", "payload_on": '{"state": "ON"}', "payload_off": '{"state": "OFF"}'}
+        return {"unique_id": f"brilliant_mesh_{i}", **(plug if kind == "plug" else json_light(name, kind == "dimmer")),
                 "state_topic": f"{self.mroot}/{i}/state", "command_topic": f"{self.mroot}/{i}/set",
                 # Available while the panel that serves it is connected, and one does serve.
                 "availability": [{"topic": f"{self.base}/availability"}, {"topic": f"{self.mroot}/availability"}],
@@ -1006,7 +1014,7 @@ class KioskMqtt:
         if not self.mesh_offered and now < self.mesh_wait:
             return
         try:
-            found = mesh_lights(self.control.mesh())
+            found = mesh_switches(self.control.mesh())
             if not found:
                 raise LookupError("none found")     # the bus has none to show just now: not "all were removed"
         except Exception as e:  # noqa: BLE001 - said once; after MESH_FAILS another panel gets the turn
@@ -1030,18 +1038,17 @@ class KioskMqtt:
         gone = {i for i, n in missed.items() if n >= MESH_GONE}
         self.mesh_missed = {i: n for i, n in missed.items() if i not in found and i not in gone}
         kept = {i: self.mesh[i] for i in self.mesh_missed if i in self.mesh}
-        lights = {**kept, **{i: (name, has_level) for i, (name, has_level, _state) in found.items()}}
-        if lights != self.mesh or now >= self.mesh_again:
-            for i, (name, has_level) in lights.items():
-                self.c.publish(f"{self.disc}/light/brilliant_mesh/{i}/config",
-                               json.dumps(self._mesh_config(i, name, has_level)), retain=True)
+        switches = {**kept, **{i: (name, kind) for i, (name, kind, _state) in found.items()}}
+        if switches != self.mesh or now >= self.mesh_again:
+            for i, (name, kind) in switches.items():
+                self.c.publish(self._mesh_topic(i, kind), json.dumps(self._mesh_config(i, name, kind)), retain=True)
                 self.last.pop(f"//mesh/{i}", None)
             self.c.publish(f"{self.mroot}/availability", "online", retain=True)
             self.mesh_again = now + MESH_REFRESH
         for i in gone:
-            self.c.publish(f"{self.disc}/light/brilliant_mesh/{i}/config", "", retain=True)
-        self.mesh = lights
-        for i, (_name, _has_level, state) in found.items():
+            self.c.publish(self._mesh_topic(i, self.mesh[i][1]), "", retain=True)
+        self.mesh = switches
+        for i, (_name, _kind, state) in found.items():
             if self.last.get(f"//mesh/{i}") != state:
                 self.last[f"//mesh/{i}"] = state
                 self.c.publish(f"{self.mroot}/{i}/state", state, retain=True)

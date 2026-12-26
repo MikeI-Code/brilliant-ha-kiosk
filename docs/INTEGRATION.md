@@ -516,7 +516,8 @@ polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.e
 `ble_mesh`), so they are of no panel in Home Assistant either: discovery
 `<prefix>/light/brilliant_mesh/<id>/config` (unique id `brilliant_mesh_<id>`, one device "Brilliant
 switches"), state `<MQTT_BASE>/mesh/<id>/state`, command `<MQTT_BASE>/mesh/<id>/set`, JSON as for the
-wired lights. One panel serves them at a time. Each panel in full mode that can read them says so
+wired lights. A Smart Plug (peripheral type 83, `BRILLIANT_PLUG`) is a switch with the device class `outlet`
+instead: discovery `<prefix>/switch/brilliant_mesh/<id>/config`, the rest is the same. One panel serves them at a time. Each panel in full mode that can read them says so
 every 5 s with a retained `1` on `<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot, or with
 `MESH_LIGHTS=off` in its settings file). An offer counts for 20 s. The first by node name of those that offer and whose
 `<MQTT_BASE>/<node>/availability` is `online` publishes the discovery and the states and carries out
