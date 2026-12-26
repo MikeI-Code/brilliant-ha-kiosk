@@ -510,6 +510,7 @@ SETTINGS = (
                   "separated by commas. Empty = the lights wired to this panel.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
+BATCH_KEY = "settings"      # <base>/settings/set takes several of SETTINGS at once
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 PHOTO_LIST = f"{STATE_DIR}/photos.txt"      # what ha-kiosk-display.sh found to show
 LOAD_NAME_KEY = re.compile(r"load_name_(0|[1-9][0-9]?)")           # entry <N> of LOAD_NAMES
@@ -718,7 +719,7 @@ def change_taken_over(path, now):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         os.unlink(path)
-        if data["entity"] in SETTING_BY_KEY and 0 <= now - float(data["at"]) <= CHANGE_FRESH:
+        if (data["entity"] in SETTING_BY_KEY or data["entity"] == BATCH_KEY) and 0 <= now - float(data["at"]) <= CHANGE_FRESH:
             return "applied", data["entity"], ""
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -793,6 +794,7 @@ class KioskMqtt:
         # that integration's HA device through MQTT_DEVICE_ID.
         self.kiosk_only = str(env.get("KIOSK_MQTT", "1")).strip().lower() == "kiosk"
         self.device_id = str(env.get("MQTT_DEVICE_ID", "")).strip()
+        self.batch = None                   # the units several settings in one command restart
         self.change = change_taken_over(self._change_file(), time.time())
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{self.node}_kiosk")
         if env.get("MQTT_USER"):
@@ -1334,6 +1336,9 @@ class KioskMqtt:
         if all(cfg.get(var, "") == value for var, value in values.items()):
             return "unchanged", ""
         failed = []
+        if self.batch is not None:      # one of several: they restart what they need once, at the end
+            self.batch.update(restart)
+            restart = ()
         try:
             done = set_overrides(values, restart, failed, self._hand_over)
         except OSError as e:        # /var full or read-only: nothing changed, nothing was restarted
@@ -1435,6 +1440,13 @@ class KioskMqtt:
         if not (key in SETTING_BY_KEY or slider or named):
             return
         self.command_key = key
+        outcome, why = self._change_setting(key, slider, named, payload)
+        if outcome == "refused":
+            print(f"mqtt: {topic}: refused ({why}), the old value stays", flush=True)
+        self.change = (outcome, key, why)
+        self.last.pop(key, None)            # say the value again, also after a refusal
+
+    def _change_setting(self, key, slider, named, payload):
         try:
             if slider:
                 outcome, why = self._set_slider(slider.group(1), int(slider.group(2)), payload)
@@ -1444,10 +1456,45 @@ class KioskMqtt:
                 outcome, why = self._set_setting(SETTING_BY_KEY[key], payload)
         except (ValueError, OverflowError):
             outcome, why = "refused", "not_a_number"
-        if outcome == "refused":
-            print(f"mqtt: {topic}: refused ({why}), the old value stays", flush=True)
-        self.change = (outcome, key, why)
-        self.last.pop(key, None)            # say the value again, also after a refusal
+        return outcome, why
+
+    def _settings_command(self, topic, payload):
+        """Several of SETTINGS in one command, a JSON object {entity: value as its own command
+        takes it}. Each is checked as if it came alone, but what they restart is restarted once,
+        after the last: copied one by one, thirty settings restart the screen some twenty times."""
+        self.command_key = BATCH_KEY
+        try:
+            wanted = json.loads(payload)
+        except ValueError:
+            wanted = None
+        if not isinstance(wanted, dict) or not wanted or not all(isinstance(v, str) for v in wanted.values()):
+            print(f"mqtt: {topic}: refused, not an object of settings", flush=True)
+            self.change = ("refused", BATCH_KEY, "not_an_option")
+            return
+        said, failed, self.batch = {}, [], set()
+        try:
+            for _ in range(2):              # some are only taken once another one is set
+                for key, value in wanted.items():
+                    if said.get(key, ("refused",))[0] == "refused":
+                        said[key] = (self._change_setting(key, None, None, value) if key in SETTING_BY_KEY
+                                     else ("refused", "no_such_setting"))
+                        self.last.pop(key, None)
+        finally:
+            units, self.batch = self.batch, None
+        refused = [f"{key} ({why})" for key, (outcome, why) in said.items() if outcome == "refused"]
+        if refused:
+            print(f"mqtt: {topic}: refused {', '.join(refused)}: the old values stay", flush=True)
+        outcomes = [outcome for outcome, _ in said.values()]
+        self.change = (next(o for o in ("applied", "refused", "unchanged") if o in outcomes), BATCH_KEY,
+                       next((why for outcome, why in said.values() if outcome == "refused"), ""))
+        self._poll_settings()               # say the new values before anything is restarted
+        try:
+            restart_units(units, failed, self._hand_over)
+        except OSError as e:
+            failed.append([str(e)])
+        if failed:
+            print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
+            self.change = ("applied", BATCH_KEY, "restart_failed")
 
     def _retained(self, key, topic):
         """A retained command is ignored. Said once per entity, in the log and in "Last settings
@@ -1481,7 +1528,8 @@ class KioskMqtt:
         state, entity, why = self.change
         self._pub("settings_change", state)
         self._pub("settings_change/attributes",
-                  json.dumps({"entity": entity or None, "reason": why or None}, sort_keys=True))
+                  json.dumps({"entity": entity or None, "reason": why or None,
+                              "settings_topic": f"{self.base}/{BATCH_KEY}/set"}, sort_keys=True))
 
     def _poll_settings(self, cfg=None, base=None):
         """The states of SETTINGS, the strips and the load names, from the panel's settings
@@ -1621,6 +1669,8 @@ class KioskMqtt:
                     self.last.pop(f"{key}/state", None)     # the next poll sends its state again
             elif topic == f"{self.base}/wake/press":
                 wake_screen()
+            elif key == BATCH_KEY:
+                self._settings_command(topic, payload)
             elif key == "firmware_updates_disabled":
                 self._set_firmware_updates_disabled(topic, payload)
             elif key:
@@ -1885,15 +1935,21 @@ def set_overrides(values, restart=(), failed=None, before_ui=None):
     units = tuple(restart)
     if rejected and DISPLAY_UNIT not in units and UI_UNIT not in units:
         units += (DISPLAY_UNIT,)        # a restart of the UI restarts the display service too
+    restart_units(units, failed, before_ui)
+    return True
+
+
+def restart_units(units, failed=None, before_ui=None):
+    """Have ``units`` take the settings as they are written now (see set_overrides)."""
     base = read_env(KIOSK_ENV)
+    cfg = {**base, **read_env(OVERRIDES)}
     for unit in sorted(units, key=lambda u: u == UI_UNIT):      # the UI last (unit_commands)
         if unit == UI_UNIT and before_ui:
             before_ui()
-        for command in unit_commands(unit, base, {**base, **cur}):
+        for command in unit_commands(unit, base, cfg):
             done = subprocess.run(command, check=False)
             if getattr(done, "returncode", 0) and failed is not None and "reset-failed" not in command:
                 failed.append(command)
-    return True
 
 
 def load_request(cmd):

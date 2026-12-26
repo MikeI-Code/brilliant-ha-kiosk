@@ -849,6 +849,46 @@ def test_without_a_choice_of_always_the_switch_writes_what_it_always_wrote(panel
         assert _state(panel, "motion_wake") == shown  # as ha-kiosk-display.sh takes it
 
 
+# ---------------------------------------------------------------- several settings at once
+
+
+def test_several_settings_restart_what_they_need_once(panel: Any) -> None:
+    wanted = {"day_level": "9", "idle_dim_secs": "120", "motion_wake_mode": "always"}
+    _send(panel, "settings", json.dumps(wanted))
+    assert _overrides(panel) == {"DAY_LEVEL": "9", "IDLE_DIM_SECS": "120", "MOTION_WAKE": "always"}
+    assert panel.mod.restarts == [DISPLAY]
+    assert _change(panel) == ("applied", "settings", None)
+    panel.mod.restarts.clear()
+    _send(panel, "settings", json.dumps(wanted))
+    assert (panel.mod.restarts, _change(panel)) == ([], ("unchanged", "settings", None))
+    _send(panel, "day_level", "10")  # one alone restarts at once, as before
+    assert panel.mod.restarts == [DISPLAY]
+
+
+def test_of_several_settings_the_refused_ones_keep_their_old_value(panel: Any) -> None:
+    wanted = {"motion_wake_mode": "sometimes", "load": "ON", "day_level": "8"}
+    _send(panel, "settings", json.dumps(wanted))
+    assert _overrides(panel) == {"DAY_LEVEL": "8"}
+    assert _change(panel) == ("applied", "settings", "not_an_option")
+
+
+def test_a_setting_that_needs_another_one_is_taken_whatever_the_order(panel: Any) -> None:
+    wanted = {"capture_live_still_always": "ON", "capture_live_still_secs": "60"}
+    _send(panel, "capture_live_still_always", "ON")
+    assert _change(panel)[0] == "refused"
+    panel.mod.restarts.clear()
+    _send(panel, "settings", json.dumps(wanted))
+    assert _overrides(panel)["CAPTURE_LIVE_STILL_ALWAYS"] == "1"
+    assert len(panel.mod.restarts) == 1
+
+
+@pytest.mark.parametrize("payload", ["", "ON", "[]", "{}", '{"day_level": 9}'])
+def test_what_is_no_object_of_settings_is_refused(panel: Any, payload: str) -> None:
+    _send(panel, "settings", payload)
+    assert _overrides(panel) == {}
+    assert _change(panel) == ("refused", "settings", "not_an_option")
+
+
 # ---------------------------------------------------------------- the privacy locks
 
 
@@ -2009,6 +2049,7 @@ def test_the_result_is_said_before_the_ui_restart_ends_this_service(panel: Any) 
     assert json.loads(panel.last["settings_change/attributes"]) == {
         "entity": "kiosk_capture",
         "reason": None,
+        "settings_topic": f"{panel.base}/settings/set",
     }
     handed = Path(panel.mod.OVERRIDES).parent / "settings-change"
     assert json.loads(handed.read_text())["entity"] == "kiosk_capture"

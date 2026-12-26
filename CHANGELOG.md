@@ -48,6 +48,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
   - The panel checks each change before using it. If it can't use a value, it keeps the old one, and the **Last settings change** sensor shows why.
   - If you locked the microphone or camera in the panel's settings file (`ALLOW_MIC=0` or `ALLOW_CAMERA=0`), nobody can turn it on from Home Assistant.
   - The panel's logins, and the addresses it connects to, can't be changed with these controls.
+- **Copy settings from one panel to others.** Choose the panels and the settings, and a progress bar shows how far along it is. Each panel gets all its new settings at once, so it only restarts its screen or camera once.
 - **Brilliant Panels, a page in Home Assistant's sidebar.** It shows every panel as it looks on the wall, with working light buttons and touch sliders. From there you can open a page with all of a panel's settings, and an **Appearance** page to change its look.
   - The Brilliant Kiosk integration adds the page by itself when Home Assistant finds a Brilliant panel. If you haven't set up a panel yet, the page has a button that takes you there. It needs MQTT, and only administrators see it.
   - Don't want it? Turn off **Show Brilliant Panels in the sidebar** in the options of any panel.

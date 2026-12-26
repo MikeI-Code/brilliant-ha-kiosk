@@ -330,6 +330,38 @@ def test_a_copy_turns_off_what_only_shows_as_off(tmp_path: Path) -> None:
     assert got["order"] == ["capture_live_view", "capture_video", "kiosk_capture"]
 
 
+def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: Path) -> None:
+    code = """await (async () => {
+      const panels = {}, states = {};
+      for (const p of ["a", "b", "c"]) {
+        panels[p] = {day_level: `number.${p}_day`, motion_wake_mode: `select.${p}_wake`, settings_change: `sensor.${p}`};
+        states[`number.${p}_day`] = {state: p === "a" ? "9" : "15"};
+        states[`select.${p}_wake`] = {state: p === "a" ? "always" : "day"};
+        states[`sensor.${p}`] = {state: "none", attributes: {settings_topic: `kiosk/${p}/settings/set`}};
+      }
+      const page = Object.create(m.BrilliantKioskSettings.prototype);
+      const sent = [], told = [];
+      Object.assign(page, {panels, deviceName: (id) => id});
+      page._hass = {states, callService: async (domain, service, {topic, payload}) => {
+        sent.push([domain, service, topic, JSON.parse(payload)]);
+        const p = topic.split("/")[1];
+        setTimeout(() => {
+          states[`number.${p}_day`] = {state: "9"};
+          states[`select.${p}_wake`] = {state: "always"};
+        }, 50);
+      }};
+      const titles = ["Motion", "Screen & Screensaver"];
+      const said = await page.copy("a", ["b", "c"], titles, (text, done) => told.push([text, done]));
+      return {sent, said, first: told[0], last: told.at(-1)[1]};
+    })()"""
+    got = _node(tmp_path, "brilliant-kiosk-settings", code)
+    wanted = {"day_level": "9", "motion_wake_mode": "always"}
+    assert got["sent"] == [["mqtt", "publish", f"kiosk/{p}/settings/set", wanted] for p in "bc"]
+    assert got["said"] == "4 settings changed."
+    assert got["first"] == ["0 of 4 settings copied. Working on: b, c", 0]
+    assert got["last"] == 1
+
+
 MQTT = _load()
 
 

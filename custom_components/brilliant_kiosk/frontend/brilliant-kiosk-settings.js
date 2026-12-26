@@ -7,6 +7,7 @@ const V = new URL(import.meta.url).search; // "?v=N" of this file's own address:
 const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, mmss, panelsOf, photoHint, readColors, shownOf, unusedBecause, valuesOf, writeColors } =
   await import("./brilliant-kiosk-rules.js" + V);
 
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const SAVE_WAIT = 30000; // ms a panel gets to take a change: some restart its screen
 const GONE_WAIT = 120000; // and one that is not answering at that moment
 const SETTLE = 1500; // ms after a panel is back before a change it may have missed is sent again
@@ -130,6 +131,10 @@ input[type=color]{width:44px;height:36px;padding:3px;box-sizing:border-box;curso
 .copy{border:1px solid var(--divider-color);border-radius:12px;padding:12px 16px;margin-bottom:12px}
 .status{font-weight:500;color:var(--success-color,#4caf50)}.status.off{color:var(--warning-color,#ffa600)}
 .copy .line{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.copy .hint{margin:8px 0 0}
+.copy progress{display:block;width:100%;height:6px;margin-top:12px;accent-color:var(--primary-color)}.copy progress[hidden]{display:none}
+.copy .busy::before{content:"";display:inline-block;box-sizing:border-box;width:1em;height:1em;margin-right:8px;vertical-align:-.12em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:copying .8s linear infinite}
+@keyframes copying{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.copy .busy::before{animation-duration:4s}}
 .multi{position:relative;margin:0;padding:0;border:0;border-radius:0;background:none}
 .multi summary{list-style:none;position:relative;font-size:14px;min-width:170px;max-width:280px;box-sizing:border-box;
  padding:8px 30px 8px 10px;border:1px solid var(--divider-color);border-radius:8px;background:var(--secondary-background-color);
@@ -1287,6 +1292,8 @@ export class BrilliantKioskSettings extends Base {
     const to = this.multi("To", "Choose panels", ids.filter((id) => id !== this.device).map((id) => [id, this.deviceName(id)]), "All panels");
     const what = this.multi("What", "Choose settings", COPIED.filter((s) => s.title !== "Lights").map((s) => [s.title, s.title]), "All settings");
     const out = h("p", { className: "note", role: "status" });
+    const bar = h("progress", { max: 1, hidden: true });
+    bar.setAttribute("aria-label", "Copying settings");
     const go = h("button", { className: "main", textContent: "Copy" });
     const from = this.device;
     go.onclick = async () => {
@@ -1296,16 +1303,31 @@ export class BrilliantKioskSettings extends Base {
         out.textContent = "Choose at least one panel and one section.";
         return;
       }
-      go.disabled = this.copying = true;
+      const busy = (on) => {
+        go.disabled = this.copying = on;
+        go.classList.toggle("busy", on);
+        out.classList.toggle("busy", on);
+        go.textContent = on ? "Copying…" : "Copy";
+        bar.hidden = !on;
+      };
+      busy(true);
+      bar.value = 0;
+      out.textContent = "Starting…";
+      let said = "Copying stopped because something went wrong. Please try again.";
       try {
-        out.textContent = await this.copy(from, targets, titles, (text) => (out.textContent = text));
+        said = await this.copy(from, targets, titles, (text, done) => {
+          out.textContent = text;
+          bar.value = done;
+        });
       } finally {
-        go.disabled = this.copying = false;
+        busy(false);
+        out.textContent = said;
       }
     };
     this.copyBox.replaceChildren(
       h("div", { className: "line" }, h("span", { textContent: `Copy from ${this.deviceName(from)}` }), to.el, what.el, go),
       h("p", { className: "hint", textContent: "The names and choices of lights are never copied: they belong to each panel." }),
+      bar,
       out
     );
     if (!this.closesLists) {
@@ -1345,38 +1367,92 @@ export class BrilliantKioskSettings extends Base {
     return { el: h("details", { className: "multi" }, summary, list), picked };
   }
 
-  /** Copy the settings in the sections `titles`; resolves to what to say about it. */
+  /** Copy the settings in the sections `titles` to all `targets` at the same time; resolves to what
+   * to say about it. `progress` gets a text and how much is done, 0 to 1. */
   async copy(from, targets, titles, progress) {
-    let changed = 0;
-    const missed = [];
-    for (const target of targets) {
-      const name = this.deviceName(target);
-      // One of the two may be restarting something: its settings cannot be read or set just then.
-      const gone = () => this.shared(from, target, titles).filter((k) => this.away(from, k) || this.away(target, k));
-      for (const until = Date.now() + SAVE_WAIT; gone().length && Date.now() < until; ) {
-        progress(`${name}: waiting for the panel…`);
-        await new Promise((r) => setTimeout(r, 300));
-      }
-      missed.push(...gone().map((key) => `${name}: ${key.replaceAll("_", " ")}`));
-      const { all, offs } = this.wanted(from, target, titles);
-      // A switch whose main switch is off shows as off whatever is stored: say off, or it could
-      // come on together with the main one.
-      for (const [key] of offs) await this.call(this.panels[target][key], "off").catch(() => {});
-      const differs = ([key, want]) => !this.same(this._hass.states[this.panels[target][key]]?.state, want);
-      const before = all.filter(differs).length;
-      // Twice: some are only taken once another one is set.
-      for (let round = 0; round < 2; round++) {
-        for (const [key, want] of all.filter(differs)) {
-          progress(`${name}: ${key.replaceAll("_", " ")}…`);
-          const sent = await this.call(this.panels[target][key], want).then(() => true, () => false);
-          if (sent) await this.taken(target, key, want, round ? SAVE_WAIT : SAVE_WAIT / 3);
-        }
-      }
-      const left = all.filter(differs);
-      changed += before - left.length;
-      missed.push(...left.map(([key]) => `${name}: ${key.replaceAll("_", " ")}`));
-    }
+    const jobs = targets.map((target) => {
+      const total = this.differing(from, target, titles).length;
+      return { target, name: this.deviceName(target), total, left: total, missed: [] };
+    });
+    const tell = () => {
+      const sum = (key) => jobs.reduce((n, job) => n + job[key], 0);
+      const busy = jobs.filter((job) => !job.over).map((job) => job.name);
+      const done = sum("total") - sum("left");
+      progress(`${done} of ${sum("total")} settings copied. Working on: ${busy.join(", ")}`, sum("total") ? done / sum("total") : 0);
+    };
+    tell();
+    await Promise.all(jobs.map(async (job) => {
+      await this.copyTo(from, job, titles, tell);
+      job.over = true;
+      tell();
+    }));
+    const changed = jobs.reduce((n, job) => n + job.total - job.left, 0);
+    const missed = jobs.flatMap((job) => job.missed.map((key) => `${job.name}: ${key.replaceAll("_", " ")}`));
     return `${changed} setting${changed === 1 ? "" : "s"} changed.${missed.length ? ` Not taken: ${missed.join(", ")}.` : ""}`;
+  }
+
+  /* What of `wanted` the panel does not have yet. */
+  differing(from, target, titles) {
+    return this.wanted(from, target, titles).all.filter((pair) => this.differs(target, pair));
+  }
+
+  differs(target, [key, want]) {
+    return !this.same(this._hass.states[this.panels[target][key]]?.state, want);
+  }
+
+  async copyTo(from, job, titles, tell) {
+    const { target } = job;
+    // One of the two may be restarting something: its settings cannot be read or set just then.
+    const gone = () => this.shared(from, target, titles).filter((k) => this.away(from, k) || this.away(target, k));
+    for (const until = Date.now() + SAVE_WAIT; gone().length && Date.now() < until; ) await pause(300);
+    job.missed.push(...gone());
+    const { all, offs } = this.wanted(from, target, titles);
+    const left = () => all.filter((pair) => this.differs(target, pair));
+    const count = () => {
+      job.left = left().length;
+      tell();
+    };
+    job.total = left().length;
+    count();
+    const topic = this.lastChange(target)?.attributes?.settings_topic;
+    if (topic) await this.sendTogether(target, topic, left, offs, count);
+    else await this.sendOneByOne(target, left, offs, count);
+    count();
+    job.missed.push(...left().map(([key]) => key));
+  }
+
+  /* All in one message: the panel checks each, and restarts what they need once. `offs`: a switch
+   * whose main switch is off shows as off whatever is stored: say off, or it could come on together
+   * with the main one. */
+  async sendTogether(target, topic, left, offs, count) {
+    for (let round = 0; round < 2; round++) {
+      const pairs = [...(round ? [] : offs), ...left()];
+      if (!pairs.length) return;
+      const said = ([key, want]) => [key, this.panels[target][key].startsWith("switch.") ? want.toUpperCase() : String(want)];
+      const payload = JSON.stringify(Object.fromEntries(pairs.map(said)));
+      if (!(await this._hass.callService("mqtt", "publish", { topic, payload }).then(() => true, () => false))) return;
+      let before = left().length;
+      // Until it has all, or it is there and has taken no more for a while.
+      for (let until = Date.now() + SAVE_WAIT / 3, end = Date.now() + 2 * SAVE_WAIT; left().length && Date.now() < Math.min(until, end); ) {
+        await pause(300);
+        if (left().length < before || left().some(([key]) => this.away(target, key))) until = Date.now() + SAVE_WAIT / 3;
+        before = left().length;
+        count();
+      }
+    }
+  }
+
+  /* For a panel with an older kiosk, which takes one setting at a time. */
+  async sendOneByOne(target, left, offs, count) {
+    for (const [key] of offs) await this.call(this.panels[target][key], "off").catch(() => {});
+    // Twice: some are only taken once another one is set.
+    for (let round = 0; round < 2; round++) {
+      for (const [key, want] of left()) {
+        const sent = await this.call(this.panels[target][key], want).then(() => true, () => false);
+        if (sent) await this.taken(target, key, want, round ? SAVE_WAIT : SAVE_WAIT / 3);
+        count();
+      }
+    }
   }
 
   itemsIn(titles) {

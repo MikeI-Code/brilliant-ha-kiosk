@@ -498,7 +498,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | the other `number` / `select` / `switch` of the settings table in 0.12 (`idle_dim_secs` … `intercom_mic`, config) | kiosk | same name: the setting as its reader takes it, the default when unset or not a value | `<key>/set`, not retained |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device) | kiosk | same name: `SLIDER_TARGET_<n>` / `SLIDER_GANG_<n>` (n when unset) / `SLIDER_FEED_<n>` | `<key>/set`, not retained |
 | `text/load_name_<N>` "Name for load #N+1" (config; one per light of this panel, N = gangbox number) | panel | same name: entry N of `LOAD_NAMES`, empty = the default name | `<key>/set`, not retained |
-| `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
+| `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason, settings_topic}` | |
 | `switch/firmware_updates_disabled` "Disable firmware updates (experimental)" (config; only on panels with `update_manager.service`) | kiosk | same name: `ON` = Brilliant's updater is disabled, read from systemd | `<key>/set`, not retained; refused with `no_updater`, `systemctl_failed`. It replaces `switch/firmware_updates`, which meant the opposite and is withdrawn |
 | `sensor/panel_generation` (diagnostic, enum) | kiosk | same name: `i350` or `i.MX6`; `panel_generation/attributes` JSON `{wired_loads, motion_strength, gangs, model, dashboard, load_entities, weather_sky, security, security_tab, security_devices}`: Brilliant's names of the loads a touch slider can be set to, whether the faceplate says how strong a movement is, the number of wired switches (gang boxes), what Brilliant calls the panel ("2nd Gen 3-Switch Panel"), `LAYOUT_DASHBOARD`, the entities shown as this panel's own switches, and what it may show of the alarm and locks (`weather_sky`, for `WEATHER_FX=off`, `security`, and `security_tab` are there only as `off`, `security_devices` only with `SECURITY_DEVICES`). Every switch of the settings has `<key>/attributes` JSON `{explanation, stored, blocked_by}`: its state is off while something keeps it from working, `stored` is the choice kept meanwhile and `blocked_by` the reason | |
 | `button/wake` | kiosk | | `wake/press` any payload |
@@ -726,6 +726,11 @@ ones above, which were hand-written until they became its first lines, and these
   `mosquitto_pub -h <broker> -t '<base>/dim_level/set' -r -n`. The older command topics of
   this section (`screensaver`, `day_level`, `sleep_start`, …) used to
   apply a retained command at every reconnect; they ignore it now like the rest.
+* **Several settings at once.** `<base>/settings/set` (the `settings_topic` attribute of "Last
+  settings change") takes a JSON object `{"<entity>": "<payload>"}` of entities in this table. Each
+  payload is checked as if it came alone, one that is refused is tried again after the others, and
+  what they restart is restarted once, at the end. `settings_change` then names the entity `settings`,
+  with the first reason if something was refused. The page's **Copy** uses it.
 * **`settings_change` across a UI restart.** `kiosk_capture`, `capture_hide_tab`, `security_hide_tab`, and `capture_live_view` restart
   `ha-kiosk`, and with it the bridge and this MQTT service. `applied` is published before
   that call and left in `/var/lib/ha-kiosk/settings-change` (JSON `{at, entity}`), which the

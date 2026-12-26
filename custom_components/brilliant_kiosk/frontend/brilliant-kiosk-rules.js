@@ -399,8 +399,8 @@ export const SECTIONS = [
       { key: "capture_live_still_motion", unused: noStills, label: "Also when someone moves", hint: "In front of the panel.", under: 4 },
       {
         key: "capture_live_still_always", unused: noStills,
-        label: "Also while no dashboard is open",
-        hint: "Day and night, so a picture is always ready.",
+        label: "Keep taking pictures when nobody is looking",
+        hint: "Off: only while a Home Assistant dashboard shows this camera. On: all day and night, so a recent picture is ready as soon as you open one.",
         under: 4,
       },
       {
