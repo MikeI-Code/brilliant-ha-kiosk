@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.9
 
+- The settings new in kiosk v1.7.4 are accepted: `MOTION_ENDS_SCREENSAVER`,
+  `MOTION_SCREENSAVER_GRACE` and `SLIDER_OVERLAY`.
 - `Panel.setup_diagnostics()` also works after a failed install: it runs the copy of
   `ha-kiosk-setup` the failure left behind when that is newer than the installed one or the only
   one. A panel without the tool returns `{"state": "not_installed"}` instead of raising.

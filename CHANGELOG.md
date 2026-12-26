@@ -12,6 +12,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
+
+The Brilliant Kiosk integration v0.5.6 installs it.
+
 ### Added
 - **Motion can end the photo screensaver** (#28). Set `MOTION_ENDS_SCREENSAVER=1` and walking up
   ends the screensaver as well as waking a dark screen. Motion in the first
@@ -29,15 +33,13 @@ These changes will be part of the next stable release.
   turns it off.
 - **Fourth slider strip.** `SLIDER_TARGET_4` works without setting `SLIDER_SLOTS`. Not tested on a
   real four-gang panel yet.
-
 - **Bug reports with everything in them.** **Download diagnostics** on a panel's device in Home
   Assistant now also has the panel's logs (with the slider service), its wired loads, and what the
   last failed install saw, which is saved before the panel goes back to the previous version or to
   Brilliant's own screen. Passwords, tokens, addresses, entity names and lock, alarm and doorbell
-  events are removed, and nothing is
-  sent anywhere: you check the file and attach it to the new bug report form on GitHub. From the
-  command line, `scripts/report.sh panel1` saves the same. Needs the next integration release for
-  the Home Assistant part.
+  events are removed, and nothing is sent anywhere: you check the file and attach it to the new bug
+  report form on GitHub. From the command line, `scripts/report.sh panel1` saves the same. The Home
+  Assistant part needs integration v0.5.6.
 
 ### Fixed
 - **Installs no longer fail with "UI never reported in" when the first switch is on/off only**
