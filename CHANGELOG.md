@@ -17,7 +17,8 @@ These changes will be part of the next stable release.
 - **See and control all your panels on one page** in Home Assistant, drawn as they look on your wall.
 - **Change almost any setting from Home Assistant**, and copy settings from one panel to others.
 - **Choose a theme** for your panels, or make your own, with a preview before you save it.
-- **See through a panel's camera** from Home Assistant. This is off until you turn it on.
+- **Watch a panel's camera live** in Home Assistant. Before, you could only take a photo or record a short clip. This is
+  off until you turn it on.
 - **Better camera colors.** Pictures no longer turn yellow under warm lights, and dark rooms are easier to see.
 - **Control every light wired to a panel** from Home Assistant, not only the first one.
 - **Control Brilliant's switches without a screen** from Home Assistant.
