@@ -274,10 +274,10 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
             "Any movement opens the controls.",
         ),
         ({"motion_shows": "screensaver", "screensaver": "off"}, "lights the dimmed screen"),
-        ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 0:03"),
+        ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 3 sec"),
         (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
-            "after 0:15 of movement without a break",
+            "after 15 sec of movement without a break",
         ),
     ],
 )
@@ -300,12 +300,12 @@ def test_the_page_says_how_the_controls_open(
         ("night_mode", {"motion_wake_mode": "always"}, "A touch or movement wakes it."),
         ("night_wake_secs", {}, "so does movement because"),
         ("night_wake_secs", {"motion_keeps_open": "off"}, "movement does not"),
-        ("motion_keeps_open", {}, "close 5:00 after the last touch or movement"),
+        ("motion_keeps_open", {}, "close 5 min after the last touch or movement"),
         ("motion_keeps_open", {}, "After a touch or movement at night, stay on for"),
         (
             "motion_keeps_open",
             {"motion_keeps_open": "off"},
-            "even if someone is still moving (3:00 at night). To change",
+            "even if someone is still moving (3 min at night). To change",
         ),
         (
             "motion_keeps_open",
@@ -603,10 +603,10 @@ def test_each_kind_of_control_shows_its_setting_and_sends_what_is_chosen(tmp_pat
         ),
         ("day_level", "15", "9", "9", 9),
         ("idle_brightness", "100 %", "50", "50 %", 50),
-        ("idle_dim_secs", "5:00", "1", "0:15", 15),
-        ("motion_strong_secs", "0:01", "4", "0:05", 5),
-        ("capture_live_max_secs", "10:00", "999", "No limit", 0),
-        ("capture_live_still_secs", "1:00", "0", "Off", 0),
+        ("idle_dim_secs", "5 min", "1", "15 sec", 15),
+        ("motion_strong_secs", "1 sec", "4", "5 sec", 5),
+        ("capture_live_max_secs", "10 min", "999", "No limit", 0),
+        ("capture_live_still_secs", "1 min", "0", "Off", 0),
         ("light_sensor", "No sensor", "sensor.hall", "Hall", "sensor.hall"),
         ("load_name_0", "Ceiling", " Big lamp ", "Big lamp", "Big lamp"),
         ("smart_dim", True, False, False, "turn_off"),
@@ -634,7 +634,7 @@ def test_a_control_offers_what_suits_the_panel_and_its_other_settings(tmp_path: 
     )
     # The panel takes one more choice of photos, an older one. The darkest backlight is no brighter
     # than the day's. And a panel that only says "movement" says so for 12 seconds after one.
-    assert got == [["My Photos", "Built-in Pictures", "Both", "Color"], 9, "0:13"]
+    assert got == [["My Photos", "Built-in Pictures", "Both", "Color"], 9, "13 sec"]
 
 
 COLOR = """put("stock_art", "color");
@@ -1700,3 +1700,13 @@ def test_a_setting_named_in_a_text_is_a_link_to_it(tmp_path: Path) -> None:
     )
     off = "Not used: Smart dimming is off."
     assert got == ["Smart dimming", [True], True, False, True, off, ["Smart dimming"]]
+
+
+def test_a_time_is_said_with_its_units(tmp_path: Path) -> None:
+    got = _node(
+        tmp_path, "brilliant-kiosk-rules", "[0, 1, 15, 60, 90, 3600, 5400, 3661].map(m.spelled)"
+    )
+    assert got == [
+        *["0 sec", "1 sec", "15 sec", "1 min", "1 min 30 sec"],
+        *["1 hr", "1 hr 30 min", "1 hr 1 min 1 sec"],
+    ]

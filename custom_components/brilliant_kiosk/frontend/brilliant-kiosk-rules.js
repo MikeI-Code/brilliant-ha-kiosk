@@ -66,12 +66,12 @@ const noSmartDim = (v) => off(v, "smart_dim") && "[Smart dimming](smart_dim) is 
 
 export const HOLD_SECS = 12; // how long a panel without a motion score reports one movement (MOTION_HOLD_SECS)
 
-export const mmss = (s) => {
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const two = (n) => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
-};
+/** `s` seconds with their units: "15 sec", "1 min 30 sec", "1 hr" */
+export const spelled = (s) =>
+  [[Math.floor(s / 3600), "hr"], [Math.floor((s % 3600) / 60), "min"], [s % 60, "sec"]]
+    .filter(([n]) => n)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(" ") || "0 sec";
 
 const SLOW = " [slow performance]";
 const isOld = (v) => v.panel_generation === "i.MX6";
@@ -470,10 +470,10 @@ export const SECTIONS = [
 /* How long the controls stay, and where those times are set. */
 export function stayStory(v) {
   const night = v.night_mode !== "off";
-  const day = mmss(Number(v.idle_dim_secs) || 300);
+  const day = spelled(Number(v.idle_dim_secs) || 300);
   return (
     `They close ${day} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
-    (night ? ` (${mmss(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
+    (night ? ` (${spelled(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
     'To change the time, use [Start Screensaver after…](idle_dim_secs) under Screen & Screensaver' +
     (night ? `, and [${nightLabel(v)}](night_wake_secs) under Night Mode.` : ".")
   );
@@ -492,10 +492,10 @@ export function motionStory(v) {
   if (!measuresStrength(v))
     return (
       `Any movement lights ${lit}. This panel does not report how strong a movement is, so it opens the ` +
-      `controls after ${mmss(HOLD_SECS + Math.max(1, Number(v.motion_strong_secs) || 1))} of movement without a break.`
+      `controls after ${spelled(HOLD_SECS + Math.max(1, Number(v.motion_strong_secs) || 1))} of movement without a break.`
     );
   const secs = Number(v.motion_strong_secs);
-  const hold = secs ? `stays at strength ${v.motion_stay_score} or more for ${mmss(secs)}` : `reaches strength ${v.motion_stay_score}`;
+  const hold = secs ? `stays at strength ${v.motion_stay_score} or more for ${spelled(secs)}` : `reaches strength ${v.motion_stay_score}`;
   return (
     `Any movement lights ${lit}. The controls open once the movement ${hold}: [both sliders below](motion_stay_score) ` +
     "count together."

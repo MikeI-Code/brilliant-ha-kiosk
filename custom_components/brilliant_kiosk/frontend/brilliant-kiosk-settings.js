@@ -4,7 +4,7 @@
  * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
-const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, mmss, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
+const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
   await import("./brilliant-kiosk-rules.js" + V);
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -127,7 +127,7 @@ input.switch:checked{background:var(--primary-color)}input.switch:checked::after
 input[type=color]{width:44px;height:36px;padding:3px;box-sizing:border-box;cursor:pointer;border-radius:8px;
  border:1px solid var(--divider-color);background:var(--secondary-background-color)}
 .swatch{width:60px;height:100px;border-radius:6px;border:1px solid var(--divider-color)}
-.val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.val{min-width:88px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 .chip{display:inline-flex;align-items:center;gap:4px;background:var(--secondary-background-color);
  border-radius:16px;padding:4px 4px 4px 12px}
 .chip button{border:0;background:none;padding:2px 8px;border-radius:50%}
@@ -782,7 +782,7 @@ export class BrilliantKioskSettings extends Base {
     const range = h("input", { type: "range", id: row.rowId, step: 1, min: 0 });
     const val = h("span", { className: "val" });
     let list = [];
-    const text = (s) => (s === 0 && row.item.zero) || mmss(row.plus ? row.plus + Math.max(1, s) : s);
+    const text = (s) => (s === 0 && row.item.zero) || spelled(row.plus ? row.plus + Math.max(1, s) : s);
     const show = () => {
       val.textContent = text(list[range.value] ?? 0);
       range.setAttribute("aria-valuetext", val.textContent);
