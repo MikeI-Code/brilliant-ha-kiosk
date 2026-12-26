@@ -311,6 +311,16 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
         ),
         ({"motion_shows": "screensaver_then_kiosk"}, "strength 60 or more for 3 sec", "Only"),
         (
+            {
+                "motion_shows": "screensaver_then_kiosk",
+                "night_motion_shows": "screensaver",
+                "night_idle_brightness": "50",
+                "night_screensaver_secs": "20",
+            },
+            "The photos are always up. The controls open once",
+            "dimmed to 50 %. Any movement brings them back to full screensaver brightness for 20 sec.",
+        ),
+        (
             {"motion_shows": "screensaver_then_kiosk", "panel_generation": "i.MX6"},
             "after 15 sec of movement without a break",
             "Only a touch",
@@ -635,7 +645,7 @@ def test_each_kind_of_control_shows_its_setting_and_sends_what_is_chosen(tmp_pat
             "turn_off",
         ),
         ("day_level", "15", "9", "9", 9),
-        ("night_idle_brightness", "Off", "50", "Dimmed to 50 %", 50),
+        ("night_idle_brightness", "Off", "50", "Photos at 50 %", 50),
         ("night_screensaver_secs", "Don't show it", "1", "10 sec", 10),
         ("idle_dim_secs", "5 min", "1", "15 sec", 15),
         ("motion_strong_secs", "1 sec", "4", "5 sec", 5),

@@ -641,10 +641,14 @@ export class BrilliantKioskSettings extends Base {
   /* How bright the screen is after that, in percent; 0 is off. */
   make_share(row) {
     const { hour } = row.item;
-    const words = (n) => (n === 0 ? "Off" : n >= 100 ? "Unchanged" : `Dimmed to ${n} %`);
+    let what = "";
+    const words = (n) => (n === 0 ? "Off" : n >= 100 ? "Unchanged" : `${what} ${n} %`);
     const draw = this.steps(row, words, (n) => this.save(hour.share, String(n)));
     // All of it is the choice "Always" above. Where the screen dims instead, there is no such choice.
-    return (value, v) => draw(Array.from({ length: Number(value) >= 100 || v.screensaver === "off" ? 101 : 100 }, (_, i) => i), Number(value));
+    return (value, v) => {
+      what = v.screensaver === "off" ? "Dimmed to" : "Photos at"; // these stay up, only darker
+      draw(Array.from({ length: Number(value) >= 100 || v.screensaver === "off" ? 101 : 100 }, (_, i) => i), Number(value));
+    };
   }
 
   /* A slider over a list of numbers, with words for them beside it: draw(list, the one that is set). */

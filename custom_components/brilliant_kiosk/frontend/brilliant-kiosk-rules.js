@@ -482,22 +482,27 @@ export function motionStory(v, hour = DAY) {
   const shows = broughtUp(v, hour) ?? "kiosk";
   if (shows === "nothing") return "Only a touch opens the controls.";
   if (shows === "kiosk") return "Any movement opens the controls.";
-  const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
+  // Photos that stay up have nothing to be brought up: movement makes the dimmed ones bright again.
+  const share = shareOf(v, hour);
+  const lights = v.screensaver === "off" ? "Any movement lights the dimmed screen"
+    : share >= 100 ? "The photos are always up"
+    : share > 0 ? `The photos stay up, dimmed to ${share} %. Any movement brings them back to full screensaver brightness`
+    : "Any movement lights the photos";
   if (shows === "screensaver") {
     const secs = Number(v[hour.secs]) || 60; // as ha-kiosk-display.sh: a minute where the time is 0
     return staysOn(v, hour)
       ? "The photos stay until you touch the screen."
-      : `Any movement lights ${lit} for ${spelled(Math.max(10, secs))}. A touch opens the controls.`;
+      : `${lights} for ${spelled(Math.max(10, secs))}. A touch opens the controls.`;
   }
   if (!measuresStrength(v))
     return (
-      `Any movement lights ${lit}. This panel does not report how strong a movement is, so it opens the ` +
+      `${lights}. This panel does not report how strong a movement is, so it opens the ` +
       `controls after ${spelled(HOLD_SECS + Math.max(1, Number(v.motion_strong_secs) || 1))} of movement without a break.`
     );
   const secs = Number(v.motion_strong_secs);
   const hold = secs ? `stays at strength ${v.motion_stay_score} or more for ${spelled(secs)}` : `reaches strength ${v.motion_stay_score}`;
   return (
-    `Any movement lights ${lit}. The controls open once the movement ${hold}: [both sliders below](motion_stay_score) ` +
+    `${lights}. The controls open once the movement ${hold}: [both sliders below](motion_stay_score) ` +
     "count together."
   );
 }
