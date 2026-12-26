@@ -25,6 +25,11 @@ EXTRA_TEXTS = [
     "SECURITY_DEVICES=Front Door,Unit 2B Door\nSECURITY_ACCESS=view\n",
     'SECURITY_ACCESS="view" # trailing\nSECURITY_DEVICES=\n',
     'ROOM_LIGHTS=light.a, light.b\nSCREENSAVER="\'"\n',
+    # what Python's splitlines() takes for the end of a line, and the shell does not
+    *(
+        f'DAY_LEVEL=5\nLOAD_NAMES="a{sep}HA_URL=x{sep}b"\nDIM_LEVEL=4\n'
+        for sep in "\x1e\x85\u2028\u2029"
+    ),
 ]
 ALL_TEXTS = [*ENV_TEXTS, *EXTRA_TEXTS]
 
@@ -73,52 +78,79 @@ def test_the_shared_parser_matches_setup(setup_tool: types.ModuleType, text: str
     assert _known(setup_tool, common.parse_env(text)[0]) == expected
 
 
-@pytest.mark.parametrize("text", ALL_TEXTS)
-def test_the_mqtt_service_reads_like_setup(
-    setup_tool: types.ModuleType,
+# One file with something of each kind for the services, which all read it with that parser.
+MIXED = """# comment
+HA_URL="http://h:8123/a#b"
+MQTT_PASSWORD=pass#word
+DAY_LEVEL=5
+DAY_LEVEL=$(touch pwned)
+  DIM_LEVEL="4"
+MIN_LEVEL = 3
+export SMART_DIM=0
+SECURITY_DEVICES='Front Door,Unit 2B Door'
+"""
+READ_AS = {
+    "HA_URL": "http://h:8123/a#b",
+    "MQTT_PASSWORD": "pass#word",
+    "DAY_LEVEL": "5",
+    "DIM_LEVEL": "4",
+    "SECURITY_DEVICES": "Front Door,Unit 2B Door",
+}
+
+
+def test_the_mqtt_service_and_the_ambient_script_read_the_file_with_it(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
-    text: str,
 ) -> None:
-    expected, _ = setup_tool.parse_env(text)
-    assert _known(setup_tool, mqtt_mod.parse_env(text)[0]) == expected
-    assert _known(setup_tool, mqtt_mod.read_env(_write(tmp_path / "kiosk.env", text))) == expected
+    path = _write(tmp_path / "kiosk.env", MIXED)
+    assert mqtt_mod.read_env(path) == READ_AS
+    assert _load("ha_kiosk_ambient_parity", "ha-kiosk-ambient.py").env(path) == READ_AS
 
 
-@pytest.mark.parametrize("text", ALL_TEXTS)
-def test_the_ambient_script_reads_like_setup(
-    setup_tool: types.ModuleType, tmp_path: Path, text: str
+def test_the_bridge_reads_it_too_and_overrides_win(
+    bridge: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    ambient = _load("ha_kiosk_ambient_parity", "ha-kiosk-ambient.py")
-    expected, _ = setup_tool.parse_env(text)
-    assert _known(setup_tool, ambient.env(_write(tmp_path / "kiosk.env", text))) == expected
-
-
-@pytest.mark.parametrize("text", ALL_TEXTS)
-def test_the_bridge_reads_like_setup_and_overrides_win(
-    setup_tool: types.ModuleType,
-    bridge: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    text: str,
-) -> None:
-    monkeypatch.setattr(bridge.common, "KIOSK_ENV", _write(tmp_path / "kiosk.env", text))
+    monkeypatch.setattr(bridge.common, "KIOSK_ENV", _write(tmp_path / "kiosk.env", MIXED))
     monkeypatch.setattr(bridge.common, "OVERRIDES_ENV", str(tmp_path / "missing.env"))
     for k in ("SECURITY_ACCESS", "SECURITY_DEVICES"):
         monkeypatch.delenv(k, raising=False)
-    expected, _ = setup_tool.parse_env(text)
-    assert _known(setup_tool, bridge.read_kiosk_env()) == expected
-    # overrides.env is read after kiosk.env, with the same rules
-    over = text + '\nTZ="Zone#1"\n'
-    monkeypatch.setattr(bridge.common, "OVERRIDES_ENV", _write(tmp_path / "var" / "o.env", over))
-    merged = {**expected, **setup_tool.parse_env(over)[0]}
-    assert _known(setup_tool, bridge.read_kiosk_env()) == merged
+    assert bridge.read_kiosk_env() == READ_AS
+    over = _write(tmp_path / "var" / "o.env", 'DAY_LEVEL="9"\nTZ="Zone#1"\n')
+    monkeypatch.setattr(bridge.common, "OVERRIDES_ENV", over)
+    assert bridge.read_kiosk_env() == {**READ_AS, "DAY_LEVEL": "9", "TZ": "Zone#1"}
 
 
-def test_the_bridge_photo_sync_and_mqtt_start_use_the_shared_reader() -> None:
-    src = (KIOSK / "ha-kiosk-bridge.py").read_text(encoding="utf-8")
-    assert src.count("common.read_settings()") == 2  # read_kiosk_env, start_photo_sync
-    assert "common.read_env(" in src
+def test_the_photo_sync_follows_what_home_assistant_set(
+    bridge: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started: list[dict[str, str]] = []
+
+    class PhotoSync:
+        def __init__(self, env: dict[str, str], again: object) -> None:
+            assert again == bridge.common.read_settings
+            self.env = env
+
+        def start(self) -> None:
+            started.append(self.env)
+
+    photos = types.SimpleNamespace(PhotoSync=PhotoSync)
+    loader = types.SimpleNamespace(exec_module=lambda _module: None)
+    monkeypatch.setattr(
+        importlib.util,
+        "spec_from_file_location",
+        lambda *_a: types.SimpleNamespace(loader=loader),
+    )
+    monkeypatch.setattr(importlib.util, "module_from_spec", lambda _spec: photos)
+    env = _write(tmp_path / "kiosk.env", "PHOTO_SYNC_MINS=30\nHA_PHOTO_FOLDER=a\n")
+    monkeypatch.setattr(bridge.common, "KIOSK_ENV", env)
+    over = tmp_path / "overrides.env"
+    monkeypatch.setattr(bridge.common, "OVERRIDES_ENV", str(over))
+    over.write_text('PHOTO_SYNC_MINS="0"\n')
+    bridge.start_photo_sync()
+    assert started == []
+    over.write_text('HA_PHOTO_FOLDER="b"\n')
+    bridge.start_photo_sync()
+    assert started == [{"PHOTO_SYNC_MINS": "30", "HA_PHOTO_FOLDER": "b"}]
 
 
 def test_no_service_has_its_own_kiosk_env_parser() -> None:

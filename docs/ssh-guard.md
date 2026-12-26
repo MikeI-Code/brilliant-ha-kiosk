@@ -50,7 +50,8 @@ belt-and-suspenders for the unlikely case where an update deletes the OpenSSH se
 enable it, put a static ARM (`armv7`) `dropbear` binary at `native/dropbear-armv7` before
 installing; the installer bundles it and the guard only uses it if OpenSSH ever goes missing
 (fallback port `2222`, override with `HA_SSH_GUARD_PORT`). Without the binary, steps 1–3 still
-work.
+work. The i350 panels are 64-bit. Their kernel is built to run 32-bit ARM programs as well
+(`CONFIG_COMPAT`), but the fallback binary has not been run on one.
 
 ## Files
 
@@ -62,18 +63,8 @@ work.
 | `/etc/systemd/system/ha-ssh-guard.service` | runs the guard at boot |
 | `/etc/systemd/system/ha-ssh-guard.timer` | re-checks every 30 min |
 
-## Wiring it into the Home Assistant integration (todo)
+## From Home Assistant
 
-To offer this as a checkbox during setup instead of a script, the integration can push the same
-files over its existing SSH connection — no new transport needed:
-
-- Add a `Panel.install_ssh_guard(authorized_keys: str)` method in
-  `lib/pybrilliantkiosk/src/pybrilliantkiosk/panel.py` that uses the existing private
-  `_write(...)` (file push) and `_run(...)` (command) helpers to perform the steps in
-  `scripts/install-ssh-guard.sh`.
-- Expose it as an **admin service** `brilliant_kiosk.install_ssh_guard` (see `services.py` /
-  `services.yaml`), or an options-flow boolean, so it is explicitly user-triggered and never part
-  of the kiosk UI.
-
-Kept out of this change on purpose: it spans the library, the integration services, and their
-translations, and should be reviewed and tested as its own PR.
+The integration has the admin actions `brilliant_kiosk.install_ssh_guard` (with an optional public
+key) and `brilliant_kiosk.remove_ssh_guard`, which do the same as the scripts above; see
+[the integration's guide](home-assistant-integration.md#brilliant_kioskinstall_ssh_guard-keep-ssh-reachable-across-updates).

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+import json
+import string
+from collections.abc import Generator, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import custom_components.brilliant_kiosk as package
 import pytest
+from custom_components.brilliant_kiosk import repairs
 from custom_components.brilliant_kiosk.const import (
     CONF_HOST_KEY,
     CONF_MANAGE_INSTALLS,
@@ -14,11 +20,20 @@ from custom_components.brilliant_kiosk.const import (
     CONF_MQTT_PROVIDER,
     CONF_NODE,
     DOMAIN,
+    ISSUE_ENV_DRIFT,
+    ISSUE_INTEGRATION_UPDATE,
+    ISSUE_MQTT_PROVIDER,
+    ISSUE_RING_LIVE,
     PROVIDER_BUILTIN,
 )
 from custom_components.brilliant_kiosk.pinned import PinnedRelease
+from homeassistant.components import frontend
+from homeassistant.config_entries import OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowHandler
+from homeassistant.helpers import issue_registry as ir
 from pybrilliantkiosk import (
     UNITS,
     BusListing,
@@ -31,7 +46,7 @@ from pybrilliantkiosk import (
     Release,
     SetupStatus,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_component
 
 HOST = "192.168.1.50"
 FINGERPRINT = "SHA256:abcdef"
@@ -149,17 +164,38 @@ def make_panel() -> MagicMock:
     return panel
 
 
+class Connection:
+    """What one ``Panel(...)`` call returns: the shared double, but with a ``close`` of its own."""
+
+    def __init__(self, panel: MagicMock) -> None:
+        self._panel = panel
+        self.is_open = True
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._panel, name)
+
+    async def close(self) -> None:
+        self.is_open = False
+        await self._panel.close()
+
+
 @pytest.fixture
 def panel() -> Generator[MagicMock]:
     """The one Panel double used by the coordinator and the config flow."""
     instance = make_panel()
+    instance.connections = []
+
+    def connection(*args: object, **kwargs: object) -> Connection:
+        instance.connections.append(Connection(instance))
+        return instance.connections[-1]
+
     scan = AsyncMock(return_value=HostKeyInfo(FINGERPRINT, "ssh-ed25519"))
     with (
         patch(
-            "custom_components.brilliant_kiosk.coordinator.Panel", return_value=instance
+            "custom_components.brilliant_kiosk.coordinator.Panel", side_effect=connection
         ) as coordinator_panel,
         patch(
-            "custom_components.brilliant_kiosk.config_flow.Panel", return_value=instance
+            "custom_components.brilliant_kiosk.config_flow.Panel", side_effect=connection
         ) as flow_panel,
         patch("custom_components.brilliant_kiosk.config_flow.fetch_host_key", scan),
     ):
@@ -167,6 +203,12 @@ def panel() -> Generator[MagicMock]:
         instance.flow_panel_cls = flow_panel  # how the config flow built its (credentialed) Panel
         instance.coordinator_panel_cls = coordinator_panel  # how the coordinator built its Panel
         yield instance
+
+
+def connected_with(panel: MagicMock) -> dict[str, Any]:
+    """What the coordinator made its newest connection to the panel with."""
+    call = panel.coordinator_panel_cls.call_args
+    return {"host": call.args[0], **call.kwargs}
 
 
 @pytest.fixture
@@ -206,6 +248,121 @@ def _no_mqtt_broker() -> Generator[None]:
         patch("homeassistant.components.mqtt.async_setup_entry", return_value=True),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _a_frontend_without_its_files(request: pytest.FixtureRequest) -> None:
+    """Home Assistant's own frontend is a large package that the tests do without: what the
+    integration gives it lands in ``hass.data`` as usual."""
+    if "hass" not in request.fixturenames:
+        return
+    hass: HomeAssistant = request.getfixturevalue("hass")
+    for name in ("frontend", "panel_custom"):
+        mock_component(hass, name)
+    hass.data[frontend.DATA_EXTRA_MODULE_URL] = frontend.UrlManager(lambda change, url: None, [])
+
+
+@pytest.fixture(autouse=True)
+def _no_use_of_home_assistant_that_ends_soon(caplog: pytest.LogCaptureFixture) -> Generator[None]:
+    """Home Assistant logs what it will drop; nothing this integration does may be on that list."""
+    yield
+    messages = [r.getMessage() for when in ("setup", "call") for r in caplog.get_records(when)]
+    assert not [m for m in messages if "will stop working in Home Assistant" in m]
+
+
+#: The repair issue each fix flow belongs to.
+FIX_FLOWS: dict[type, str] = {
+    repairs.ReapplyMqttProviderFlow: ISSUE_MQTT_PROVIDER,
+    repairs.ReconcileEnvFlow: ISSUE_ENV_DRIFT,
+    repairs.IntegrationUpdateFlow: ISSUE_INTEGRATION_UPDATE,
+    repairs.RingLiveFlow: ISSUE_RING_LIVE,
+}
+#: What Home Assistant shows for a custom integration (it does not read strings.json).
+TEXTS = json.loads(
+    (Path(package.__file__).parent / "translations" / "en.json").read_text(encoding="utf-8")
+)
+
+
+def _placeholders(texts: object) -> set[str]:
+    """The ``{names}`` in all strings of a part of the translations."""
+    if isinstance(texts, Mapping):
+        return {name for text in texts.values() for name in _placeholders(text)}
+    return {name for _, name, _, _ in string.Formatter().parse(str(texts)) if name}
+
+
+def _check_values(
+    where: str, texts: object, given: Mapping[str, str] | None, elsewhere: object = ""
+) -> list[str]:
+    """Placeholders in ``texts`` without a value, and values shown neither there nor ``elsewhere``.
+
+    A value that is empty right now (no error yet) need not be shown, nor the ``name`` that Home
+    Assistant itself adds in a re-authentication, nor the link that only some errors have.
+    """
+    given, used = given or {}, _placeholders(texts)
+    passed = {name for name, value in given.items() if value and name not in ("name", "report_url")}
+    return [f"{where}: {{{name}}} has no value" for name in used - set(given)] + [
+        f"{where}: {name} is not shown" for name in passed - used - _placeholders(elsewhere)
+    ]
+
+
+def _flow_texts(flow: FlowHandler) -> Mapping[str, Any]:
+    if type(flow) in FIX_FLOWS:
+        return TEXTS["issues"][FIX_FLOWS[type(flow)]]["fix_flow"]
+    return TEXTS["options" if isinstance(flow, OptionsFlow) else "config"]
+
+
+@pytest.fixture(autouse=True)
+def _what_the_user_is_shown_has_texts(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """Checks every form, abort and repair issue that a test reaches against the translations.
+
+    The fields of a form have labels, its errors and the abort reasons have texts, and the values
+    the code passes (the fingerprint to compare, the reason of a failure) appear in them.
+    """
+    problems: list[str] = []
+    show_form, abort = FlowHandler.async_show_form, FlowHandler.async_abort
+    create_issue = ir.async_create_issue
+
+    def checked_form(self: FlowHandler, **kwargs: Any) -> Any:
+        result = show_form(self, **kwargs)
+        if self.__module__.startswith(package.__name__):
+            texts, step_id = _flow_texts(self), result["step_id"]
+            step = texts["step"].get(step_id, {})
+            fields = {str(key) for key in result["data_schema"].schema}
+            if fields != set(step.get("data", {})):
+                problems.append(f"{step_id}: labels of {sorted(fields)}")
+            shown = {"step": step}
+            for error in (result["errors"] or {}).values():
+                shown[error] = texts["error"].get(error)
+                if not shown[error]:
+                    problems.append(f"{step_id}: text of error {error}")
+            problems.extend(_check_values(step_id, shown, result["description_placeholders"]))
+        return result
+
+    def checked_abort(self: FlowHandler, *, reason: str, **kwargs: Any) -> Any:
+        ours = self.__module__.startswith(package.__name__)
+        if ours and kwargs.get("translation_domain") != HOMEASSISTANT_DOMAIN:
+            text = _flow_texts(self)["abort"].get(reason)
+            if not text:
+                problems.append(f"text of abort reason {reason}")
+            problems.extend(_check_values(reason, text, kwargs.get("description_placeholders")))
+        return abort(self, reason=reason, **kwargs)
+
+    def checked_issue(hass: HomeAssistant, domain: str, issue_id: str, **kwargs: Any) -> None:
+        if domain == DOMAIN:
+            key = kwargs["translation_key"]
+            texts = dict(TEXTS["issues"].get(key, {}))
+            if not texts:
+                problems.append(f"texts of issue {key}")
+            fix_flow = texts.pop("fix_flow", "")
+            given = kwargs.get("translation_placeholders")
+            problems.extend(_check_values(key, texts, given, elsewhere=fix_flow))
+        create_issue(hass, domain, issue_id, **kwargs)
+
+    monkeypatch.setattr(FlowHandler, "async_show_form", checked_form)
+    monkeypatch.setattr(FlowHandler, "async_abort", checked_abort)
+    monkeypatch.setattr(ir, "async_create_issue", checked_issue)
+    yield
+    assert not problems
 
 
 def make_entry(title: str | None = None, **options: object) -> MockConfigEntry:

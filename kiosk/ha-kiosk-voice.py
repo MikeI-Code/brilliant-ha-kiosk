@@ -41,20 +41,37 @@ import alsaaudio
 sys.path.insert(0, "/etc/ha-kiosk")
 
 ENV = os.environ
+_COMMON = None
 _TOPICS = None
+
+
+def _common():
+    """ha-kiosk-common.py, next to this file: what the kiosk services share."""
+    global _COMMON
+    if _COMMON is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _COMMON = mod
+    return _COMMON
 
 
 def _topics():
     """The shared record of published discovery configs (ha-kiosk-common.py, next to this file)."""
     global _TOPICS
     if _TOPICS is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _TOPICS = mod.DiscoveryTopics()
+        _TOPICS = _common().DiscoveryTopics()
     return _TOPICS
+
+
+# The settings of this service that Home Assistant may change (ha-kiosk-mqtt.py writes them to
+# overrides.env): for these, and no other key, a value there wins over the unit's environment
+# (kiosk.env). The privacy locks and the connection settings are the unit's alone. With none of
+# them there ENV is os.environ itself, as it always was.
+HA_KEYS = ("KIOSK_VOICE",)
+ENV = _common().service_env(os.environ, HA_KEYS)
 RATE, WIDTH, CHANNELS = 16000, 2, 1
 CHUNK = 1024                                   # frames per mic chunk (64 ms)
 PTT_SECS = float(ENV.get("VOICE_LISTEN_SECS", "15"))
@@ -309,16 +326,18 @@ class Satellite:
                 fmt = {"rate": RATE, "width": WIDTH, "channels": CHANNELS}
                 self._send("audio-start", {**fmt, "timestamp": 0})
                 t0 = time.monotonic()
+                settle = _common().MicSettle(RATE)
                 while self.streaming.is_set() and not self.speaker.busy.is_set():
                     n, buf = pcm.read()
-                    if n <= 0:
+                    if self.stream_until and time.time() > self.stream_until:
+                        log("listen timeout")
+                        self._stop_stream()
+                        break
+                    if n <= 0 or not settle.ready(buf):    # not the mic's switch-on thump
                         continue
                     ts = int((time.monotonic() - t0) * 1000)
                     if not self._send("audio-chunk", {**fmt, "timestamp": ts}, buf):
                         break
-                    if self.stream_until and time.time() > self.stream_until:
-                        log("listen timeout")
-                        self._stop_stream()
                 self._send("audio-stop", {"timestamp": int((time.monotonic() - t0) * 1000)})
             except Exception as e:
                 log(f"mic: {e}")
@@ -493,7 +512,7 @@ class VoiceMqtt:
         payload.update(extra)
         topic = f"{self.disc}/{component}/{self.node}/{key}/config"
         _topics().add(topic)            # recorded first: ha-kiosk-setup withdraws it on uninstall
-        self.c.publish(topic, json.dumps(payload), retain=True)
+        self.c.publish(topic, json.dumps(_common().explain(key, payload)), retain=True)
 
     def _on_connect(self, client, userdata, flags, reason, props=None):
         if reason.is_failure:
@@ -534,7 +553,10 @@ class VoiceMqtt:
         t, p = msg.topic, msg.payload.decode(errors="replace")
         b = f"{self.base}/voice"
         try:
-            if t == f"{b}/talk":
+            if t.startswith(b + "/") and getattr(msg, "retain", False):
+                # Delivered again at every reconnect: "talk" would open the microphone each time.
+                log(f"{t}: a retained command was ignored (send it without retain)")
+            elif t == f"{b}/talk":
                 threading.Thread(target=self.sat.talk, daemon=True).start()
             elif t == f"{b}/announce":
                 self.c.publish(f"{b}/announce/state", p[:255], retain=False)
@@ -587,7 +609,7 @@ def main():
     if ENV.get("KIOSK_VOICE", "0") != "1":
         log("KIOSK_VOICE is not 1; nothing to do")
         return 0
-    if ENV.get("ALLOW_MIC", "").strip().lower() in ("0", "off", "false", "no"):
+    if _common().denied(ENV.get("ALLOW_MIC")):
         log("microphone locked by ALLOW_MIC=0")
         return 0
     ha_host = urllib.parse.urlsplit(ENV.get("HA_URL", "")).hostname or ""

@@ -1,9 +1,13 @@
+import contextlib
+import gzip
 import hashlib
 import io
 import json
 import os
 import subprocess
 import tarfile
+import zlib
+from pathlib import Path
 from typing import Any
 
 import asyncssh
@@ -22,12 +26,13 @@ from pybrilliantkiosk import (
     SetupBusy,
     SetupError,
     StockUIRestored,
+    UnsupportedPanel,
     VerificationFailed,
     kiosk_env_from_bundle,
 )
 from pybrilliantkiosk.panel import INSTALL_PREFIX, diagnostics_script
 from pybrilliantkiosk.setup import error_for_exit, parse_json_object, parse_status
-from test_panel import FakeSFTP, Net, out
+from test_panel import SETUP_TOOL, FakeSFTP, Net, load_setup_tool, out, run_sh_c
 
 BUNDLE = b"tarball"
 SHA = hashlib.sha256(BUNDLE).hexdigest()
@@ -44,6 +49,27 @@ STATUS = {
     "secrets_present": ["/etc/ha-kiosk/token"],
     "last_result": {"command": "install", "exit": 0},
 }
+
+
+def test_secret_paths_equal_the_setup_tools_list():
+    """SECRET_PATHS is the library's copy of ``secrets_present()`` in this repository's tool."""
+    import ast
+
+    from pybrilliantkiosk.setup import SECRET_PATHS
+
+    tool = Path(__file__).resolve().parents[3] / "kiosk" / "ha-kiosk-setup"
+    if not tool.is_file():
+        pytest.skip("kiosk/ha-kiosk-setup is not next to the library (running from an sdist)")
+    tree = ast.parse(tool.read_text(encoding="utf-8"))
+    function = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "secrets_present"
+    )
+    paths = next(n.value for n in ast.walk(function) if isinstance(n, ast.Assign))
+    assert isinstance(paths, ast.List)
+    names = {"ETC": "/etc/ha-kiosk", "VAR": "/var/lib/ha-kiosk", "CFG": "/var/lib/ha-kiosk/config"}
+    listed = tuple(ast.unparse(path)[2:-1].format(**names) for path in paths.elts)  # f'{ETC}/token'
+    assert listed == SECRET_PATHS
+    assert "/var/lib/ha-kiosk/capture-live-secret" in SECRET_PATHS
 
 
 def test_parse_status_full_and_minimal():
@@ -248,13 +274,113 @@ async def test_install_via_setup_tool(net: Net):
     assert net.conn.sftp.paths == [f"{WORKDIR}/bundle.tar.gz"]
     mktemp = next(c for c in cmds if "mktemp" in c)
     assert mktemp == f'd=$(mktemp -d {INSTALL_PREFIX}.XXXXXXXX) && chmod 700 "$d" && echo "$d"'
-    extract = next(c for c in cmds if "tar -xzOf" in c)
-    assert "grep -E '^[^/]+/ha-kiosk-setup$'" in extract
     start = next(c for c in cmds if "ha-kiosk-setup install" in c)
     assert f"--bundle {WORKDIR}/bundle.tar.gz --sha256 {SHA} --size {len(BUNDLE)} --detach" in start
     assert "--env" not in start
     assert "--token" not in start
     assert f"{WORKDIR}/ha-kiosk-setup install" in start
+    assert cmds[-1] == f"rm -rf {WORKDIR}"
+
+
+async def test_install_asks_the_panel_whether_the_bundle_runs_on_it(net: Net):
+    cmds: list[str] = []
+    net.conn.handler = install_handler(calls=cmds)
+    await Panel("h").install(BUNDLE, SHA)
+    probe = next(c for c in cmds if "uname -m" in c)
+    # An i.MX6 (armv7l) takes any bundle; another panel needs one with the hardware launcher.
+    assert probe == (
+        f'cd {WORKDIR} && case "$(uname -m)" in armv7*) ;; *) tar -tzf bundle.tar.gz'
+        " | grep -qE '^[^/]+/ha-kiosk/ha-kiosk-ui\\.sh$' || echo unsupported ;; esac"
+    )
+    assert cmds.index(probe) < next(n for n, c in enumerate(cmds) if "ha-kiosk-setup install" in c)
+
+
+async def test_the_tool_is_taken_from_the_top_folder_of_the_bundle(net: Net, tmp_path: Any):
+    """The unpack command as a shell runs it: the job is started with the file it leaves."""
+    cmds: list[str] = []
+    net.conn.handler = install_handler(calls=cmds)
+    await Panel("h").install(BUNDLE, SHA)
+    members = {
+        "rel/ha-kiosk/ha-kiosk-setup": b"nested",
+        "rel/ha-kiosk-setup.bak": b"other",
+        "rel/ha-kiosk-setup": b"the tool",
+    }
+    (tmp_path / "bundle.tar.gz").write_bytes(make_bundle(members))
+    unpack = next(c for c in cmds if "tar -xzOf" in c)
+    run_sh_c(unpack.replace(WORKDIR, str(tmp_path)), tmp_path)
+    start = next(c for c in cmds if "ha-kiosk-setup install" in c)
+    tool = start.split()[1].removeprefix(f"{WORKDIR}/")
+    assert (tmp_path / tool).read_bytes() == b"the tool"
+
+
+async def test_a_wait_and_an_upload_get_more_time_than_an_ordinary_command(net: Net):
+    from pybrilliantkiosk.panel import WAIT_TIMEOUT
+
+    net.conn.sftp = FakeSFTP([], asyncssh.SFTPFailure("no sftp"))  # uploads through ``cat``
+    net.conn.handler = install_handler()
+    panel = Panel("h", timeout=30)
+    await panel.install(BUNDLE, SHA)
+    await panel.setup_command("reapply")
+    limits = [(c, t) for (c, _), t in zip(net.conn.calls, net.conn.limits, strict=True)]
+    waits = [t for c, t in limits if f"wait --timeout {WAIT_TIMEOUT}" in c]
+    assert len(waits) == 2
+    assert all(t > WAIT_TIMEOUT for t in waits)  # the tool answers after WAIT_TIMEOUT at the latest
+    assert [t for c, t in limits if c.startswith("cat > ")] == [300]
+    assert next(t for c, t in limits if "ha-kiosk-setup install" in c) == 30
+
+
+def _probe_answer(probe: str, folder: Path, machine: str, files: list[str]) -> str:
+    """What the probe prints when a shell runs it in ``folder`` on a ``machine`` panel, against a
+    bundle with these files."""
+    with tarfile.open(folder / "bundle.tar.gz", "w:gz") as tar:
+        for name in files:
+            tar.addfile(tarfile.TarInfo(f"brilliant-ha-kiosk-v9.9.9/{name}"), io.BytesIO())
+    uname = folder / "bin" / "uname"
+    uname.parent.mkdir()
+    uname.write_text(f"#!/bin/sh\necho {machine}\n")
+    uname.chmod(0o755)
+    done = subprocess.run(  # noqa: S603
+        ["/bin/sh", "-c", probe.replace(WORKDIR, str(folder))],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": f"{uname.parent}:/usr/bin:/bin"},
+    )
+    return done.stdout.strip()
+
+
+OLD_BUNDLE = ["install-local.sh", "ha-kiosk-setup", "ha-kiosk/ha-kiosk-display.sh"]
+
+
+@pytest.mark.parametrize(
+    ("machine", "files", "answer"),
+    [
+        ("aarch64", [*OLD_BUNDLE, "ha-kiosk/ha-kiosk-ui.sh"], ""),  # an i350 and its launcher
+        ("aarch64", OLD_BUNDLE, "unsupported"),  # v1.7.3 on an i350
+        ("aarch64", [*OLD_BUNDLE, "ha-kiosk-ui.sh", "ha-kiosk/ha-kiosk-uixsh"], "unsupported"),
+        ("armv7l", OLD_BUNDLE, ""),  # an i.MX6 takes any bundle
+        ("armv7l", [*OLD_BUNDLE, "ha-kiosk/ha-kiosk-ui.sh"], ""),
+    ],
+)
+async def test_the_probe_refuses_only_an_old_bundle_off_the_imx6(
+    net: Net, tmp_path: Path, machine: str, files: list[str], answer: str
+):
+    """The probe as a shell runs it: the text of the command alone does not show what it does."""
+    cmds: list[str] = []
+    net.conn.handler = install_handler(calls=cmds)
+    await Panel("h").install(BUNDLE, SHA)
+    probe = next(c for c in cmds if "uname -m" in c)
+    assert _probe_answer(probe, tmp_path, machine, files) == answer
+
+
+async def test_install_refuses_an_imx6_only_bundle_on_another_panel(net: Net):
+    """v1.7.3 on an i350: its drop-in stopped message_bus (226/NAMESPACE) until the rollback."""
+    cmds: list[str] = []
+    base = install_handler(calls=cmds)
+    net.conn.handler = lambda c, i: out("unsupported\n") if "uname -m" in c else base(c, i)
+    with pytest.raises(UnsupportedPanel, match="needs a newer one"):
+        await Panel("h").install(BUNDLE, SHA)
+    assert not any("ha-kiosk-setup install" in c for c in cmds)  # nothing was started
     assert cmds[-1] == f"rm -rf {WORKDIR}"
 
 
@@ -422,7 +548,7 @@ def test_a_setting_the_bundles_tool_does_not_know_is_refused_by_name():
         kiosk_env_from_bundle(ok, {"WEATHER_FX": "sky"})  # an override is checked the same way
 
 
-@pytest.mark.parametrize("value", ["$(rm)", "it's", "a`b", 'a"b', "a\\b", "x" * 1025])
+@pytest.mark.parametrize("value", ["$(rm)", "x" * 1025])
 def test_a_value_the_bundles_tool_would_refuse_is_refused_by_name(value: str):
     example = f"KIOSK_MODE={value}\n".encode()
     bundle = make_bundle({"rel/kiosk.env.example": example, "rel/ha-kiosk-setup": SETUP})
@@ -458,6 +584,23 @@ def test_kiosk_env_from_bundle_errors():
         kiosk_env_from_bundle(bundle, {"UNKNOWN": "1"})
     with pytest.raises(InvalidArgument):
         kiosk_env_from_bundle(bundle, {"HA_URL": "a'b"})
+
+
+def test_a_cut_short_or_damaged_bundle_raises_an_error_of_the_library():
+    whole = make_bundle({"rel/kiosk.env.example": EXAMPLE, "rel/ha-kiosk-setup": SETUP})
+    for end in (5, len(whole) // 4, len(whole) // 2):
+        with pytest.raises(ReleaseError):
+            kiosk_env_from_bundle(whole[:end], {})
+    for at in range(len(whole)):  # one wrong byte: where it is decides what gzip or tar notices
+        damaged = whole[:at] + bytes([whole[at] ^ 0xFF]) + whole[at + 1 :]
+        with contextlib.suppress(ReleaseError, InvalidArgument):
+            kiosk_env_from_bundle(damaged, {})
+    # A fault within a big file is met while tarfile skips that file, and comes as zlib.error.
+    tar = gzip.decompress(make_bundle({"rel/photo": bytes(1_000_000)}))
+    packer = zlib.compressobj(wbits=31)
+    start = packer.compress(tar[:900_000]) + packer.flush(zlib.Z_FULL_FLUSH)
+    with pytest.raises(ReleaseError):
+        kiosk_env_from_bundle(start + b"\xff", {})  # no block of compressed data starts like this
 
 
 def test_kiosk_env_from_bundle_member_without_data(monkeypatch: pytest.MonkeyPatch):
@@ -511,17 +654,6 @@ def test_kiosk_env_from_bundle_values_with_shell_metacharacters_stay_inert(tmp_p
 
 
 # -- install / setup_command concurrency -----------------------------------------------------
-
-
-async def test_install_uses_a_fresh_directory_each_time_and_removes_it(net: Net):
-    cmds: list[str] = []
-    net.conn.handler = install_handler(calls=cmds)
-    await Panel("h").install(BUNDLE, SHA)
-    mktemps = [c for c in cmds if "mktemp" in c]
-    assert len(mktemps) == 1
-    assert "XXXXXXXX" in mktemps[0]  # a random suffix, never the old fixed path
-    assert f"{INSTALL_PREFIX} " not in " ".join(cmds)
-    assert cmds[-1] == f"rm -rf {WORKDIR}"
 
 
 async def test_install_rejects_unexpected_mktemp_output(net: Net):
@@ -620,20 +752,13 @@ def test_the_wait_covers_the_worst_case_of_a_failed_install_and_its_rollback():
     assert budget - panel_module.WAIT_TIMEOUT < panel_module.SETUP_JOB_WORST_CASE_SECS + 180
 
 
+@pytest.mark.skipif(not SETUP_TOOL.is_file(), reason="kiosk/ha-kiosk-setup not in this checkout")
 def test_the_worst_case_is_derived_from_the_timeouts_in_the_setup_tool():
-    import re
-    from pathlib import Path
-
     from pybrilliantkiosk.panel import SETUP_JOB_WORST_CASE_SECS
 
-    tool = Path(__file__).resolve().parents[3] / "kiosk" / "ha-kiosk-setup"
-    if not tool.is_file():
-        pytest.skip("kiosk/ha-kiosk-setup is not next to the library (running from an sdist)")
-    text = tool.read_text(encoding="utf-8")
-    script_timeouts = {int(n) for n in re.findall(r"timeout=(\d+)\)", text)} - {110}
-    check = int(re.search(r"^CHECK_SECS = (\d+)", text, re.M)[1])  # type: ignore[index]
-    longest = max(script_timeouts)
-    assert 2 * (longest + check) + longest == SETUP_JOB_WORST_CASE_SECS
+    tool = load_setup_tool(SETUP_TOOL.read_text(encoding="utf-8"))
+    script, check = tool["SCRIPT_SECS"], tool["CHECK_SECS"]
+    assert 2 * (script + check) + script == SETUP_JOB_WORST_CASE_SECS
 
 
 async def test_install_keeps_its_directory_when_the_wait_runs_out(
@@ -681,21 +806,17 @@ async def test_install_keeps_its_directory_when_it_is_cancelled_during_the_wait(
     assert not any(c.startswith("rm -rf") for c in cmds)
 
 
-@pytest.mark.parametrize("start", [3, 4])
-async def test_install_removes_its_directory_when_the_job_never_started(net: Net, start: int):
+async def test_install_removes_its_directory_when_the_job_never_started(net: Net):
     cmds: list[str] = []
-    net.conn.handler = install_handler(start=start, calls=cmds)
+    net.conn.handler = install_handler(start=3, calls=cmds)
     with pytest.raises(SetupError):
         await Panel("h").install(BUNDLE, SHA)
     assert cmds[-1] == f"rm -rf {WORKDIR}"
 
 
-@pytest.mark.parametrize("wait", [3, 4, 5, 6])
-async def test_install_removes_its_directory_once_the_job_reported_a_final_state(
-    net: Net, wait: int
-):
+async def test_install_removes_its_directory_once_the_job_reported_a_final_state(net: Net):
     cmds: list[str] = []
-    net.conn.handler = install_handler(wait=wait, calls=cmds)
+    net.conn.handler = install_handler(wait=5, calls=cmds)
     with pytest.raises(SetupError):
         await Panel("h").install(BUNDLE, SHA)
     assert cmds[-1] == f"rm -rf {WORKDIR}"

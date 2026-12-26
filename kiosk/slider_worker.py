@@ -1,4 +1,4 @@
-"""Read a Brilliant panel's physical capacitive strips (any gang count). Default to dry run.
+"""Read a Brilliant panel's physical touch sliders (any gang count). Default to dry run.
 
 Settings come from kiosk.env and overrides.env, read like every other kiosk service.
 Strip 1 is the leftmost.
@@ -8,6 +8,7 @@ Strip 1 is the leftmost.
   SLIDER_GANG_<n>   which gang that wired load is on (default n)
   SLIDER_FEED_<n>   for a light: the wired load that powers its bulbs, switched on when needed.
                     Unset: the wired load is never touched.
+  SLIDER_SLIDE_OFF  0 = sliding all the way down stops at the lowest level; only a tap switches off
   SLIDER_OVERLAY    0 = no on-screen overlay while a strip is used
   SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3,4")
 """
@@ -26,7 +27,9 @@ from slider_output import GestureOutput, LiveOutput
 # Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
 DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3, 4: 4}
 
-INPUT_EVENT = struct.Struct("<IIHHi")  # ARM32 input_event
+# The kernel's input_event in this panel's own layout: 16 bytes on the 32-bit i.MX6, 24 on the
+# 64-bit i350 (its two time fields are 8 bytes each).
+INPUT_EVENT = struct.Struct("llHHi")
 # Recorded on a real panel 2026-11-21: taps drift 17-53 units (lift-off), slides span 650+.
 TAP_SPAN, SLIDE_SPAN = 60, 65
 UPDATE_INTERVAL = 0.065
@@ -266,6 +269,11 @@ def slot_map_for(settings, strips):
     return {order[strip - 1]: strip for strip in strips}
 
 
+def slide_off(settings):
+    """SLIDER_SLIDE_OFF (default on): sliding all the way down switches the light off."""
+    return str(settings.get("SLIDER_SLIDE_OFF", "")).strip().lower() not in slider_overlay.OFF
+
+
 def _checked(wired, strip):
     try:
         wired.level()
@@ -351,7 +359,8 @@ def device_run(apply):
             overlay = slider_overlay.OverlayFeed(slider_overlay.describe(settings, strips), report=say)
             show = overlay.show
             touched = lambda strip: show(strip, "touch")
-        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1), show=show)
+        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1), show=show,
+                                 slide_off=slide_off(settings))
     else:
         loads = MockLoads([0] * max(strips))
     with path.open("rb", buffering=0) as stream:
@@ -383,7 +392,7 @@ def main():
         "--device",
         action="store_true",
         required=True,
-        help="Read the panel capacitive strips",
+        help="Read the panel's touch sliders",
     )
     parser.add_argument(
         "--apply",

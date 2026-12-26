@@ -70,7 +70,7 @@ Tile {
         Repeater {
             model: [-1, 1]
             Rectangle {
-                width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: 12 * Theme.u
+                width: (parent.width - 8 * Theme.u) / 2; height: 44 * Theme.u; radius: Theme.corner(12)
                 color: pm.pressed ? Theme.cardPressed : Theme.track
                 Icon { anchors.centerIn: parent; size: 20; name: modelData < 0 ? "minus" : "plus"; color: t.valid ? Theme.text : Theme.textFaint }
                 MouseArea { id: pm; anchors.fill: parent; enabled: t.box; onClicked: if (!Panel.multi) t.bump(modelData) }

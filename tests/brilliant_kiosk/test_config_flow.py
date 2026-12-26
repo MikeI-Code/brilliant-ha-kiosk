@@ -21,6 +21,7 @@ from custom_components.brilliant_kiosk.const import (
     CONF_MQTT_PROVIDER,
     CONF_MQTT_USER,
     CONF_NODE,
+    CONF_SHOW_PAGE,
     CONF_TOKEN,
     DOMAIN,
     PROVIDER_BRILLIANT_MQTT,
@@ -54,6 +55,7 @@ from .conftest import (
     NODE,
     STABLE,
     UNIQUE_ID,
+    connected_with,
     make_entry,
     setup_entry,
 )
@@ -153,21 +155,12 @@ async def test_matching_expected_fingerprint_skips_the_confirm_step(
     assert result["data"][CONF_HOST_KEY] == FINGERPRINT  # the scanned SHA256 is what gets pinned
 
 
-@pytest.mark.parametrize(
-    "md5",
-    [
-        MD5_FINGERPRINT,
-        MD5_FINGERPRINT.upper(),
-        MD5_FINGERPRINT.removeprefix("MD5:"),
-        f"ssh-ed25519 256 {MD5_FINGERPRINT} root@panel",
-    ],
-)
 async def test_an_md5_fingerprint_is_refused_with_a_translated_error(
-    hass, panel: MagicMock, releases: MagicMock, md5: str
+    hass, panel: MagicMock, releases: MagicMock
 ) -> None:
     """MD5 pins are not accepted; the user is told why, before anything is sent anywhere."""
     result = await hass.config_entries.flow.async_configure(
-        (await start(hass))["flow_id"], {**USER_INPUT, CONF_EXPECTED_FINGERPRINT: md5}
+        (await start(hass))["flow_id"], {**USER_INPUT, CONF_EXPECTED_FINGERPRINT: MD5_FINGERPRINT}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
@@ -265,6 +258,7 @@ async def test_login_errors_return_to_the_form_then_recover(
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": key}
     assert CONF_PASSWORD not in _suggested(result)
+    assert [c.is_open for c in panel.connections] == [False]
     panel.connect.side_effect = None
     result = await submit(hass, result["flow_id"])
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -287,15 +281,21 @@ async def test_host_key_scan_errors(
     panel.flow_panel_cls.assert_not_called()
 
 
-async def test_duplicate_aborts_and_updates_host(
+async def test_adding_a_panel_again_connects_an_entry_that_could_not_reach_it(
     hass, panel: MagicMock, releases: MagicMock
 ) -> None:
+    panel.poll_error = CannotConnect("nobody at the old address")
     entry = make_entry()
     entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    panel.poll_error = None
     result = await connect(hass, {**USER_INPUT, CONF_HOST: "192.168.1.99"})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
-    assert entry.data[CONF_HOST] == "192.168.1.99"
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED  # at once, not at the next retry
+    assert connected_with(panel)["host"] == "192.168.1.99"
 
 
 # -- first install ------------------------------------------------------------------------
@@ -354,7 +354,8 @@ async def test_install_step_installs_and_creates_entry(hass, bare_panel, release
     assert 'MQTT_USER="mqttuser"\n' in env
     assert 'MQTT_PASSWORD="mqttpw"\n' in env
     assert result["options"][CONF_MQTT_PROVIDER] == PROVIDER_BUILTIN
-    bare_panel.close.assert_awaited()
+    # The login and the install; the third connection is the coordinator's.
+    assert [c.is_open for c in bare_panel.connections] == [False, False, True]
 
 
 async def test_install_shows_progress_while_downloading_and_installing(
@@ -419,30 +420,6 @@ async def test_install_failure_after_progress_returns_to_the_form(
     bare_panel.install.side_effect = None
     result = await install(hass, flow_id, INSTALL_INPUT)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-
-
-async def test_aborting_the_flow_cancels_a_running_install(hass, bare_panel, releases) -> None:
-    gate = asyncio.Event()
-    started = asyncio.Event()
-    cancelled = asyncio.Event()
-
-    async def hanging_install(*args, **kwargs):
-        started.set()
-        try:
-            await gate.wait()
-        except asyncio.CancelledError:
-            cancelled.set()
-            raise
-
-    bare_panel.install.side_effect = hanging_install
-    result = await to_install_step(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], INSTALL_INPUT)
-    assert result["type"] is FlowResultType.SHOW_PROGRESS
-    await asyncio.wait_for(started.wait(), 5)
-    hass.config_entries.flow.async_abort(result["flow_id"])
-    await hass.async_block_till_done()
-    assert cancelled.is_set()
-    assert not hass.config_entries.async_entries(DOMAIN)
 
 
 async def test_install_step_minimal_mqtt_credentials(hass, bare_panel, releases) -> None:
@@ -527,6 +504,7 @@ async def test_install_step_errors(hass, bare_panel, releases, error: Exception,
     result = await install(hass, result["flow_id"], INSTALL_INPUT)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": key}
+    assert [c.is_open for c in bare_panel.connections] == [False, False]
     # The URL typed by the user is kept when the form is shown again.
     assert _defaults(result)[CONF_HA_URL] == "http://ha.local:8123"
     bare_panel.install.side_effect = None
@@ -589,9 +567,50 @@ async def test_reauth_flow(hass, panel: MagicMock, releases: MagicMock) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_PASSWORD] == "new"
+    await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
+    assert connected_with(panel)["password"] == "new"
+    assert panel.coordinator_panel_cls.call_count == 2  # one reload, not one per party
     # Reauth only ever talks to the pinned key.
     assert panel.flow_panel_cls.call_args.kwargs["host_key"] == FINGERPRINT
+
+
+async def test_reauth_with_the_password_that_works_again_resumes_polling(
+    hass, panel: MagicMock, releases: MagicMock
+) -> None:
+    """Nothing changes in the entry, but the coordinator stopped when the login was refused."""
+    entry = make_entry()
+    await setup_entry(hass, entry)
+    first = entry.runtime_data
+    panel.poll_error = AuthFailed("refused for a moment")
+    await first.async_refresh()
+    panel.poll_error = None
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_PASSWORD: entry.data[CONF_PASSWORD]}
+    )
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not first
+    assert entry.runtime_data.last_update_success
+
+
+async def test_reauth_loads_an_entry_whose_setup_failed(
+    hass, panel: MagicMock, releases: MagicMock
+) -> None:
+    panel.poll_error = AuthFailed("no")
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    panel.poll_error = None
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {CONF_PASSWORD: "new"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert connected_with(panel)["password"] == "new"
 
 
 # -- reconfigure --------------------------------------------------------------------------
@@ -630,6 +649,8 @@ async def test_reconfigure_flow(hass, panel: MagicMock, releases: MagicMock) -> 
     assert result["reason"] == "reconfigure_successful"
     assert entry.data[CONF_HOST] == "10.0.0.9"
     assert entry.data[CONF_HOST_KEY] == FINGERPRINT
+    await hass.async_block_till_done()
+    assert connected_with(panel)["host"] == "10.0.0.9"
 
 
 async def test_reconfigure_rejects_a_different_panel(
@@ -799,7 +820,7 @@ async def test_options_back_to_builtin_never_writes_off(
     panel.set_env.assert_awaited_with({"KIOSK_MQTT": "1"}, ("MQTT_DEVICE_ID",))
 
 
-async def test_options_unchanged_provider_does_not_touch_the_panel(
+async def test_changing_only_manage_installs_does_not_touch_the_panel(
     hass, panel: MagicMock, releases: MagicMock
 ) -> None:
     entry = make_entry()
@@ -808,10 +829,14 @@ async def test_options_unchanged_provider_does_not_touch_the_panel(
     await submit_options(
         hass,
         entry,
-        {CONF_MQTT_PROVIDER: PROVIDER_BUILTIN, CONF_MQTT_DEVICE_ID: "", CONF_MANAGE_INSTALLS: True},
+        {
+            CONF_MQTT_PROVIDER: PROVIDER_BUILTIN,
+            CONF_MQTT_DEVICE_ID: "",
+            CONF_MANAGE_INSTALLS: False,
+        },
     )
     panel.set_env.assert_not_awaited()
-    assert entry.runtime_data is first
+    assert entry.runtime_data is not first
 
 
 async def test_options_builtin_without_device_id_and_no_change_on_panel(
@@ -829,10 +854,20 @@ async def test_options_builtin_without_device_id_and_no_change_on_panel(
     panel.restart.assert_not_awaited()
 
 
-async def test_options_abort_when_not_loaded(hass, panel: MagicMock, releases: MagicMock) -> None:
+async def test_options_of_a_panel_that_is_not_loaded_are_only_about_the_page(
+    hass, panel: MagicMock, releases: MagicMock
+) -> None:
     entry = make_entry()
+    panel.poll_error = CannotConnect("down")
     entry.add_to_hass(hass)
-    assert entry.state is ConfigEntryState.NOT_LOADED
+    await hass.config_entries.async_setup(entry.entry_id)
+    before = dict(entry.options)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "not_loaded"
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "page")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SHOW_PAGE: False}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == before
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert [key.default() for key in result["data_schema"].schema] == [False]

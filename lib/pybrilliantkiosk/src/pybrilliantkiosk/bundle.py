@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
+import zlib
 from collections.abc import Mapping
 
 from .env import EnvFile, format_value, parse_setup_keys, render_line, validate_setting_key
@@ -43,7 +44,7 @@ def kiosk_env_from_bundle(bundle: bytes, overrides: Mapping[str, str]) -> str:
         with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as tar:
             example = _read_member(tar, EXAMPLE_NAME)
             setup = _read_member(tar, SETUP_NAME)
-    except tarfile.TarError as err:
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as err:  # damaged or cut short
         raise ReleaseError(f"unreadable bundle: {err}") from err
     if example is None:
         raise ReleaseError(f"bundle has no {EXAMPLE_NAME}")

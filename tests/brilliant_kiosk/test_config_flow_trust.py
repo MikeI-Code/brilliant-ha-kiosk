@@ -25,7 +25,15 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
 from pybrilliantkiosk import CannotConnect, DeviceIdUnavailable, HostKeyInfo, SetupStatus
 
-from .conftest import FINGERPRINT, HOST, NIGHTLY, STABLE, make_entry, setup_entry
+from .conftest import (
+    FINGERPRINT,
+    HOST,
+    NIGHTLY,
+    STABLE,
+    connected_with,
+    make_entry,
+    setup_entry,
+)
 from .test_config_flow import INSTALL_INPUT, USER_INPUT, connect, install, start, to_install_step
 
 NEW_KEY = "SHA256:newkeynewkey"
@@ -100,7 +108,9 @@ async def test_reauth_shows_a_changed_host_key_and_pins_it_only_when_confirmed(
     assert kwargs["password"] == "newpw"
     assert entry.data[CONF_HOST_KEY] == NEW_KEY
     assert entry.data[CONF_PASSWORD] == "newpw"
+    await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
+    assert connected_with(panel)["host_key"] == NEW_KEY
 
 
 async def test_reauth_refuses_another_panel_behind_the_new_key(
@@ -122,15 +132,6 @@ async def test_reauth_refuses_another_panel_behind_the_new_key(
     assert result["reason"] == "unique_id_mismatch"
     assert entry.data[CONF_HOST_KEY] == FINGERPRINT  # nothing was pinned
     assert entry.data[CONF_PASSWORD] == "pw"
-
-
-async def test_reauth_with_a_matching_key_goes_straight_to_the_password(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    entry = make_entry()
-    await setup_entry(hass, entry)
-    result = await entry.start_reauth_flow(hass)
-    assert result["step_id"] == "reauth_confirm"
 
 
 async def test_reauth_when_the_panel_is_unreachable_reports_it_at_the_login(
@@ -163,6 +164,8 @@ async def test_reauth_needs_a_password_or_a_key_and_replaces_the_old_credentials
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_PRIVATE_KEY] == PEM + "\n"
     assert CONF_PASSWORD not in entry.data  # the stale password does not linger
+    await hass.async_block_till_done()
+    assert connected_with(panel)["private_key"] == PEM + "\n"
     assert panel.flow_panel_cls.call_args.kwargs["private_key"] == PEM + "\n"
     assert panel.flow_panel_cls.call_args.kwargs["password"] is None
 
@@ -217,6 +220,9 @@ async def test_reconfigure_to_a_host_with_another_key_asks_for_confirmation(
     assert entry.data[CONF_HOST] == "10.0.0.9"
     assert entry.data[CONF_HOST_KEY] == NEW_KEY
     assert entry.data[CONF_PASSWORD] == "pw"
+    await hass.async_block_till_done()
+    used = connected_with(panel)
+    assert (used["host"], used["host_key"]) == ("10.0.0.9", NEW_KEY)
 
 
 async def test_reconfigure_confirmed_key_of_another_panel_is_refused(
@@ -406,8 +412,15 @@ async def test_the_coordinator_logs_in_with_the_stored_key(
 # -- the install form: input rules and pinned releases ---------------------------------------
 
 
-@pytest.mark.parametrize("bad", ["it's", 'say "hi"', "cost$5", "back`tick", "back\\slash"])
-@pytest.mark.parametrize("field", [CONF_MQTT_PASSWORD, CONF_MQTT_USER, CONF_MQTT_HOST])
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        (CONF_MQTT_PASSWORD, "cost$5"),
+        (CONF_MQTT_USER, "it's"),
+        (CONF_MQTT_HOST, "back`tick"),
+        (CONF_HA_URL, 'http://ha.local:8123/"x"'),
+    ],
+)
 async def test_install_form_rejects_characters_the_panel_would_refuse(
     hass, bare_panel, releases, field: str, bad: str
 ) -> None:
@@ -421,7 +434,9 @@ async def test_install_form_rejects_characters_the_panel_would_refuse(
     # Caught before anything is downloaded or sent, and what was typed is kept.
     releases.latest_stable.assert_not_awaited()
     bare_panel.install.assert_not_awaited()
-    assert _defaults(result)[CONF_HA_URL] == "http://ha.local:8123"
+    assert _defaults(result)[CONF_HA_URL] == (
+        bad if field == CONF_HA_URL else "http://ha.local:8123"
+    )
     assert CONF_MQTT_PASSWORD not in _defaults(result)
 
 

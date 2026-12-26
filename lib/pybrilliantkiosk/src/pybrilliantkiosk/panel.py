@@ -23,6 +23,7 @@ from .env import (
     EnvFile,
     drift_keys,
     format_value,
+    mask_values,
     parse_setup_keys,
     reconcile,
     validate_key,
@@ -40,13 +41,13 @@ from .exceptions import (
     PanelError,
     SetupBusy,
     SetupError,
+    UnsupportedPanel,
 )
 from .models import (
     BACKLIGHT_DIR,
     CONFIG_ENV_PATH,
     DISPLAY_STATE_PATH,
     ENV_PATH,
-    OVERRIDE_KEYS,
     OVERRIDES_PATH,
     UNITS,
     VERSION_PATH,
@@ -213,9 +214,8 @@ class _EnvState:
 
     def settings(self, *, mask_secrets: bool) -> dict[str, str]:
         """Effective settings: the reconciled kiosk.env with the overrides applied on top."""
-        base = self.base()[0]
-        values = base.masked_values() if mask_secrets else base.values()
-        return {**values, **self.overrides}
+        values = {**self.base()[0].values(), **self.overrides}
+        return mask_values(values) if mask_secrets else values
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +252,7 @@ def _state_from(sections: Mapping[str, _Section]) -> _EnvState:
     return _EnvState(
         files["config"][0],
         files["running"][0],
-        {k: v for k, v in over.items() if k in OVERRIDE_KEYS},
+        dict(over),
         files["config"][1],
         files["running"][1],
     )
@@ -715,7 +715,7 @@ class Panel:
     async def _abandon(
         self, conn: asyncssh.SSHClientConnection, process: asyncssh.SSHClientProcess[bytes] | None
     ) -> None:
-        """Stop the process of a command that timed out, and free its channel.
+        """Stop the process of a command that timed out or was cancelled, and free its channel.
 
         The process is sent SIGKILL and its channel is closed. When the channel does not finish
         closing within ``_ABANDON_GRACE`` seconds (or kill/close fail) the whole connection is
@@ -761,6 +761,11 @@ class Panel:
         except TimeoutError as err:
             await self._abandon(conn, process)
             raise CannotConnect(f"command timed out on {self.host}") from err
+        except asyncio.CancelledError:
+            # The caller gave up (a reload, a shutdown): the command must not go on unseen, holding
+            # the setup lock. Shielded, so that a second cancel does not stop the clean-up.
+            await asyncio.shield(self._abandon(conn, process))
+            raise
         except (OSError, asyncssh.Error) as err:
             await self._drop(conn)
             raise CannotConnect(f"connection to {self.host} lost: {err}") from err
@@ -795,7 +800,7 @@ class Panel:
         if authorized_keys:
             await self._run(
                 f"cat > {GUARD_DIR}/authorized_keys && chmod 600 {GUARD_DIR}/authorized_keys",
-                stdin=authorized_keys,
+                stdin=authorized_keys.rstrip() + "\n",
             )
         if dropbear:
             await self._run(
@@ -1263,7 +1268,8 @@ class Panel:
         ``size`` is the expected size in bytes, handed to the tool as ``--size``; pass the value
         from a source independent of the download (a pinned release) when there is one, the
         length of ``bundle`` is used otherwise. Raises a :class:`SetupError` subclass for the
-        tool's exit codes.
+        tool's exit codes, and :class:`UnsupportedPanel` (nothing changed) for a bundle from before
+        the i350 port on a panel that is not an i.MX6.
         """
         if not _SHA256_RE.match(sha256):
             raise InvalidArgument("sha256 must be 64 hex characters")
@@ -1315,6 +1321,18 @@ class Panel:
             f"cd {workdir} && m=$(tar -tzf bundle.tar.gz | grep -E '^[^/]+/ha-kiosk-setup$'"
             f' | head -n 1) && [ -n "$m" ] && tar -xzOf bundle.tar.gz "$m" > ha-kiosk-setup'
         )
+        # A bundle from before the i350 port (no ha-kiosk-ui.sh) only runs on the i.MX6 panels
+        # (32-bit ARM). On any other panel its display drop-in stops Brilliant's message_bus, and
+        # with it the wall switch, until the tool's own rollback takes the drop-in away again.
+        probe = await self._run(
+            f'cd {workdir} && case "$(uname -m)" in armv7*) ;; *) tar -tzf bundle.tar.gz'
+            " | grep -qE '^[^/]+/ha-kiosk/ha-kiosk-ui\\.sh$' || echo unsupported ;; esac",
+            check=False,
+        )
+        if probe.stdout.strip() == "unsupported":
+            raise UnsupportedPanel(
+                "this kiosk release only supports the i.MX6 panels; this panel needs a newer one"
+            )
         args = f"install --bundle {remote} --sha256 {expected} --size {size} --detach"
         for name, text, flag in (("env", env, "--env"), ("token", token, "--token")):
             if text is not None:

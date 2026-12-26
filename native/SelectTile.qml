@@ -50,7 +50,7 @@ Tile {
             Rectangle {
                 readonly property bool sel: modelData === t.current
                 width: (chipRow.width - (t.options.length - 1) * chipRow.spacing) / t.options.length
-                height: 44 * Theme.u; radius: 12 * Theme.u
+                height: 44 * Theme.u; radius: Theme.corner(12)
                 color: cm.pressed ? Theme.cardPressed : (sel ? Theme.amberSoft : Theme.track)
                 Label { anchors.centerIn: parent; width: parent.width - 8 * Theme.u; horizontalAlignment: Text.AlignHCenter
                         size: 13; font.weight: sel ? Font.DemiBold : Font.Normal
@@ -63,7 +63,7 @@ Tile {
     Rectangle {
         visible: !t.chips
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.pad }
-        height: 44 * Theme.u; radius: 12 * Theme.u
+        height: 44 * Theme.u; radius: Theme.corner(12)
         color: nm.pressed ? Theme.cardPressed : Theme.amberSoft
         Label { anchors { left: parent.left; right: nextIcon.left; margins: 12 * Theme.u; verticalCenter: parent.verticalCenter }
                 size: 14; font.weight: Font.DemiBold; color: t.unavailable ? Theme.textDim : Theme.amber

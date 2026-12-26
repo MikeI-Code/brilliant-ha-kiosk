@@ -3,6 +3,7 @@
 // tile treats like a tap on the card (e.g. a light toggles), so the whole tile answers taps.
 import QtQuick 2.15
 import "."
+import "Style.mjs" as Style
 
 Rectangle {
     id: bar
@@ -20,10 +21,11 @@ Rectangle {
     signal tapped()
 
     height: 40 * Theme.u + Theme.grow(12)
-    radius: 10 * Theme.u
+    radius: Theme.corner(10)
     color: Theme.track
 
     Rectangle {
+        id: level
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
         width: Math.max(parent.radius * 2, parent.width * bar.shown)
         radius: parent.radius
@@ -31,10 +33,20 @@ Rectangle {
         visible: bar.shown > 0
     }
     Label {
+        id: percent
         anchors { right: parent.right; rightMargin: 10 * Theme.u; verticalCenter: parent.verticalCenter }
         size: 12
         color: Theme.text
         text: Math.round(bar.shown * 100) + "%"
+    }
+    // Where the bar is behind the number, in a color that shows on it, if the bar has the color of the text.
+    Item {
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: level.visible ? level.width : 0
+        clip: true
+        visible: !Qt.colorEqual(ink, Theme.text)
+        readonly property color ink: Style.inkOn(String(bar.fill), String(Theme.text))
+        Label { x: percent.x; y: percent.y; size: 12; color: parent.ink; text: percent.text }
     }
     MouseArea {
         id: drag

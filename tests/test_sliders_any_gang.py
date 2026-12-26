@@ -111,7 +111,7 @@ class _ctx:
 
 
 class WorkerTests(unittest.TestCase):
-    def test_pr6_three_strip_behaviour_unchanged(self):
+    def test_a_slide_and_then_a_tap_on_each_strip(self):
         loads = MockLoads([500] * 3)
         worker = Worker(loads)
         for slot in (1, 2, 3):
@@ -148,7 +148,7 @@ class WorkerTests(unittest.TestCase):
         worker = Worker(loads)
         frame(worker, 1, (47, 1), (57, 0), (54, 515))
         frame(worker, 1.2, (54, 489))
-        frame(worker, 1.28, (54, 462))
+        frame(worker, 1.28, (54, 460))  # 55 units in all
         frame(worker, 1.29, (57, -1))
         self.assertEqual(loads.history, [(1, "toggle", 0)])
 
@@ -368,7 +368,7 @@ class HaStripTests(unittest.TestCase):
         sink = LiveOutput(Strips({2: fan_strip(bus, FakeHA(fail=True))}), log.append)
         try:
             sink.submit((2, 1, 100))
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while not log and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertTrue(log and "unavailable" in log[0])

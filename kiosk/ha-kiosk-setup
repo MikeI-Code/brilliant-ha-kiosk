@@ -13,6 +13,8 @@ lines on stderr, and exits with a documented code (see EXIT below and docs/INTEG
   ha-kiosk-setup rollback     activate the previous version
   ha-kiosk-setup uninstall    remove the kiosk, its code and every secret; keep photos/preferences
   ha-kiosk-setup purge        uninstall and also delete photos and preferences
+                         [--firmware-updates on|keep]   if Brilliant's firmware updates are off: turn
+                         them on again, or leave them off (asked on a terminal; without one they stay off)
   ha-kiosk-setup wait [--timeout SECS]   wait for a --detach job (default 100 s); exit 9 if still running
   ha-kiosk-setup status       JSON status
   ha-kiosk-setup diagnostics  JSON for a bug report: status, recent logs, the panel's loads and the
@@ -48,8 +50,13 @@ HEARTBEAT = "/run/ha-kiosk/heartbeat.json"
 DISCOVERY_TOPICS = f"{VAR}/mqtt-discovery-topics"   # written by the services that publish discovery
 LOCK = "/run/ha-kiosk-setup.lock"
 LOG = f"{VAR}/setup.log"
+UNINSTALLER = "/run/ha-kiosk-uninstall.sh"          # the copy an uninstall runs: it deletes its own folder
 RESULT = "/run/ha-kiosk/setup-result.json"
 JOB = "ha-kiosk-setup-job"
+UPDATER = "update_manager.service"      # Brilliant's firmware updater; "Disable firmware updates" turns it off
+UNITS = "/etc/systemd/system"
+STOCK_UI = "switch_ui_app"
+SCRIPT_SECS = 400                       # install-local.sh: a restart of the message bus is 60-90 s of it
 # What a bug report needs after a failed install, when the kiosk itself may be gone again: a copy of
 # this tool and of brilliant_bus.py, and what was going on at the moment it failed. A copy, not
 # VAR/ha-kiosk-setup: that one marks the kiosk as installed.
@@ -62,25 +69,38 @@ EXIT = {"ok": 0, "error": 1, "usage": 2, "verify": 3, "config": 4,
         "rolled_back": 5, "stock_restored": 6, "not_installed": 7, "busy": 8, "in_progress": 9}
 
 # Settings kiosk.env may contain. Anything else is rejected, so a typo is an error, not a no-op.
+# (Nothing reads MOTION_SCREENSAVER_GRACE any more: a kiosk.env that still has it must not stop an update.)
 KEYS = set("""
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
-HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
+HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS SCREENSAVER_SECS
+NIGHT_LEVEL NIGHT_SCREENSAVER_SECS NIGHT_IDLE_BRIGHTNESS NIGHT_MOTION_SHOWS NIGHT_PHOTO_LEVEL
 MOTION_ENDS_SCREENSAVER MOTION_SCREENSAVER_GRACE
+IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
+NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
-AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
+AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY LOAD_ENTITIES GESTURE_LIGHTS ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+LOAD_NAMES MESH_LIGHTS DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
-INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
+INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO CAPTURE_HIDE_TAB
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL DOORBELL_CAMERAS DOORBELL_MOTION
-DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES PANEL_GROUP ALLOW_MIC ALLOW_CAMERA
-WEATHER_FX SLIDER_DEBUG SLIDER_SLOTS SLIDER_OVERLAY TEXT_SCALE TAB_LABELS
+CAPTURE_UPLOAD_DIR CAPTURE_LIVE_VIEW CAPTURE_LIVE_MAX_SECS CAPTURE_LIVE_FPS CAPTURE_LIVE_QUALITY
+CAPTURE_LIVE_SIZE CAPTURE_LIVE_NOTICE CAPTURE_LIVE_STILL_SECS CAPTURE_LIVE_STILL_MOTION CAPTURE_LIVE_STILL_ALWAYS CAPTURE_LIVE_H264 CAPTURE_LIVE_AUDIO
+CAMERA_LIVE CAMERA_LIVE_ON CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL DOORBELL_CAMERAS DOORBELL_MOTION
+DOORBELL_SECS SECURITY_TAB SECURITY_HIDE_TAB SECURITY_ACCESS SECURITY_DEVICES PANEL_GROUP ALLOW_MIC ALLOW_CAMERA
+WEATHER_FX SLIDER_DEBUG SLIDER_SLOTS SLIDER_SLIDE_OFF SLIDER_OVERLAY TEXT_SCALE TAB_LABELS UI_THEME UI_STYLE
 """.split())
 KEY_PATTERNS = (re.compile(r"GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))"), re.compile(r"SLIDER_(TARGET|GANG|FEED)_[1-9]"))
 SECRET_KEYS = {"MQTT_PASSWORD"}
-BAD_VALUE = re.compile(r'["`$\\\x00-\x1f\x7f]')
+# Control characters include \x80-\x9f, U+2028 and U+2029: Python's str.splitlines() ends a line
+# at three of them, the shell that sources the file does not (see parse_env in ha-kiosk-common.py).
+# U+FFFD stands for bytes that are not text (a damaged file).
+BAD_VALUE = re.compile(r'["`$\\\x00-\x1f\x7f-\x9f\u2028\u2029\ufffd]')
+# What the privacy locks and the security access may be set to. The services take anything else for
+# the restrictive side; here it is an error, so a slip is seen before it is installed.
+YES_NO = ("1", "on", "true", "yes", "0", "off", "false", "no")
+CHOICES = {"ALLOW_MIC": YES_NO, "ALLOW_CAMERA": YES_NO, "SECURITY_ACCESS": ("control", "view", "off")}
 
 
 def log(msg):
@@ -104,7 +124,7 @@ class Fail(Exception):
 def parse_env(text):
     """Strict KEY=value parser. Returns (dict, errors). Never executes anything."""
     out, errors = {}, []
-    for n, raw in enumerate(text.splitlines(), 1):
+    for n, raw in enumerate(text.split("\n"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -132,6 +152,9 @@ def parse_env(text):
             errors.append(f"{k} must be a port number")
     if out.get("KIOSK_MQTT", "1").lower() not in ("1", "0", "on", "off", "true", "false", "yes", "no", "kiosk", ""):
         errors.append("KIOSK_MQTT must be 1, 0 or kiosk")
+    for k, allowed in CHOICES.items():
+        if out.get(k) and out[k].strip().lower() not in allowed:
+            errors.append(f"{k} must be one of {', '.join(allowed)}")
     return out, errors
 
 
@@ -167,7 +190,7 @@ def sh(*cmd, check=True, timeout=110):
 
 def read(path, default=""):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read().strip()
     except OSError:
         return default
@@ -267,6 +290,28 @@ def mqtt_state(state):
 
 
 # ---------- activation ----------
+def run_script(args):
+    """Run a release's install-local.sh and log what it says. Its exit status, or None when it
+    did not finish in time or could not be run at all."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=SCRIPT_SECS)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"install-local.sh: {type(e).__name__}: {e}")
+        return None
+    for line in (r.stdout + r.stderr).splitlines():
+        log(line)
+    return r.returncode
+
+
+def stock_ui():
+    """Start Brilliant's own UI. Whether it runs."""
+    try:
+        sh("systemctl", "enable", "--now", STOCK_UI, check=False)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"{STOCK_UI}: {type(e).__name__}: {e}")
+    return active(STOCK_UI)
+
+
 def activate(version, allow_offline=False):
     """Run the release's install-local.sh with the stored settings, then wait for the UI."""
     rdir = f"{REL}/{version}"
@@ -285,11 +330,9 @@ def activate(version, allow_offline=False):
     except OSError:
         pass
     write(f"{VAR}/state", "activating")
-    r = subprocess.run(args, capture_output=True, text=True, timeout=400)
-    for line in (r.stdout + r.stderr).splitlines():
-        log(line)
-    if r.returncode != 0:
-        return False, "install-local.sh failed"
+    code = run_script(args)
+    if code != 0:
+        return False, "install-local.sh " + ("did not finish" if code is None else "failed")
     # A cold start of the UI takes 10-20 s; give it CHECK_SECS after install-local.sh returns
     # (which can itself take 60-90 s when Brilliant's message bus is restarted).
     ready = time.time()
@@ -312,14 +355,36 @@ def restore_stock():
     """Hand the screen back to Brilliant's UI (code and settings stay)."""
     for script in (f"{ETC}/install-local.sh",) + tuple(f"{REL}/{v}/install-local.sh" for v in reversed(releases())):
         if os.path.isfile(script):
-            r = subprocess.run(["/bin/sh", script, "--uninstall"], capture_output=True, text=True, timeout=400)
-            if r.returncode == 0:
+            if run_script(["/bin/sh", script, "--uninstall"]) == 0:
                 return
-    sh("systemctl", "enable", "--now", "switch_ui_app", check=False)
+    if not stock_ui():
+        log(f"{STOCK_UI} does not run: start it with systemctl enable --now {STOCK_UI}")
 
 
-def switch_to(version, allow_offline):
-    """Activate `version`; on failure go back to the previous one, else to the stock UI."""
+def stored_settings():
+    """What the running version has: {file name: text, or None where there is none}."""
+    out = {}
+    for name, running in (("kiosk.env", f"{ETC}/kiosk.env"), ("token", f"{ETC}/token"),
+                          ("layout.json", f"{ETC}/native/layout.json")):
+        out[name] = next((text for text in (read(f"{CFG}/{name}", None), read(running, None))
+                          if text is not None), None)
+    return out
+
+
+def put_back(settings, going_back):
+    """The settings from before a failed install. A file there was none of goes only when an
+    earlier version runs again; else what was given is kept for the next `enable`."""
+    for name, text in settings.items():
+        path = f"{CFG}/{name}"
+        if text is not None:
+            write_secret(path, text + "\n")
+        elif going_back and os.path.isfile(path):
+            os.remove(path)
+
+
+def switch_to(version, allow_offline, before=None):
+    """Activate `version`; on failure go back to the previous one, else to the stock UI. `before`:
+    the stored_settings() to go back to with it."""
     prev = read(f"{VAR}/current")
     ok, why = activate(version, allow_offline)
     if ok:
@@ -337,7 +402,9 @@ def switch_to(version, allow_offline):
         return
     log(f"{version} did not come up ({why})")
     save_failure(version, why)              # before the rollback replaces what failed
-    if prev and prev != version and os.path.isdir(f"{REL}/{prev}"):
+    going_back = bool(prev and prev != version and os.path.isdir(f"{REL}/{prev}"))
+    put_back(before or {}, going_back)
+    if going_back:
         ok2, why2 = activate(prev, True)
         if ok2:
             write(f"{VAR}/state", "active")
@@ -410,6 +477,7 @@ def cmd_install(a):
     if not os.path.isdir(dest):
         os.replace(src, dest)
     shutil.rmtree(stage, ignore_errors=True)
+    before = stored_settings()
     if env_text is not None:
         write_secret(f"{CFG}/kiosk.env", render_env(env))
     elif not os.path.isfile(f"{CFG}/kiosk.env") and os.path.isfile(f"{ETC}/kiosk.env"):
@@ -426,7 +494,7 @@ def cmd_install(a):
         shutil.copy(a["layout"], f"{CFG}/layout.json")
     restore_keep()
     try:
-        switch_to(version, a.get("allow_offline", False))
+        switch_to(version, a.get("allow_offline", False), before)
     finally:
         prune()
 
@@ -480,6 +548,42 @@ def cmd_rollback(a):
     write(f"{VAR}/previous", cur)
 
 
+def updates_off():
+    """Whether the panel has Brilliant's firmware updater and it is turned off."""
+    return os.path.exists(f"{UNITS}/{UPDATER}") and not os.path.lexists(f"{UNITS}/multi-user.target.wants/{UPDATER}")
+
+
+# The same question is in scripts/uninstall.sh.
+ASK_UPDATES = """
+Brilliant's firmware updates are turned off on this panel. They will stay off after the kiosk is removed.
+
+Turn Brilliant's firmware updates back on?
+  Yes: the panel installs Brilliant's future updates, including security fixes. An update could also remove features.
+  No:  the panel stays on its current firmware. You can turn updates on later.
+
+"""
+ASK_Y_OR_N = "Type y to re-enable firmware updates, or type n to keep them disabled: "
+
+
+def ask_updates(argv, a):
+    """Before an uninstall, on a terminal: Brilliant's updates are off and nothing will show it once
+    the kiosk is gone, so whoever removes it must say whether they stay off: no answer is assumed, and
+    the end of the input removes nothing. The answer joins the options (a detached job has no
+    terminal). Nobody to ask: they stay as they are."""
+    if argv[0] not in ("uninstall", "purge") or "updates" in a or not updates_off() or not sys.stdin.isatty():
+        return
+    print(ASK_UPDATES, end="", file=sys.stderr)
+    while "updates" not in a:
+        print(ASK_Y_OR_N, end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        if not line:
+            raise Fail(EXIT["usage"], "no answer about firmware updates: nothing was removed")
+        answer = {"y": "on", "yes": "on", "n": "keep", "no": "keep"}.get(line.strip().lower())
+        if answer:
+            a["updates"] = answer
+    argv += ["--firmware-updates", a["updates"]]
+
+
 def cmd_uninstall(a, purge=False):
     mqtt_state("not_installed")
     keep_photos = not purge and os.path.isdir(f"{ETC}/photos")
@@ -493,14 +597,19 @@ def cmd_uninstall(a, purge=False):
     script = next((s for s in [f"{ETC}/install-local.sh"] + [f"{REL}/{v}/install-local.sh" for v in releases()]
                    if os.path.isfile(s)), None)
     if script:
-        tmp = "/run/ha-kiosk-uninstall.sh"
-        shutil.copy(script, tmp)            # it deletes the folder it lives in
-        r = subprocess.run(["/bin/sh", tmp, "--uninstall", "--purge"], capture_output=True, text=True, timeout=400)
-        for line in (r.stdout + r.stderr).splitlines():
-            log(line)
-        os.remove(tmp)
+        shutil.copy(script, UNINSTALLER)
+        done = run_script(["/bin/sh", UNINSTALLER, "--uninstall", "--purge"]) == 0
+        os.remove(UNINSTALLER)
     else:
-        sh("systemctl", "enable", "--now", "switch_ui_app", check=False)
+        done = False
+    if not done and not stock_ui():     # nothing more is removed: this tool has to stay to try again
+        raise Fail(EXIT["error"], f"Brilliant's UI did not start; not uninstalled. On the panel: "
+                                  f"systemctl enable --now {STOCK_UI}, then uninstall again")
+    if updates_off():
+        if a.get("updates") == "on":
+            sh("systemctl", "enable", "--now", UPDATER, check=False)
+        log("Brilliant's firmware updates " + (f"are off. To turn them on: systemctl enable --now {UPDATER}"
+                                               if updates_off() else "are on again"))
     for path in (ETC, VAR):
         shutil.rmtree(path, ignore_errors=True)
     if purge or (os.path.isdir(KEEP) and not os.listdir(KEEP)):
@@ -513,7 +622,8 @@ def cmd_uninstall(a, purge=False):
 
 
 def secrets_present():
-    paths = [f"{ETC}/token", f"{ETC}/kiosk.env", f"{CFG}/token", f"{CFG}/kiosk.env"]
+    paths = [f"{ETC}/token", f"{ETC}/kiosk.env", f"{CFG}/token", f"{CFG}/kiosk.env",
+             f"{VAR}/capture-live-secret"]      # the live view's stream secret (ha-kiosk-capture.py)
     return [p for p in paths if os.path.exists(p)]
 
 
@@ -565,7 +675,7 @@ LOG_UNITS = ("ha-kiosk", "ha-kiosk-bridge", "ha-kiosk-display", "ha-kiosk-slider
 LOG_LINES = 60                              # per service, so a chatty one can't push out the others
 # Settings whose values name a person's home, network or login. Lists are split at commas.
 PRIVATE_KEYS = re.compile(r"HA_URL|MQTT_(HOST|USER|BASE|DEVICE_ID)|PANEL_GROUP|SECURITY_DEVICES|HA_PHOTO_FOLDER|"
-                          r"VOICE_NAME|SLIDER_(TARGET|FEED)_[1-9]")
+                          r"VOICE_NAME|SLIDER_(TARGET|FEED)_[1-9]|LOAD_NAMES")
 COMMON_WORDS = {"admin", "brilliant", "brilliant_kiosk", "homeassistant", "kiosk", "light", "load", "mqtt", "off",
                 "panel", "root", "switch", "user"}      # hiding these would only garble the logs
 HIDDEN = "**redacted**"
@@ -593,7 +703,7 @@ def redactor(names=()):
     (the panel's room and loads, as Brilliant calls them).
     """
     secrets, private = set(), set(names)
-    for path in (f"{CFG}/kiosk.env", f"{ETC}/kiosk.env"):
+    for path in (f"{CFG}/kiosk.env", f"{ETC}/kiosk.env", f"{VAR}/overrides.env"):
         for k, v in parse_env(read(path))[0].items():
             if k in SECRET_KEYS:
                 secrets.add(v)
@@ -730,7 +840,7 @@ def parse_args(argv):
     cmd, a, i = argv[0], {}, 1
     flags = {"--allow-offline": "allow_offline", "--token-stdin": "token_stdin", "--detach": "detach"}
     opts = {"--bundle": "bundle", "--sha256": "sha256", "--size": "size", "--env": "env",
-            "--token": "token", "--layout": "layout", "--timeout": "timeout"}
+            "--token": "token", "--layout": "layout", "--timeout": "timeout", "--firmware-updates": "updates"}
     while i < len(argv):
         if argv[i] in flags:
             a[flags[argv[i]]] = True
@@ -744,6 +854,8 @@ def parse_args(argv):
         i += 1
     if a.get("env") == "-" and a.get("token_stdin"):
         raise Fail(EXIT["usage"], "--env - and --token-stdin cannot both read stdin")
+    if a.get("updates", "keep") not in ("on", "keep"):
+        raise Fail(EXIT["usage"], "--firmware-updates is on or keep")
     return cmd, a
 
 
@@ -781,6 +893,7 @@ def main(argv):
             raise Fail(EXIT["usage"], "run as root")
         if job_running() and not os.environ.get("HA_KIOSK_SETUP_JOB"):
             raise Fail(EXIT["busy"], "a background ha-kiosk-setup job is running (use wait)")
+        ask_updates(argv, a)
         if a.get("detach"):
             return detach(argv, a)
         import fcntl

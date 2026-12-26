@@ -43,7 +43,7 @@ if [ -n "$GROUP" ]; then
     else echo "note: group $GROUP has no .private/$GROUP.group.env (panel settings only)"; fi
     echo "group: $GROUP"
 fi
-isdeny() { case "$(echo "$1" | tr 'A-Z' 'a-z')" in 0|off|false|no) return 0 ;; esac; return 1; }
+isdeny() { case "$(echo "$1" | tr 'A-Z' 'a-z')" in ''|1|on|true|yes) return 1 ;; esac; return 0; }   # denied() in ha-kiosk-common.py
 MIC_DENY=0; CAM_DENY=0
 for f in "$PRIVATE/kiosk.env" $GROUPENV $PANELENV; do
     for v in $(sed -n 's/^ALLOW_MIC=//p' "$f" | clean); do isdeny "$v" && MIC_DENY=1; done

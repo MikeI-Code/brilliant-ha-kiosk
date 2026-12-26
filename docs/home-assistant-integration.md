@@ -25,6 +25,8 @@ A Brilliant panel is a wall light switch with a touchscreen. This project replac
 touchscreen app with a native Home Assistant UI (the *kiosk*), installed and kept up to date by
 an on-panel tool, `ha-kiosk-setup`. The integration is the Home Assistant side of that tool:
 
+* **See all panels on one page**: *Brilliant Panels* in the sidebar draws every panel with its lights and
+  opens its settings and its look ([manual](MANUAL.md#brilliant-panels-pages)). You can hide it in the options.
 * **Monitor** each panel: kiosk version, install state, memory, load, and whether each kiosk
   service is running.
 * **Change settings** (`kiosk.env`) from automations, scripts and the UI, safely: values are
@@ -106,10 +108,12 @@ Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name
 ## Removal
 
 1. **Settings, Devices & services, Brilliant Kiosk**, three-dot menu of the panel,
-   **Delete**. This removes the panel's device and entities and any repair issues of that panel.
+   **Delete**. This removes the panel's device and entities and any repair issues of that panel. The
+   *Brilliant Panels* page stays until you delete the integration itself and restart Home Assistant.
 2. The kiosk on the panel is **not** removed: deleting the entry only stops Home Assistant managing
    it. To remove the kiosk too, run the **Uninstall** (`ha-kiosk-setup uninstall` or
    `scripts/uninstall.sh`, see the [manual, section 8](MANUAL.md#8-maintenance)) before or after.
+   **Disable firmware updates** stays as it was set on the panel; uninstalling the kiosk asks about it.
 3. Marketplace or HACS installs: remove the integration there and restart Home Assistant. Manual
    installs: delete `custom_components/brilliant_kiosk/`.
 
@@ -139,6 +143,7 @@ presents another key works the same way.
 | MQTT provider | `Built-in kiosk MQTT` (`KIOSK_MQTT=1`, the default) or `brilliant-mqtt` (`KIOSK_MQTT=kiosk`). MQTT is never switched off. Changing it writes `KIOSK_MQTT` on the panel and restarts the bridge. If that fails, a repair issue offers to try again, the integration keeps using the provider the panel actually runs (no reload for the refused one), and every poll compares the panel with the option: a disagreement (a failed change, or an edit on the panel) raises the repair, agreement clears it. |
 | brilliant-mqtt device id | Required for `brilliant-mqtt` (`MQTT_DEVICE_ID`); this panel's device is linked to that MQTT device. |
 | Manage installs | Allow installing, updating and rolling back the kiosk from Home Assistant. Off by default when brilliant-mqtt manages the panel. |
+| Show Brilliant Panels in the sidebar | On by default. The [*Brilliant Panels* page](MANUAL.md#brilliant-panels-pages) for administrators. It comes by itself, also before you add a panel. There is one page for all panels, so changing this for one panel changes it for all. Nothing on the panels changes. |
 
 The **Release channel** select entity (stable or nightly) chooses which releases the update
 entity offers and whether a nightly may be installed (see [Data update](#data-update)). On first
@@ -226,7 +231,10 @@ Merges settings into the panel's `kiosk.env`, atomically, and keeps comments and
 option, so change them in the panel's options (Configure), which keeps the options and the panel
 in step and never switches MQTT off. Runtime overrides (the switches published by the
 kiosk) win over `kiosk.env`, so every override for a key you set or delete is purged; the change
-is evaluated against what the panel effectively uses. If the panel's running copy of
+is evaluated against what the panel effectively uses. With a `pybrilliantkiosk` newer than 0.1.8
+this covers every setting a panel's entities can set; 0.1.8 only knows the Screensaver, Night mode,
+Motion wake and Smart dimming switches and Day brightness, and a value set from another entity
+stays in force there. If the panel's running copy of
 `/etc/ha-kiosk/kiosk.env` contains a value that cannot be written safely (for example a hand-edited
 `HA_URL` with a `$`), the action **fails naming the keys** and writes nothing: such a line is never
 rewritten and never replaced by the saved value. Fix it on the panel, or set that key explicitly in
@@ -247,8 +255,8 @@ data:
 
 ### `brilliant_kiosk.get_env`: read settings (response)
 
-Returns `{"env": {...}}`: the effective settings (`kiosk.env` with runtime overrides applied,
-secrets masked).
+Returns `{"env": {...}}`: the effective settings (`kiosk.env` with the runtime overrides named
+under `set_env` above applied, secrets masked).
 
 ```yaml
 action: brilliant_kiosk.get_env
@@ -280,10 +288,11 @@ response_variable: bus
 Returns `{"logs": "<text>"}`, the last journal lines of one kiosk service, **redacted** before they
 leave Home Assistant: the panel's address, node and device ids and logins (and the values of
 settings that name them) are replaced by `**REDACTED**` exactly as in the diagnostics, and so is
-anything that looks like a secret: values assigned to `password`, `token`, `secret`, `api_key` or
-`Authorization`, `Bearer` tokens, JSON web tokens (a Home Assistant long-lived access token is
-one) and any 32+ character run of key-like characters. This is a best-effort scrub of free text,
-not a guarantee: read a log before you share it.
+anything that looks like a secret: values assigned to a name that ends in `password`, `token`,
+`secret`, `api_key` or `Authorization` (`MQTT_PASSWORD=...`, `"access_token": "..."`), the login in
+an address such as `mqtt://user:password@broker`, `Bearer` tokens, JSON web tokens (a Home
+Assistant long-lived access token is one) and any 32+ character run of key-like characters. This is
+a best-effort scrub of free text, not a guarantee: read a log before you share it.
 
 | Field | Description |
 |---|---|
@@ -628,6 +637,13 @@ Brilliant Control panels (single-gang, no physical slider) running Brilliant OS 
 firmware versions may work but are untested; see the
 [manual's troubleshooting section](MANUAL.md#9-troubleshooting). Panels are reached over the network, so no extra
 hardware or adapter is needed.
+
+The newer i350 panels (hostname `brilliant-i350`) need a kiosk release with the i350 port, which
+so far is on the nightly channel only. The install dialog installs the latest *stable* release,
+and the stable releases up to v1.7.3 do not run on an i350: their install stops Brilliant's own
+services, and with them the wall switch, until it is rolled back. On an i350, untick
+**Install the kiosk now**, install the nightly by hand ([manual](MANUAL.md#24-install)) and set
+the panel's **Release channel** to **Nightly**.
 
 ## Supported functions
 

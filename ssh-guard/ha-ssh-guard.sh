@@ -25,10 +25,13 @@ LOG() { logger -t ha-ssh-guard "$*" 2>/dev/null; }
     chmod 700 "$ROOT_HOME/.ssh" 2>/dev/null
     AK="$ROOT_HOME/.ssh/authorized_keys"
     [ -f "$AK" ] || : > "$AK" 2>/dev/null
-    while IFS= read -r line; do
+    # The last line counts too when no newline ends it.
+    while IFS= read -r line || [ -n "$line" ]; do
       [ -n "$line" ] || continue
       case "$line" in \#*) continue ;; esac
       if ! grep -qxF "$line" "$AK" 2>/dev/null; then
+        # End an unfinished last line first, or the new key would be glued to the one there.
+        [ -z "$(tail -c 1 "$AK" 2>/dev/null)" ] || echo >> "$AK" 2>/dev/null
         printf '%s\n' "$line" >> "$AK" 2>/dev/null && LOG "added SSH key to root authorized_keys"
       fi
     done < "$GUARD_DIR/authorized_keys"

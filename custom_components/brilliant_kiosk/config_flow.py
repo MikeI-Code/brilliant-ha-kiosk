@@ -35,6 +35,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from pybrilliantkiosk import (
     AuthFailed,
     CannotConnect,
@@ -70,6 +71,7 @@ from .const import (
     CONF_NEW_HOST_KEY,
     CONF_NODE,
     CONF_PRIVATE_KEY,
+    CONF_SHOW_PAGE,
     CONF_TOKEN,
     DEFAULT_MQTT_PORT,
     DEFAULT_PORT,
@@ -87,6 +89,7 @@ from .const import (
 )
 from .errors import InstallRefused
 from .install import async_fetch_bundle
+from .sidebar import async_choose_page, async_page_chosen, async_setup_page
 
 _LOGGER = logging.getLogger(__name__)
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -334,6 +337,34 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         if task is not None and not task.done():
             task.cancel()
 
+    # -- a panel that is already added --------------------------------------------------
+
+    @callback
+    def _abort_if_added(
+        self, entry: ConfigEntry[Any] | None, address: dict[str, Any] | None
+    ) -> None:
+        """Abort for a panel that is already added (as ``entry``), after storing its ``address``.
+
+        A loaded entry is reloaded by its own update listener, so Home Assistant is asked to do it
+        only for an entry that has none (its setup is being retried).
+        """
+        self._abort_if_unique_id_configured(
+            address, reload_on_update=entry is None or not entry.update_listeners
+        )
+
+    @callback
+    def _store_and_reload(self, entry: ConfigEntry[Any], data: dict[str, Any]) -> ConfigFlowResult:
+        """Store new connection data, connect with it, and finish the flow.
+
+        The update listener of a loaded entry reloads it when the data changed. Without a listener
+        (the setup failed), or with the same data (the old password is accepted again, but polling
+        stopped when it was refused), the reload is started here.
+        """
+        changed = self.hass.config_entries.async_update_entry(entry, data=data)
+        if not (changed and entry.update_listeners):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_update_and_abort(entry)
+
     # -- discovery ----------------------------------------------------------------------
 
     async def async_step_mqtt(self, discovery_info: MqttServiceInfo) -> ConfigFlowResult:
@@ -344,6 +375,7 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         switched off or fails to start: a stale message must not make a panel pop up as new, and
         such a panel is added by hand (the flow can install the kiosk on it then).
         """
+        await async_setup_page(self.hass)
         parts = discovery_info.topic.split("/")
         if len(parts) < 3 or not parts[1]:
             return self.async_abort(reason="unknown")
@@ -356,6 +388,15 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered_node = parts[1]
         self.context["title_placeholders"] = {"name": parts[1]}
         return await self.async_step_user()
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A Brilliant panel is on the network, with or without the kiosk: show the page.
+
+        Brilliant's own software announces it. The panel is not offered here: without the kiosk
+        nobody can say yet whether its owner opened SSH, and with it MQTT offers it by its room.
+        """
+        await async_setup_page(self.hass)
+        return self.async_abort(reason="seen_on_network")
 
     async def _async_discovery_message(self, discovery_info: MqttServiceInfo) -> ConfigFlowResult:
         """A kiosk's retained ``<base>/<node>/discovery``: JSON with state, host, id and room.
@@ -374,11 +415,11 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         ):
             if flow["flow_id"] != self.flow_id and not flow["context"].get("prefilled"):
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
-        await self.async_set_unique_id(node)
+        added = await self.async_set_unique_id(node)
         # A panel that is already added but now reports a different address (DHCP) gets its
         # stored host updated and the entry reloaded. Safe: the connection still has to present
         # the pinned SSH host key, so a wrong or spoofed address cannot be used.
-        self._abort_if_unique_id_configured(updates={CONF_HOST: found.host} if found.host else None)
+        self._abort_if_added(added, {CONF_HOST: found.host} if found.host else None)
         if found.state != KIOSK_STATE_ACTIVE:
             return self.async_abort(reason="kiosk_not_active")
         self._discovered_node = node
@@ -487,9 +528,9 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         self._room = probe.room or self._room
         if self._discovered_node is not None and probe.node != self._discovered_node:
             return self.async_abort(reason="unique_id_mismatch")
-        await self.async_set_unique_id(probe.node)
-        self._abort_if_unique_id_configured(
-            updates={CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
+        added = await self.async_set_unique_id(probe.node)
+        self._abort_if_added(
+            added, {CONF_HOST: user_input[CONF_HOST], CONF_PORT: user_input[CONF_PORT]}
         )
         # A version 1 entry that is not converted yet has the host key as its unique id.
         for existing in self._async_current_entries(include_ignore=False):
@@ -757,9 +798,8 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
                         for k, v in entry.data.items()
                         if k not in (CONF_PASSWORD, CONF_PRIVATE_KEY)
                     }
-                    return self.async_update_reload_and_abort(
-                        entry,
-                        data={**data, **credentials, CONF_HOST_KEY: probe.fingerprint},
+                    return self._store_and_reload(
+                        entry, {**data, **credentials, CONF_HOST_KEY: probe.fingerprint}
                     )
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -850,9 +890,9 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._reconfigure_failed(entry, {"base": "unknown"})
         if self._node_mismatch(entry, probe):
             return self.async_abort(reason="unique_id_mismatch")
-        return self.async_update_reload_and_abort(
+        return self._store_and_reload(
             entry,
-            data_updates={CONF_HOST: host, CONF_PORT: port, CONF_HOST_KEY: probe.fingerprint},
+            {**entry.data, CONF_HOST: host, CONF_PORT: port, CONF_HOST_KEY: probe.fingerprint},
         )
 
     def _reconfigure_failed(
@@ -866,21 +906,22 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(config_entry: BrilliantKioskConfigEntry) -> OptionsFlow:
-        """Options: MQTT provider and install management."""
+        """Options: MQTT provider, install management, and the page in the sidebar."""
         return BrilliantKioskOptionsFlow()
 
 
 class BrilliantKioskOptionsFlow(OptionsFlow):
-    """Choose the panel's MQTT provider and whether this integration manages installs.
+    """Choose the panel's MQTT provider, whether this integration manages installs, and the page.
 
-    The flow only validates and stores; the update listener applies the provider on the panel.
+    The flow only validates and stores; the update listener applies the provider on the panel. The
+    page is one for all panels: that choice is not among the options of this one (sidebar.py).
     """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and store the options."""
         entry: BrilliantKioskConfigEntry = self.config_entry
         if entry.state is not ConfigEntryState.LOADED:
-            return self.async_abort(reason="not_loaded")
+            return await self.async_step_page()
         errors: dict[str, str] = {}
         options = entry.options
         if user_input is not None:
@@ -889,6 +930,7 @@ class BrilliantKioskOptionsFlow(OptionsFlow):
             if provider == PROVIDER_BRILLIANT_MQTT and not _DEVICE_ID_RE.match(device_id):
                 errors[CONF_MQTT_DEVICE_ID] = "device_id_required"
             else:
+                await async_choose_page(self.hass, user_input[CONF_SHOW_PAGE])
                 return self.async_create_entry(
                     data={
                         **options,
@@ -917,7 +959,20 @@ class BrilliantKioskOptionsFlow(OptionsFlow):
                         CONF_MANAGE_INSTALLS,
                         default=options.get(CONF_MANAGE_INSTALLS, provider_now == PROVIDER_BUILTIN),
                     ): bool,
+                    probatio.Required(CONF_SHOW_PAGE, default=async_page_chosen(self.hass)): bool,
                 }
             ),
             errors=errors,
+        )
+
+    async def async_step_page(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """While the panel is not connected: the one choice that does not need it."""
+        if user_input is not None:
+            await async_choose_page(self.hass, user_input[CONF_SHOW_PAGE])
+            return self.async_create_entry(data=dict(self.config_entry.options))
+        return self.async_show_form(
+            step_id="page",
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_SHOW_PAGE, default=async_page_chosen(self.hass)): bool}
+            ),
         )

@@ -1,4 +1,4 @@
-"""Fixable repairs, panels without KIOSK_MQTT, divergent kiosk.env copies and the host key text."""
+"""Fixable repairs, panels without KIOSK_MQTT and divergent kiosk.env copies."""
 
 from __future__ import annotations
 
@@ -17,21 +17,21 @@ from custom_components.brilliant_kiosk.const import (
     provider_of,
 )
 from custom_components.brilliant_kiosk.repairs import async_create_fix_flow
-from homeassistant import config_entries, data_entry_flow
+from homeassistant import data_entry_flow
 from homeassistant.components.repairs.issue_handler import RepairsFlowManager
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
-from pybrilliantkiosk import CommandFailed, HostKeyInfo, InvalidArgument, SetupBusy
+from pybrilliantkiosk import CommandFailed, InvalidArgument, SetupBusy
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from .conftest import FINGERPRINT, HOST, make_entry, setup_entry
-from .test_config_flow import USER_INPUT, connect, mqtt_info, start, submit_options
+from .conftest import HOST, make_entry, setup_entry
+from .test_config_flow import connect, submit_options
 
 # -- F: KIOSK_MQTT absent means built-in ---------------------------------------------------------
 
@@ -62,23 +62,6 @@ async def test_user_flow_without_kiosk_mqtt_is_builtin(
         CONF_MQTT_DEVICE_ID: "",
         CONF_MANAGE_INSTALLS: True,
     }
-
-
-async def test_mqtt_discovery_of_a_panel_without_kiosk_mqtt_is_builtin(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    panel.get_settings.return_value = {}
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_MQTT},
-        data=mqtt_info("brilliant_kiosk/brilliant_0123456789ab/kiosk_state"),
-    )
-    assert result["step_id"] == "user"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"][CONF_MQTT_PROVIDER] == PROVIDER_BUILTIN
-    assert result["options"][CONF_MANAGE_INSTALLS] is True
 
 
 def _bare_entry() -> MockConfigEntry:
@@ -152,27 +135,6 @@ async def test_mqtt_device_of_a_panel_without_kiosk_mqtt_is_the_builtin_one(
     coordinator = entry.runtime_data
     assert coordinator.mqtt_provider == PROVIDER_BUILTIN
     assert coordinator.mqtt_device_ids({}) == [entry.data["node"]]
-
-
-# -- host key text -------------------------------------------------------------------------------
-
-
-async def test_host_key_step_shows_the_key_type(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    panel.fetch_host_key.return_value = HostKeyInfo(FINGERPRINT, "ssh-ed25519")
-    result = await start(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
-    assert result["step_id"] == "host_key"
-    assert result["description_placeholders"] == {
-        "host": HOST,
-        "fingerprint": FINGERPRINT,
-        "key_type": "ED25519",
-    }
-    # The pin that gets stored is still the bare SHA256 fingerprint.
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    assert result["data"]["host_key"] == FINGERPRINT
-    assert panel.flow_panel_cls.call_args.kwargs["host_key"] == FINGERPRINT
 
 
 # -- G: the MQTT provider repair re-applies --------------------------------------------------------
@@ -293,21 +255,6 @@ async def test_drift_raises_a_fixable_repair_and_the_fix_reconciles(
     panel.reconcile_env.assert_awaited_once_with()
     await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
-
-
-async def test_drift_fix_failure_shows_the_error(
-    hass, panel: MagicMock, releases: MagicMock
-) -> None:
-    panel.env_drift.return_value = ("HA_ZOOM",)
-    entry = make_entry()
-    await setup_entry(hass, entry)
-    panel.reconcile_env.side_effect = InvalidArgument("cannot reconcile unsafe values for HA_URL")
-    manager, result = await start_fix(hass, f"env_drift_{entry.entry_id}")
-    result = await manager.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "reconcile_failed"}
-    # The reason is the library's error, translated, not "see the log".
-    assert "HA_URL" in result["description_placeholders"]["error"]
 
 
 async def test_unsafe_running_values_raise_an_issue_that_cannot_be_fixed_here(

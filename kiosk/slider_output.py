@@ -8,8 +8,9 @@ from strips import BusLost
 
 
 class GestureOutput:
-    def __init__(self, loads, show=None):
+    def __init__(self, loads, show=None, slide_off=True):
         self.loads = loads
+        self.slide_off = slide_off  # SLIDER_SLIDE_OFF
         # The on-screen strip overlay (slider_overlay.py), if any.
         self.show = show if show is not None else (lambda strip, kind, level=None: None)
         self.anchors = {}
@@ -29,8 +30,9 @@ class GestureOutput:
         if start == 0 and delta <= 0 and last is None:
             return  # sliding down on a light that is off must not turn it on
         value = int(round(start + delta * maximum / 1000.0))
-        # Below 1% is the bottom of the strip: off. A dimmer or light has no useful level there.
-        value = 0 if value < max(1, maximum // 100) else min(maximum, value)
+        # Below 1% is the bottom of the strip: off, or the lowest level if only a tap may switch off.
+        lowest = max(1, maximum // 100)
+        value = min(maximum, value) if value >= lowest else 0 if self.slide_off else lowest
         if value != last:
             self.show(slot, "slide", int(round(value * 1000.0 / maximum)))
             self.loads.set_level(slot, value)
@@ -38,8 +40,8 @@ class GestureOutput:
 
 
 class LiveOutput:
-    def __init__(self, loads, report=print, fatal=None, show=None):
-        self.output = GestureOutput(loads, show)
+    def __init__(self, loads, report=print, fatal=None, show=None, slide_off=True):
+        self.output = GestureOutput(loads, show, slide_off)
         self.report = report
         self.fatal = fatal  # called when output cannot continue; the service exits and restarts
         self.pending = deque()

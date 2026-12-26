@@ -5,7 +5,7 @@
 // Tap ✕ or leave it 2 min (idle) to close.
 import QtQuick 2.15
 import "."
-import "WeatherNote.js" as WeatherNote
+import "WeatherNote.mjs" as WeatherNote
 
 Rectangle {
     id: wp
@@ -18,6 +18,7 @@ Rectangle {
     property int openDay: -1              // 7-day row expanded to show its detail; -1 = none
     signal closed()
     color: Theme.bg
+    readonly property var ink: sky.mode !== "off" ? Theme.over : Theme    // of what stands on the sky
 
     readonly property var condIcon: ({
         "clear-night": "weather-night", "cloudy": "weather-cloudy", "exceptional": "alert-circle-outline",
@@ -98,7 +99,9 @@ Rectangle {
     // main.qml sets the entity after this page has loaded, so there is nothing to fetch before that.
     onWeatherEntityChanged: if (weatherEntity) load()
 
+    GradientFill { anchors.fill: parent; visible: sky.mode === "off" && colors.length > 1; colors: Theme.style.colors; angle: Theme.style.angle }
     Sky {
+        id: sky
         anchors.fill: parent
         radius: 0
         fxSize: 1.8
@@ -116,7 +119,7 @@ Rectangle {
         property string sub: ""
         property real arrow: -1            // wind bearing (degrees it comes FROM)
         width: (body.width - 2 * Theme.gap) / 3; height: 74 * Theme.u
-        Rectangle { anchors.fill: parent; radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Math.max(1, Theme.u * 0.5) }
+        Rectangle { anchors.fill: parent; radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Theme.line }
         Column {
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 * Theme.u }
             spacing: 2 * Theme.u
@@ -148,17 +151,17 @@ Rectangle {
                 Column {
                     id: nowCol
                     spacing: 2 * Theme.u
-                    Label { size: 15; color: Theme.textDim
+                    Label { size: 15; color: wp.ink.textDim
                             text: wp.h ? WeatherNote.hourText(new Date(wp.h.datetime)) + " forecast" : "Now" }
                     Row {
                         spacing: 10 * Theme.u
-                        Icon { size: 46; color: Theme.amber; anchors.verticalCenter: parent.verticalCenter
+                        Icon { size: 46; color: wp.ink.amber; anchors.verticalCenter: parent.verticalCenter
                                name: wp.condIcon[wp.h ? wp.h.condition : (wp.w ? wp.w.state : "")] || "weather-cloudy" }
-                        Label { size: 64; font.weight: Font.Light
+                        Label { size: 64; font.weight: Font.Light; color: wp.ink.text
                                 text: { var t = wp.h ? wp.h.temperature : wp.a("temperature"); return t !== undefined ? Math.round(t) + "°" : "--"; } }
                     }
-                    Label { size: 20; text: wp.cond(wp.h ? wp.h.condition : (wp.w ? wp.w.state : "")) }
-                    Label { size: 15; color: Theme.text; visible: wp.note !== "" && !wp.h; text: wp.note }
+                    Label { size: 20; color: wp.ink.text; text: wp.cond(wp.h ? wp.h.condition : (wp.w ? wp.w.state : "")) }
+                    Label { size: 15; color: wp.ink.text; visible: wp.note !== "" && !wp.h; text: wp.note }
                 }
             }
 
@@ -182,15 +185,15 @@ Rectangle {
                        sub: wp.sun ? "Sunset " + wp.clock(wp.sun.attributes.next_setting) : "" }
                 Stat { icon: wp.moon.icon; title: "Moon"; value: wp.moon.lit + "%"; sub: wp.moon.name }
             }
-            Label { visible: wp.daylight !== ""; size: 12; color: Theme.textDim; leftPadding: 4 * Theme.u
+            Label { visible: wp.daylight !== ""; size: 12; color: wp.ink.textDim; leftPadding: 4 * Theme.u
                     text: "Daylight " + wp.daylight }
 
             // 24-hour chart: temperature line + rain-chance bars. Drag along it to preview the sky.
             Rectangle {
                 width: body.width; height: 150 * Theme.u
-                radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Math.max(1, Theme.u * 0.5)
+                radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Theme.line
                 visible: wp.hourly.length > 1
-                Label { x: 12 * Theme.u; y: 8 * Theme.u; size: 12; color: Theme.textDim; text: "NEXT 24 HOURS · drag to preview the sky" }
+                Label { x: 12 * Theme.u; y: 8 * Theme.u; size: 12; color: Theme.textDim; text: "NEXT 24 HOURS · drag to preview " + (sky.mode === "off" ? "an hour" : "the sky") }
                 Canvas {
                     id: chart
                     anchors { fill: parent; topMargin: 30 * Theme.u; bottomMargin: 22 * Theme.u; leftMargin: 14 * Theme.u; rightMargin: 14 * Theme.u }
@@ -199,6 +202,7 @@ Rectangle {
                     onPtsChanged: requestPaint()
                     onMarkChanged: requestPaint()
                     onWidthChanged: requestPaint()
+                    Connections { target: Theme; function onStyleChanged() { chart.requestPaint(); } }
                     function xAt(i) { return pts.length > 1 ? i * width / (pts.length - 1) : 0; }
                     onPaint: {
                         var c = getContext("2d"); c.reset();
@@ -208,22 +212,22 @@ Rectangle {
                         if (hi - lo < 4) { hi += 2; lo -= 2; }
                         var top = 16 * Theme.u, bot = height - 4 * Theme.u;
                         var yAt = function (t) { return bot - (t - lo) / (hi - lo) * (bot - top); };
-                        c.fillStyle = "#3a5e8a";                         // rain-chance bars
+                        c.fillStyle = Theme.rain;                        // rain-chance bars
                         var bw = Math.max(2, width / n * 0.55);
                         for (i = 0; i < n; i++) {
                             var pp = d[i].precipitation_probability || 0;
                             if (pp > 0) c.fillRect(xAt(i) - bw / 2, height - pp / 100 * height * 0.6, bw, pp / 100 * height * 0.6);
                         }
-                        c.strokeStyle = "#f5b54a"; c.lineWidth = 2 * Theme.u; c.beginPath();   // temperature
+                        c.strokeStyle = Theme.amber; c.lineWidth = 2 * Theme.u; c.beginPath();   // temperature
                         for (i = 0; i < n; i++) { if (i) c.lineTo(xAt(i), yAt(d[i].temperature)); else c.moveTo(xAt(i), yAt(d[i].temperature)); }
                         c.stroke();
-                        c.fillStyle = "#eef0f3"; c.font = (11 * Theme.u) + "px 'Open Sans'"; c.textAlign = "center";
+                        c.fillStyle = Theme.text; c.font = (11 * Theme.u) + "px 'Open Sans'"; c.textAlign = "center";
                         for (i = 0; i < n; i += 6) c.fillText(Math.round(d[i].temperature) + "°", xAt(i), yAt(d[i].temperature) - 6 * Theme.u);
                         if (mark >= 0 && mark < n) {
-                            c.strokeStyle = "#eef0f3"; c.lineWidth = Math.max(1, Theme.u); c.beginPath();
+                            c.strokeStyle = Theme.text; c.lineWidth = Math.max(1, Theme.u); c.beginPath();
                             c.moveTo(xAt(mark), 0); c.lineTo(xAt(mark), height); c.stroke();
-                            c.fillStyle = "#f5b54a"; c.beginPath(); c.arc(xAt(mark), yAt(d[mark].temperature), 4 * Theme.u, 0, 2 * Math.PI); c.fill();
-                            c.fillStyle = "#eef0f3";
+                            c.fillStyle = Theme.amber; c.beginPath(); c.arc(xAt(mark), yAt(d[mark].temperature), 4 * Theme.u, 0, 2 * Math.PI); c.fill();
+                            c.fillStyle = Theme.text;
                             c.fillText((d[mark].precipitation_probability || 0) + "% rain", Math.max(30 * Theme.u, Math.min(width - 30 * Theme.u, xAt(mark))), 10 * Theme.u);
                         }
                     }
@@ -254,7 +258,7 @@ Rectangle {
             Rectangle {
                 id: week
                 width: body.width; height: weekCol.height + 20 * Theme.u
-                radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Math.max(1, Theme.u * 0.5)
+                radius: Theme.radius; color: Theme.card; border.color: Theme.border; border.width: Theme.line
                 visible: wp.days.length > 0
                 readonly property real wlo: { var v = 1e9; wp.days.forEach(function (d) { if (d.night) v = Math.min(v, d.night.temperature); if (d.day) v = Math.min(v, d.day.temperature); }); return v; }
                 readonly property real whi: { var v = -1e9; wp.days.forEach(function (d) { if (d.day) v = Math.max(v, d.day.temperature); if (d.night) v = Math.max(v, d.night.temperature); }); return v; }
@@ -334,7 +338,7 @@ Rectangle {
                     }
                 }
             }
-            Label { size: 11; color: Theme.textFaint; text: wp.a("attribution") || ""; leftPadding: 4 * Theme.u }
+            Label { size: 11; color: wp.ink.textDim; text: wp.a("attribution") || ""; leftPadding: 4 * Theme.u }
         }
     }
 

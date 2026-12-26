@@ -17,7 +17,7 @@ Tile {
     readonly property color accent: jammed ? Theme.red : (locked || stateText === "locking" ? Theme.green : Theme.amber)
 
     height: 70 * Theme.u + Theme.grow(29)
-    color: armed ? "#3a1f1f" : (pressed ? Theme.cardPressed : (unlockedish && !unavailable ? Theme.onTint : Theme.card))
+    color: armed ? Theme.redSoft : (pressed ? Theme.cardPressed : (unlockedish && !unavailable ? Theme.onTint : Theme.card))
 
     onTapped: {
         if (unavailable) return;

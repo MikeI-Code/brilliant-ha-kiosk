@@ -27,10 +27,10 @@ jobs:
       # nothing is built or published from a tag that would not pass them.
       - name: Ruff
         working-directory: lib/pybrilliantkiosk
-        run: uvx ruff@0.17.5 check .
+        run: uvx ruff@0.17.7 check .
       - name: Ruff format
         working-directory: lib/pybrilliantkiosk
-        run: uvx ruff@0.17.5 format --check .
+        run: uvx ruff@0.17.7 format --check .
       - name: Mypy --strict
         working-directory: lib/pybrilliantkiosk
         run: uv run --python 3.14 --with-editable '.[dev]' --with mypy==2.4.1 mypy --strict src

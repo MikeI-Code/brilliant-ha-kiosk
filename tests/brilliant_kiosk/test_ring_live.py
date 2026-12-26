@@ -60,16 +60,33 @@ REPOSITORY = "https://github.com/tsightler/ring-mqtt-ha-addon"
 # -- fixtures and helpers -------------------------------------------------------------------------
 
 
+class Waits:
+    """The waits of ring_live take no time: a sleep only puts the clock of the event loop forward."""
+
+    def __init__(self) -> None:
+        self.slept = 0.0
+        self._later: list[tuple[float, Callable[[], object]]] = []
+
+    def after(self, seconds: float, action: Callable[[], object]) -> None:
+        """Do something once ring_live has waited this long."""
+        self._later.append((seconds, action))
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept += seconds
+        assert self.slept < 7200, "ring_live waits without an end"
+        for due, action in [item for item in self._later if item[0] <= self.slept]:
+            self._later.remove((due, action))
+            action()
+        await asyncio.sleep(0)
+
+
 @pytest.fixture(autouse=True)
-def _fast_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+def waits(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> Waits:
     """The flow waits for the add-on and the cameras; the tests must not."""
-    monkeypatch.setattr(ring_live, "WEB_TIMEOUT", 0.2)
-    monkeypatch.setattr(ring_live, "WEB_POLL", 0.01)
-    monkeypatch.setattr(ring_live, "SNAPSHOT_TIMEOUT", 0.2)
-    monkeypatch.setattr(ring_live, "SNAPSHOT_SETTLE", 0.05)
-    monkeypatch.setattr(ring_live, "SNAPSHOT_POLL", 0.01)
-    monkeypatch.setattr(ring_live, "SNAPSHOT_LATER_TIMEOUT", 0.2)
-    monkeypatch.setattr(ring_live, "SNAPSHOT_LATER_POLL", 0.01)
+    fake, real_time = Waits(), hass.loop.time
+    monkeypatch.setattr(ring_live, "asyncio", SimpleNamespace(sleep=fake.sleep))
+    monkeypatch.setattr(hass.loop, "time", lambda: real_time() + fake.slept)
+    return fake
 
 
 def make_client(
@@ -324,10 +341,17 @@ async def test_only_ring_devices_count_as_ring_mqtt(
 async def test_finding_the_snapshot_entities(hass: HomeAssistant, no_supervisor: None) -> None:
     ids = add_ring_mqtt(hass, ("front", "back"))
     registry = er.async_get(hass)
-    # Not ring-mqtt's: another platform, another entity, another domain, and a disabled one.
-    registry.async_get_or_create("select", "other", "x_snapshot_mode")
-    registry.async_get_or_create("select", "mqtt", "front_something_else")
-    registry.async_get_or_create("sensor", "mqtt", "front_snapshot_mode")
+    # Not ring-mqtt's, all on the device of a Ring camera: another platform, other entities,
+    # another domain. And a disabled one.
+    device_id = registry.async_get(ids[0]).device_id
+    for domain, platform, unique_id in (
+        ("select", "other", "front_snapshot_mode"),
+        ("number", "other", "front_snapshot_interval"),
+        ("select", "mqtt", "front_something_else"),
+        ("number", "mqtt", "front_something_else"),
+        ("sensor", "mqtt", "front_snapshot_mode"),
+    ):
+        registry.async_get_or_create(domain, platform, unique_id, device_id=device_id)
     add_ring_mqtt(hass, ("garage",))
     registry.async_update_entity(
         "number.garage_snapshot_interval", disabled_by=er.RegistryEntryDisabler.USER
@@ -422,10 +446,12 @@ async def advance(
     hass: HomeAssistant, manager: RepairsFlowManager, result: FlowResult
 ) -> FlowResult:
     """Let a progress step finish and continue to the step after it."""
-    while result["type"] is FlowResultType.SHOW_PROGRESS:
+    for _ in range(5):
+        if result["type"] is not FlowResultType.SHOW_PROGRESS:
+            return result
         await hass.async_block_till_done()
         result = await manager.async_configure(result["flow_id"])
-    return result
+    pytest.fail("the progress step does not end")
 
 
 async def consent(
@@ -573,6 +599,16 @@ async def test_full_install_with_2fa_and_snapshot_settings(
     # The Ring password is never logged nor kept in the result.
     assert PASSWORD not in caplog.text
     assert PASSWORD not in json.dumps(result, default=str)
+
+
+async def test_every_installation_gets_its_own_password_for_the_video(client: MagicMock) -> None:
+    for _ in range(2):
+        await ring_live._install(client)
+    first, second = (
+        call.args[1].config["livestream_pass"]
+        for call in client.addons.set_addon_options.await_args_list
+    )
+    assert first != second
 
 
 async def test_a_repository_that_is_already_added_is_not_added_again(
@@ -878,32 +914,28 @@ async def test_without_camera_entities_the_flow_finishes_with_a_note(
 
 
 async def test_snapshots_wait_for_every_camera_then_settle_for_the_rest(
-    hass: HomeAssistant, client: MagicMock
+    hass: HomeAssistant, client: MagicMock, waits: Waits
 ) -> None:
     add_ring(hass, 3)  # ring-mqtt only knows two of them
     select_calls = async_mock_service(hass, "select", "select_option")
     number_calls = async_mock_service(hass, "number", "set_value")
     add_ring_mqtt(hass, ("front",))
 
-    async def later() -> None:
-        await hass.async_block_till_done()
-        add_ring_mqtt(hass, ("back",))
-
-    hass.async_create_task(later())
+    waits.after(10, lambda: add_ring_mqtt(hass, ("back",)))
     assert await ring_live.async_configure_snapshots(hass) == 2
     assert len(select_calls) == len(number_calls) == 2
+    assert 10 + ring_live.SNAPSHOT_SETTLE <= waits.slept < ring_live.SNAPSHOT_TIMEOUT
 
 
 async def test_snapshots_take_the_cameras_when_all_of_them_are_there(
-    hass: HomeAssistant, client: MagicMock
+    hass: HomeAssistant, client: MagicMock, waits: Waits
 ) -> None:
     add_ring(hass, 2)
     add_ring_mqtt(hass, ("front", "back"))
     async_mock_service(hass, "select", "select_option")
     async_mock_service(hass, "number", "set_value")
-    loop_time = hass.loop.time()
     assert await ring_live.async_configure_snapshots(hass) == 2
-    assert hass.loop.time() - loop_time < ring_live.SNAPSHOT_SETTLE  # no waiting at all
+    assert waits.slept == 0
 
 
 async def test_a_camera_refusing_its_settings_keeps_the_defaults_and_is_logged(
@@ -923,16 +955,13 @@ async def test_a_camera_refusing_its_settings_keeps_the_defaults_and_is_logged(
 
 
 async def test_settings_are_applied_later_when_the_cameras_appear(
-    hass: HomeAssistant, no_supervisor: None
+    hass: HomeAssistant, no_supervisor: None, waits: Waits
 ) -> None:
     add_ring(hass, 1)
     select_calls = async_mock_service(hass, "select", "select_option")
     number_calls = async_mock_service(hass, "number", "set_value")
-    task = hass.async_create_task(ring_live.async_configure_snapshots_later(hass))
-    await asyncio.sleep(0.03)
-    assert not task.done()  # still looking
-    add_ring_mqtt(hass, ("front",))
-    assert await task == 1
+    waits.after(600, lambda: add_ring_mqtt(hass, ("front",)))
+    assert await ring_live.async_configure_snapshots_later(hass) == 1
     assert [c.data["option"] for c in select_calls] == ["All"]
     assert [c.data["value"] for c in number_calls] == [300]
 

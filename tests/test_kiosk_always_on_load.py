@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import sys
 import types
 from collections.abc import Iterator
@@ -102,6 +103,114 @@ def test_bridge_has_load(
             bridge.control.state()
 
 
+SWITCH = {"display_name": "Lantern", "on": "0", "power": "0"}
+
+
+def test_bridge_reads_and_switches_an_on_off_load(load_bridge: Any) -> None:
+    """A relay gang has `on` but no `intensity` (seen on an i350, Brilliant OS v26.12.02.1).
+
+    Reading it raised KeyError('intensity'), so the bridge never started serving and an install
+    was rolled back with "UI never reported in".
+    """
+    bridge = load_bridge({"gangbox_peripheral_0": SWITCH})
+    sent: list[dict[str, str]] = []
+    bridge.Bus.set = lambda self, name, values: sent.append(dict(values))
+    assert bridge.control.has_load()
+    assert bridge.control.state() == {
+        "on": False,
+        "brightness": 0,
+        "dimmable": False,
+        "has_level": False,
+        "power": 0,
+        "name": "Lantern",
+    }
+    bridge.control.apply({"brightness": 40})
+    bridge.control.apply({"toggle": True})
+    bridge.control.apply({"brightness": 0})
+    assert sent == [{"on": "1"}, {"on": "1"}, {"on": "0"}]  # never an `intensity` it lacks
+    SWITCH_ON = {**SWITCH, "on": "1"}
+    assert load_bridge({"gangbox_peripheral_0": SWITCH_ON}).control.state()["brightness"] == 100
+
+
+def test_bridge_still_dims_a_dimmer(load_bridge: Any) -> None:
+    bridge = load_bridge({"gangbox_peripheral_0": DIMMER})
+    sent: list[dict[str, str]] = []
+    bridge.Bus.set = lambda self, name, values: sent.append(dict(values))
+    assert bridge.control.state()["brightness"] == 50
+    bridge.control.apply({"brightness": 40})
+    assert sent == [{"intensity": "400", "on": "1"}]
+
+
+def _light_config(k: Any) -> dict[str, Any]:
+    topic = f"homeassistant/light/{NODE}/load/config"
+    (payload,) = [p for t, p, _ in k.c.published if t == topic and p]
+    config: dict[str, Any] = json.loads(payload)
+    return config
+
+
+def test_mqtt_offers_an_on_off_load_without_brightness(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
+    k.control = Control({"gangbox_peripheral_0": SWITCH})
+    k.publish_discovery()
+    assert "brightness" not in _light_config(k)
+    assert mqtt_mod.load_state(SWITCH) == {"state": "OFF"}
+    assert mqtt_mod.load_state({**SWITCH, "on": "1"}) == {"state": "ON"}
+
+
+def test_mqtt_reports_a_dimmers_brightness(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
+    k.control = Control({"gangbox_peripheral_0": DIMMER})
+    k.publish_discovery()
+    config = _light_config(k)
+    assert config["brightness"] is True
+    assert config["brightness_scale"] == 100
+    assert mqtt_mod.load_state(DIMMER) == {"state": "ON", "brightness": 50}
+    assert mqtt_mod.load_state({"on": "1", "intensity": "250", "max_intensity_value": ""}) == {
+        "state": "ON",
+        "brightness": 25,
+    }
+
+
+def _polled(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load: dict[str, str],
+    brightness: str,
+) -> dict[str, str]:
+    """One poll of the MQTT service on a panel with this load, whose 0-1023 backlight is at
+    ``brightness``. Returns what it published as {topic below the panel's base: payload}."""
+    backlight = tmp_path / "backlight"
+    backlight.mkdir()
+    (backlight / "max_brightness").write_text("1023\n")
+    (backlight / "brightness").write_text(brightness + "\n")
+    monkeypatch.setattr(mqtt_mod, "BL", str(backlight))
+    monkeypatch.setattr(mqtt_mod, "STATE_DIR", str(tmp_path / "state"))
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
+    k.control = Control({"gangbox_peripheral_0": load, "faceplate_peripheral": {}})
+    k.c.is_connected = lambda: True
+    k.publish_discovery()
+    k.next_diag, k.motion_until = float("inf"), 0.0  # the diagnostics are not polled here
+    k._poll()
+    return {t.removeprefix(f"{k.base}/"): p for t, p, _ in k.c.published}
+
+
+def test_mqtt_polls_a_dimmer_and_a_dimmed_i350_backlight(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published = _polled(mqtt_mod, tmp_path, monkeypatch, DIMMER, "273")
+    assert json.loads(published["load/state"]) == {"state": "ON", "brightness": 50}
+    assert published["backlight"] == "4"
+
+
 class Control:
     """The part of the bridge's LoadControl that the MQTT link uses."""
 
@@ -115,6 +224,39 @@ class Control:
         return dict(self.gangs[peripheral])
 
 
+def test_mqtt_keeps_publishing_a_panel_whose_load_is_an_on_off_switch(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The poll itself, not only load_state(): it read `intensity` every second, which ended each
+    poll of a relay panel before the load, motion and display states were published."""
+    backlight = tmp_path / "backlight_lcd"
+    backlight.mkdir()
+    (backlight / "brightness").write_text("1023\n")
+    (backlight / "max_brightness").write_text("1023\n")
+    monkeypatch.setattr(mqtt_mod, "BL", str(backlight))
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
+    k.control = Control(
+        {
+            "gangbox_peripheral_0": {**SWITCH, "on": "1"},
+            "hardware_peripheral": {"cpu_temperature": "35", "current_release_tag": "v26.12.02.1"},
+            "faceplate_peripheral": {"movement_detected": "1"},
+            "homekit_peripheral": {},
+            "ble_peripheral": {},
+        }
+    )
+    k.motion_until = 0.0
+    k.c.is_connected = lambda: True
+    k.publish_discovery()
+    k._poll()
+    state = {t.removeprefix(k.base + "/"): p for t, p, _ in k.c.published if t.startswith(k.base)}
+    assert state["load/state"] == '{"state": "ON"}'
+    assert state["motion"] == "ON"
+    assert state["display_state"] == "unknown"  # no display service here
+    assert state["backlight"] == "15"  # the 0-15 level, not the i350's raw 1023
+
+
 def test_mqtt_offers_no_wired_light_for_an_always_on_load(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
@@ -122,17 +264,6 @@ def test_mqtt_offers_no_wired_light_for_an_always_on_load(
     k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
     k.control = Control({"gangbox_peripheral_0": ALWAYS_ON, "gangbox_peripheral_1": DIMMER})
     k.publish_discovery()
-    assert not k.has_load()
+    assert k.lights == {1: True}  # the always-on load is none of the loads that can be switched
     assert f"homeassistant/light/{NODE}/load/config" not in k.c.configs()
     assert (f"homeassistant/light/{NODE}/load/config", "", True) in k.c.published
-
-
-def test_mqtt_still_offers_the_wired_light_for_a_dimmer(
-    mqtt_mod: types.ModuleType,  # noqa: F811
-    tmp_path: Path,
-) -> None:
-    k = _kiosk_mqtt(mqtt_mod, tmp_path, {})
-    k.control = Control({"gangbox_peripheral_0": DIMMER})
-    k.publish_discovery()
-    assert k.has_load()
-    assert f"homeassistant/light/{NODE}/load/config" in k.c.configs()

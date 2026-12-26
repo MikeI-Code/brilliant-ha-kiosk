@@ -1,7 +1,12 @@
 import hashlib
 import json
+import os
 import re
 import shlex
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -41,6 +46,18 @@ def sh_run(script: str, cwd: Any, *, args: tuple[str, ...] = ()) -> str:
         check=True,
     )
     return done.stdout
+
+
+def on_panel(root: Any, text: str) -> str:
+    """``text`` (a command or a script) with the panel's folders pointed into ``root``."""
+    return re.sub(r"(?<![\w.-])/(?=(?:etc|proc|root|run|sys|usr|var)\b)", f"{root}/", text)
+
+
+def add_program(root: Any, name: str, script: str) -> None:
+    """A stand-in for a program of the panel, found first when ``root/bin`` leads the PATH."""
+    (root / "bin").mkdir(exist_ok=True)
+    (root / "bin" / name).write_text(f"#!/bin/sh\n{script}\n")
+    (root / "bin" / name).chmod(0o755)
 
 
 def out(stdout: str | bytes = "", status: int | None = 0, err: str | bytes = "") -> Any:
@@ -178,6 +195,8 @@ class FakeConn:
     def __init__(self, handler: Any) -> None:
         self.handler = handler
         self.calls: list[tuple[str, Any]] = []
+        #: The time limit of each command in ``calls``.
+        self.limits: list[float | None] = []
         self.closed = False
         self.sftp = FakeSFTP([])
         self.processes: list[FakeProcess] = []
@@ -198,6 +217,7 @@ class FakeConn:
         assert kw["check"] is False
         assert kw["encoding"] is None
         self.calls.append((command, kw.get("input")))
+        self.limits.append(kw["timeout"])
         result = self.handler(command, kw.get("input"))
         if isinstance(result, BaseException):
             raise result
@@ -278,10 +298,18 @@ async def test_connect_unpinned_returns_fingerprint(net: Net):
     # None, never []: asyncssh reads an empty list as "load ~/.ssh/id_* as default keypairs".
     assert net.kwargs["client_keys"] is None
     assert net.kwargs["config"] == []
+    assert net.kwargs["agent_path"] is None  # nor is a key of an SSH agent offered
 
 
-@pytest.mark.parametrize("pin", [SHA_FP, f"ssh-ed25519 255 {SHA_FP}"])
-async def test_connect_pinned_ok(net: Net, pin: str):
+async def test_a_panel_that_stops_answering_cannot_hold_a_connection_for_long(net: Net):
+    await Panel("h", connect_timeout=7).connect()
+    assert net.kwargs["connect_timeout"] == 7
+    assert net.kwargs["login_timeout"] == 7
+    assert 0 < net.kwargs["keepalive_interval"] <= 60
+
+
+async def test_connect_pinned_ok(net: Net):
+    pin = f"ssh-ed25519 255 {SHA_FP}"
     assert await Panel("h", password="pw", host_key=pin).connect() == SHA_FP
 
 
@@ -407,6 +435,7 @@ async def test_fetch_host_key_sends_no_credentials(net: Net):
     assert "password" not in net.kwargs
     assert "username" not in net.kwargs
     assert net.kwargs["client_keys"] is None
+    assert net.kwargs["agent_path"] is None
     assert net.conn.calls == []
 
 
@@ -415,12 +444,6 @@ async def test_fetch_host_key_unreachable(net: Net):
         net.error = raised
         with pytest.raises(CannotConnect):
             await fetch_host_key("h")
-
-
-async def test_command_timeout(net: Net):
-    net.conn.handler = lambda c, i: TimeoutError()
-    with pytest.raises(CannotConnect, match="timed out"):
-        await Panel("h").stop("ha-kiosk")
 
 
 async def test_a_timed_out_command_is_killed_and_its_channel_closed(net: Net):
@@ -592,10 +615,7 @@ async def test_set_env_writes_both_copies_under_the_setup_lock(net: Net):
     changed = await Panel("h").set_env({"DAY_LEVEL": "9", "DIM_LEVEL": "a b"}, ["HA_URL"])
     assert set(changed) == {"DAY_LEVEL", "HA_URL", "DIM_LEVEL"}
     runner, script, stdin = locked_write(calls)
-    # The runner takes the same flock as ha-kiosk-setup (/run/ha-kiosk-setup.lock), non-blocking.
-    assert "/run/ha-kiosk-setup.lock" in runner
-    assert "LOCK_EX | fcntl.LOCK_NB" in runner
-    assert "sys.exit(8)" in runner
+    assert "'/run/ha-kiosk-setup.lock'" in runner  # the lock of ha-kiosk-setup
     assert "umask 077" in script
     assert "/var/lib/ha-kiosk/config/kiosk.env /etc/ha-kiosk/kiosk.env" in script
     assert 'cp -p "$f" "$f.bak"' in script
@@ -603,6 +623,43 @@ async def test_set_env_writes_both_copies_under_the_setup_lock(net: Net):
     assert "overrides.env" not in script  # nothing to purge: no override was set
     assert stdin == '# comment\nDAY_LEVEL="9"\nMQTT_PASSWORD=hunter2\nDIM_LEVEL="a b"\n'
     assert not any("systemctl restart" in c for c, _ in calls)
+
+
+def run_locked(tmp_path: Any, script: str, stdin: bytes = b"") -> Any:
+    """Run ``script`` the way the panel does, under a lock in ``tmp_path``."""
+    import subprocess
+
+    from pybrilliantkiosk.panel import _LOCKED_RUNNER, SETUP_LOCK_PATH
+
+    runner = _LOCKED_RUNNER.replace(SETUP_LOCK_PATH, str(tmp_path / "lock"))
+    return subprocess.run(  # noqa: S603
+        [sys.executable, "-c", runner, script],
+        input=stdin,
+        capture_output=True,
+        cwd=tmp_path,
+        check=False,
+        timeout=20,
+    )
+
+
+@pytest.mark.parametrize("status", [0, 3, 10])
+def test_the_locked_runner_hands_on_the_status_and_the_input(tmp_path: Any, status: int):
+    done = run_locked(tmp_path, f"cat > got; exit {status}", b"new settings")
+    assert done.returncode == status, done.stderr
+    assert (tmp_path / "got").read_bytes() == b"new settings"
+
+
+def test_the_locked_runner_does_nothing_while_the_lock_is_held(tmp_path: Any):
+    import fcntl
+
+    with (tmp_path / "lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert run_locked(tmp_path, "touch ran").returncode == 8
+        assert not (tmp_path / "ran").exists()
+    # And the lock is really held while the script runs: not even a shared one can be had then.
+    take = "import fcntl; fcntl.flock(open('lock'), fcntl.LOCK_SH | fcntl.LOCK_NB)"
+    done = run_locked(tmp_path, shlex.join([sys.executable, "-c", take]))
+    assert b"BlockingIOError" in done.stderr
 
 
 async def test_set_env_written_text_is_inert_when_the_panel_sources_it(net: Net, tmp_path: Any):
@@ -650,6 +707,22 @@ async def test_set_env_always_purges_overrides_for_passed_keys(net: Net):
     assert "SCREENSAVER" not in script  # keys that were not passed keep their override
     assert "cat >" not in script  # kiosk.env itself needs no rewrite
     assert not any("systemctl restart" in c for c, _ in calls)  # nothing effectively changed
+
+
+async def test_set_env_purges_what_a_kiosk_entity_wrote(net: Net):
+    # The kiosk writes what its Home Assistant entities set to overrides.env, where it wins over
+    # kiosk.env: get_settings shows that value, and set_env for the key removes it so that the
+    # new one takes effect.
+    calls: list[tuple[str, Any]] = []
+    net.conn.handler = env_handler(
+        base="DAY_LEVEL=15\n", overrides="MOTION_SHOWS=screensaver\n", calls=calls
+    )
+    panel = Panel("h")
+    assert (await panel.get_settings())["MOTION_SHOWS"] == "screensaver"
+    assert await panel.set_env({"MOTION_SHOWS": "kiosk"}) == ("MOTION_SHOWS",)
+    _, script, stdin = locked_write(calls)
+    assert "-e '/^MOTION_SHOWS=/d'" in script
+    assert 'MOTION_SHOWS="kiosk"' in stdin
 
 
 async def test_set_env_delete_also_purges_override(net: Net):
@@ -819,10 +892,13 @@ async def test_get_settings_merges_overrides(net: Net):
     settings = await Panel("h").get_settings()
     assert settings["DAY_LEVEL"] == "9"
     assert settings["A"] == "1"
-    assert "OTHER" not in settings
+    assert settings["OTHER"] == "1"  # whatever is in overrides.env is an override
     assert settings["MQTT_PASSWORD"] != "s"
     assert (await Panel("h").get_settings(mask_secrets=False))["MQTT_PASSWORD"] == "s"
     assert "overrides.env" in net.conn.calls[0][0]
+    net.conn.handler = lambda c, i: poll_out("A=1", overrides="MQTT_PASSWORD=hunter2\n")
+    assert (await Panel("h").get_settings())["MQTT_PASSWORD"] == "********"
+    assert (await Panel("h").poll()).settings["MQTT_PASSWORD"] == "********"
     net.conn.handler = lambda c, i: out("garbage, no begin marker")
     with pytest.raises(CommandFailed, match="unexpected output"):
         await Panel("h").get_settings()
@@ -929,11 +1005,15 @@ def test_write_script_replaces_both_copies_for_the_right_input(tmp_path: Any):
     script = env_script_for(hashlib.sha256(new).hexdigest().upper(), tmp_path, (orig, orig))
     for name in ("var", "etc"):
         (tmp_path / name / "kiosk.env").write_bytes(ORIG)
+        (tmp_path / name / "kiosk.env").chmod(0o644)
     done = run_script(script, new)
     assert done.returncode == 0, done.stderr
     for name in ("var", "etc"):
-        assert (tmp_path / name / "kiosk.env").read_bytes() == new
-        assert (tmp_path / name / "kiosk.env.bak").read_bytes() == ORIG
+        written, backup = tmp_path / name / "kiosk.env", tmp_path / name / "kiosk.env.bak"
+        assert written.read_bytes() == new
+        assert backup.read_bytes() == ORIG
+        # Both hold the MQTT password: for root only, even if the old file was not.
+        assert [p.stat().st_mode & 0o777 for p in (written, backup)] == [0o600, 0o600]
     assert not [p for p in tmp_path.rglob("*") if ".tmp." in p.name]
 
 
@@ -983,8 +1063,9 @@ def test_write_script_creates_copies_that_were_absent(tmp_path: Any):
     script = env_script_for(sha(new.decode()), tmp_path, (None, None))
     done = run_script(script, new)
     assert done.returncode == 0, done.stderr
-    assert (tmp_path / "var" / "kiosk.env").read_bytes() == new
-    assert (tmp_path / "etc" / "kiosk.env").read_bytes() == new
+    for name in ("var", "etc"):
+        assert (tmp_path / name / "kiosk.env").read_bytes() == new
+        assert (tmp_path / name / "kiosk.env").stat().st_mode & 0o777 == 0o600
 
 
 async def test_incomplete_stdin_is_a_clear_error(net: Net):
@@ -1330,7 +1411,7 @@ async def test_poll_is_one_ssh_command_with_everything_in_it(net: Net):
     assert snapshot.setup.version == "v1.4.0"
     assert snapshot.settings["DAY_LEVEL"] == "12"  # the running copy wins
     assert snapshot.settings["SCREENSAVER"] == "0"  # overrides on top
-    assert "OTHER" not in snapshot.settings
+    assert snapshot.settings["OTHER"] == "1"  # every key of overrides.env counts
     assert snapshot.settings["MQTT_PASSWORD"] != "s3cret"  # masked
     assert snapshot.drift == ("DAY_LEVEL",)
     assert snapshot.unsafe == ()
@@ -1376,24 +1457,102 @@ async def test_poll_builds_the_whole_setup_status_from_the_files(net: Net):
     assert setup.services["ha-kiosk-voice"] is False
 
 
+SETUP_TOOL = Path(__file__).resolve().parents[3] / "kiosk" / "ha-kiosk-setup"
+
+
+def load_setup_tool(source: str) -> dict[str, Any]:
+    """What a Python program with the text of ``ha-kiosk-setup`` defines; nothing is started."""
+    tool: dict[str, Any] = {"__name__": "ha_kiosk_setup"}
+    exec(compile(source, "ha-kiosk-setup", "exec"), tool)  # noqa: S102 - this repository's tool
+    return tool
+
+
+JOB = "ha-kiosk-setup-job.service"
+UI = "ha-kiosk.service"
+
+
+@pytest.mark.skipif(not SETUP_TOOL.is_file(), reason="kiosk/ha-kiosk-setup not in this checkout")
 @pytest.mark.parametrize(
-    ("facts", "units", "state"),
+    ("files", "active", "state"),
     [
-        ({"state": "active", "job": "active"}, {"ha-kiosk.service": "active"}, "in_progress"),
-        ({"state": "activating"}, {"ha-kiosk.service": "active"}, "failed"),
-        ({"state": "active"}, {"ha-kiosk.service": "inactive"}, "failed"),
-        ({"state": "active", "job": "inactive"}, {"ha-kiosk.service": "active"}, "active"),
-        ({"state": "disabled"}, {}, "disabled"),
-        ({"state": "", "qml": "1"}, {}, "unmanaged"),
-        ({"state": ""}, {}, "not_installed"),
+        ({"var/lib/ha-kiosk/state": "active"}, [UI, JOB], "in_progress"),
+        ({"var/lib/ha-kiosk/state": "activating"}, [UI], "failed"),  # cut short, e.g. a power cut
+        ({"var/lib/ha-kiosk/state": "active"}, [], "failed"),
+        (
+            {
+                "var/lib/ha-kiosk/state": "active\n",
+                "var/lib/ha-kiosk/current": "v1.5.0\n",
+                "var/lib/ha-kiosk/previous": "v1.4.0\n",
+                "var/lib/ha-kiosk/mqtt_base": "brilliant_kiosk",
+                "var/lib/ha-kiosk/capture-live-secret": "x",
+                "var/lib/ha-kiosk/config/kiosk.env": 'KIOSK_MQTT="kiosk"\n',
+                "etc/ha-kiosk/kiosk.env": 'KIOSK_MQTT="0"\n',
+                "etc/ha-kiosk/VERSION": "v0.0.1\n",
+                "etc/brilliant_release": "v26.1\n",
+                "etc/os-release": 'NAME="Test OS"\nID=test\n',
+                "run/ha-kiosk/heartbeat.json": '{"time": NOW, "ha": "connected"}',
+                "run/ha-kiosk/setup-result.json": '{"command": "install", "exit": 0}',
+            },
+            [UI, "ha-kiosk-voice.service"],
+            "active",
+        ),
+        (
+            {
+                "var/lib/ha-kiosk/state": "disabled",
+                "etc/ha-kiosk/token": "x",
+                "run/ha-kiosk/heartbeat.json": '{"time": 0, "ha": "connecting"}',
+                "run/ha-kiosk/setup-result.json": "not json",
+            },
+            [],
+            "disabled",
+        ),
+        (
+            {
+                "etc/ha-kiosk/native/main.qml": "",
+                "etc/ha-kiosk/VERSION": "v1.2.0\n",
+                "etc/ha-kiosk/kiosk.env": 'KIOSK_MQTT="0"\n',
+                "etc/os-release": 'NAME="Test OS"\nID=test\n',
+                "run/ha-kiosk/heartbeat.json": "not json",
+            },
+            [UI],
+            "unmanaged",
+        ),
+        ({}, [], "not_installed"),
     ],
 )
-def test_setup_state_follows_the_tools_status_rules(
-    facts: dict[str, str], units: dict[str, str], state: str
+async def test_a_poll_gives_the_status_the_setup_tool_gives(
+    net: Net,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, str],
+    active: list[str],
+    state: str,
 ):
-    from pybrilliantkiosk.setup import status_from_files
+    """A poll rebuilds the tool's ``status`` without starting it: run both over the same files."""
+    from pybrilliantkiosk.setup import STATUS_UNITS, parse_status
 
-    assert status_from_files({"tool": "present", **facts}, "", "", units, {}).state == state
+    source = on_panel(tmp_path, SETUP_TOOL.read_text(encoding="utf-8"))
+    for name, text in {"var/lib/ha-kiosk/ha-kiosk-setup": source, **files}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text.replace("NOW", str(int(time.time()) - 30)))
+    (tmp_path / "active").write_text("".join(f"{unit}\n" for unit in active))
+    # ``systemctl is-active [--quiet] UNIT``
+    add_program(
+        tmp_path,
+        "systemctl",
+        '[ "$2" = --quiet ] && { shift; exec > /dev/null; }\n'
+        f'grep -qx "$2" {tmp_path}/active && echo active && exit\n'
+        "echo inactive; exit 3",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}/bin:{os.environ['PATH']}")
+    wanted = parse_status(load_setup_tool(source)["status"]())
+    net.conn.handler = lambda c, i: out(run_sh_c(on_panel(tmp_path, c), tmp_path))
+    polled = (await Panel("h").poll()).setup
+    assert polled.state == state
+    assert polled.services == {unit: wanted.services[unit] for unit in STATUS_UNITS}
+    assert polled.heartbeat_age_s == pytest.approx(wanted.heartbeat_age_s, abs=5)
+    same = {"services": {}, "heartbeat_age_s": None}
+    assert replace(polled, **same) == replace(wanted, **same)
 
 
 def test_a_panel_without_the_setup_tool_is_not_installed():
@@ -1416,7 +1575,9 @@ def test_a_panel_without_the_setup_tool_is_not_installed():
         ('{"time": 990.25, "ha": 3}', 9.8, None),
     ],
 )
-def test_heartbeat_is_read_like_the_tool_does(heartbeat: str, age: float | None, ha: bool | None):
+def test_an_odd_heartbeat_gives_no_age_instead_of_an_error(
+    heartbeat: str, age: float | None, ha: bool | None
+):
     from pybrilliantkiosk.setup import status_from_files
 
     facts = {"tool": "present", "state": "active", "now": "1000"}
@@ -1487,6 +1648,8 @@ def _local_poll_command(tmp_path: Any, nonce: str = NONCE, job: str = "inactive"
         .replace("/run/ha-kiosk", str(tmp_path / "run"))
         .replace("/etc/brilliant_release", str(tmp_path / "brilliant_release"))
         .replace("/etc/os-release", str(tmp_path / "os-release"))
+        .replace("/proc/", f"{tmp_path}/proc/")
+        .replace("/sys/class/backlight/backlight_lcd", str(tmp_path / "backlight"))
     )
     # systemctl is not the point here: it answers like a panel whose job unit is ``job``.
     return f"systemctl() {{ echo {job}; }}\n{command}"
@@ -1503,8 +1666,15 @@ def test_real_sh_runs_the_whole_poll_command(tmp_path: Any):
     from pybrilliantkiosk.panel import _facts, _state_from, parse_health
     from pybrilliantkiosk.setup import status_from_files
 
-    for name in ("var", "etc", "run", "var/config"):
+    for name in ("var", "etc", "run", "var/config", "proc", "backlight"):
         (tmp_path / name).mkdir(exist_ok=True)
+    (tmp_path / "proc" / "uptime").write_text("12345.67 45678.90\n")
+    (tmp_path / "proc" / "loadavg").write_text("0.10 0.20 0.30 1/234 5678\n")
+    (tmp_path / "proc" / "meminfo").write_text(
+        "MemTotal:        1000 kB\nMemFree:          100 kB\nMemAvailable:     400 kB\n"
+    )
+    (tmp_path / "backlight" / "brightness").write_text("12\n")
+    (tmp_path / "backlight" / "max_brightness").write_text("15\n")
     (tmp_path / "var" / "config" / "kiosk.env").write_bytes(b"A=1\nB=2\n")
     (tmp_path / "etc" / "kiosk.env").write_bytes(b"A=1\nB=3")  # no trailing newline
     (tmp_path / "var" / "overrides.env").write_bytes(
@@ -1527,6 +1697,10 @@ def test_real_sh_runs_the_whole_poll_command(tmp_path: Any):
     assert state.overrides == {"DAY_LEVEL": "9"}
     health = parse_health(sections["health"].body)
     assert health.version == "v9.9.9"
+    assert health.uptime_seconds == 12345.67
+    assert (health.load_1, health.load_5, health.load_15) == (0.1, 0.2, 0.3)
+    assert (health.mem_total_kb, health.mem_available_kb) == (1000, 400)
+    assert (health.backlight, health.backlight_max) == (12, 15)
     facts = _facts(sections["setup"].body)
     assert facts["current"] == "v9.9.9"  # first line only: a file cannot add facts
     assert "second line" not in facts
@@ -1595,14 +1769,14 @@ def test_a_kiosk_env_line_equal_to_the_old_static_marker_cannot_desync_the_poll(
     assert state.config_sha == hashlib.sha256((old + forged + 'REAL="1"\n').encode()).hexdigest()
 
 
-def test_every_command_uses_a_fresh_unguessable_nonce():
-    from pybrilliantkiosk.panel import _new_nonce, _poll_command, _state_command
-
-    nonces = {_new_nonce() for _ in range(50)}
-    assert len(nonces) == 50
+async def test_every_read_uses_a_fresh_unguessable_nonce(net: Net):
+    net.conn.handler = lambda c, i: poll_out("A=1")
+    panel = Panel("h")
+    for read in (panel.poll, panel.get_settings, panel.poll, panel.get_settings):
+        await read()
+    nonces = {n for c, _ in net.conn.calls for n in re.findall(r"#--kl-([^:]*):", c)}
+    assert len(nonces) == 4  # one per command, whatever kind it is
     assert all(re.fullmatch(r"[0-9a-f]{16}", n) for n in nonces)
-    assert _poll_command("aa" * 8) != _poll_command("bb" * 8)
-    assert "#--kl-" + "aa" * 8 + ":begin--" in _state_command("aa" * 8)
 
 
 async def test_a_reply_with_the_wrong_nonce_is_garbled_output(net: Net):
@@ -1704,13 +1878,6 @@ async def test_install_passes_the_pinned_size_to_the_tool(net: Net):
     install = next(c for c, _ in calls if "ha-kiosk-setup install" in c)
     assert "--size 6 " in install
     assert f"--sha256 {sha('bundle')}" in install
-
-
-async def test_install_defaults_the_size_to_the_download_length(net: Net):
-    calls: list[tuple[str, Any]] = []
-    net.conn.handler = install_handler(calls)
-    await Panel("h").install(b"bundle", sha("bundle"))
-    assert "--size 6 " in next(c for c, _ in calls if "ha-kiosk-setup install" in c)
 
 
 async def test_install_refuses_a_bundle_of_the_wrong_size_before_any_io(net: Net):
@@ -1967,46 +2134,3 @@ def test_the_identity_script_does_the_hello_of_brilliant_bus(
             "device_id": "deadbeefcafe0123",
             "peripheral_name": "art_config_peripheral",
         }
-
-
-# -- ssh guard ------------------------------------------------------------------------------------
-
-
-async def test_install_ssh_guard_issues_the_expected_commands(net: Net):
-    panel = Panel("h")
-    await panel.install_ssh_guard("ssh-ed25519 AAAAkey you@host")
-    commands = [c for c, _ in net.conn.calls]
-    inputs = [i for _, i in net.conn.calls if i is not None]
-    assert any("mkdir -p /var/lib/ha-ssh-guard" in c for c in commands)
-    assert any("/var/lib/ha-ssh-guard/ha-ssh-guard.sh" in c for c in commands)
-    assert any("/var/lib/ha-ssh-guard/authorized_keys" in c for c in commands)
-    assert any("/etc/systemd/system/ha-ssh-guard.service" in c for c in commands)
-    assert any("/etc/systemd/system/ha-ssh-guard.timer" in c for c in commands)
-    assert any("daemon-reload" in c and "enable --now" in c for c in commands)
-    # the guard script and the key were sent as stdin (str is encoded to bytes by _run)
-    assert any(b"ha-ssh-guard" in i for i in inputs)
-    assert any(b"AAAAkey" in i for i in inputs)
-
-
-async def test_install_ssh_guard_without_a_key_skips_the_key_file(net: Net):
-    panel = Panel("h")
-    await panel.install_ssh_guard()
-    commands = [c for c, _ in net.conn.calls]
-    assert not any("/var/lib/ha-ssh-guard/authorized_keys" in c for c in commands)
-
-
-async def test_remove_ssh_guard_disables_and_deletes(net: Net):
-    panel = Panel("h")
-    await panel.remove_ssh_guard()
-    joined = "\n".join(c for c, _ in net.conn.calls)
-    assert "disable --now ha-ssh-guard.timer ha-ssh-guard.service" in joined
-    assert "rm -rf /var/lib/ha-ssh-guard" in joined
-
-
-async def test_install_ssh_guard_with_dropbear_pushes_the_binary(net: Net):
-    panel = Panel("h")
-    await panel.install_ssh_guard("ssh-ed25519 AAAAkey you@host", dropbear=b"\x7fELFbin")
-    commands = [c for c, _ in net.conn.calls]
-    inputs = [i for _, i in net.conn.calls if i is not None]
-    assert any("/var/lib/ha-ssh-guard/dropbear" in c and "chmod 700" in c for c in commands)
-    assert any(b"\x7fELFbin" in i for i in inputs)

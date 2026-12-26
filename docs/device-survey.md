@@ -12,7 +12,7 @@ text and listed under "Status of these findings" at the end.*
 | SoC | NXP i.MX6 DualLite (2 × Cortex-A9; first written "Quad/DualLite", corrected: later measurements show two cores), ARMv7, 1 GB RAM, 7.3 GB eMMC |
 | Display | 720×1280 portrait, `/dev/fb0`, Vivante GC880 GPU (`/dev/galcore`, `/dev/dri/card0`) |
 | Touch | Synaptics DSX capacitive (`synaptics_dsx`) |
-| Camera | OmniVision OV9732 MIPI (`/dev/video0`), RTSP served by switch-ui on :8554 (*unverified*: read from the binary and the firewall rules; nothing listens on 8554 once `switch_ui_app` is stopped) |
+| Camera | OmniVision OV9732 MIPI (`/dev/video0`), not served on the network by Brilliant: the RTSP server that `switch-ui` runs on :8554 is audio only (`rtsps://…/broadcast`, Opus from the microphone, TLS client certificates; read from the strings of the i350 build), and nothing listens on 8554 once `switch_ui_app` is stopped |
 | Audio | simple-card playback + capture, ALSA loopback |
 | Radio | Broadcom Wi-Fi (`brcmfmac`) + BT (`hciattach` on `ttymxc2`) |
 | Switch hardware | Faceplate (sensors; corrected: no slider on these panels, see hardware-and-services.md section 2) and gangbox (relay/dimmer) over UART, own firmware |
@@ -76,7 +76,7 @@ exercised) or *corrected* (the 2026-11-03 note was wrong and the correction is g
 |---|---|
 | Two Cortex-A9 cores (DualLite), not Quad | *corrected* |
 | Display, touch, camera, audio cards, Wi-Fi and Bluetooth drivers, base services | verified |
-| Camera RTSP on :8554 served by switch-ui | *inferred*; nothing listens on 8554 once `switch_ui_app` is stopped (2026-11-04) |
+| Camera RTSP on :8554 served by switch-ui | *corrected*: the RTSP server of `switch-ui` is Brilliant's audio-only intercom broadcast (Opus from the microphone, TLS client certificates), not a camera server. *Inferred* from the strings of the i350 build's `switch-ui` (2026-12); not observed running. Nothing listens on 8554 once `switch_ui_app` is stopped (2026-11-04) |
 | Faceplate slider | *corrected*: sensors only, no slider |
 | Distribution, kernel, partition table, Python services, Qt WebEngine and QPA plugins, the `qml` test | verified |
 | OSTree update behaviour, `/etc` three-way merge, firewall ruleset, `/var/device_variables` contents, flagfiles, SoftHSM, peers on :1443 | *inferred* (OSTree defaults and configs; not yet observed across an update, see INTEGRATION.md section 11); the kiosk adds runtime firewall rules for its voice and capture ports |

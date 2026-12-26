@@ -73,11 +73,14 @@ Rectangle {
         x.open("GET", "http://127.0.0.1:8765/strips?after=" + seq); x.send();
     }
     Timer { id: retry; interval: 3000; onTriggered: so.poll() }
-    Component.onCompleted: {
-        var env = Ha.readFile("/etc/ha-kiosk/kiosk.env"), over = Ha.readFile("/var/lib/ha-kiosk/overrides.env");
-        var re = /^\s*SLIDER_OVERLAY\s*=[ \t]*"?([A-Za-z0-9]*)/m, m = re.exec(over) || re.exec(env);
-        var off = m && /^(0|off|false|no)$/i.test(m[1]);
-        if (!off && /^\s*SLIDER_TARGET_[1-9][ \t]*=[ \t]*"?[^"\s#]/m.test(env + "\n" + over)) poll();
+    // Sliders can also be set later, from Home Assistant: look again while there is nothing to show.
+    Timer { id: look; interval: 30000; onTriggered: so.start() }
+    Component.onCompleted: start()
+    function start() {
+        var conf = Ha.settings();
+        var off = /^(0|off|false|no)$/i.test(conf.SLIDER_OVERLAY || "");
+        if (!off && Object.keys(conf).some(function (k) { return /^SLIDER_TARGET_[1-9]$/.test(k) && conf[k] !== ""; })) poll();
+        else look.restart();
     }
 
     Row {

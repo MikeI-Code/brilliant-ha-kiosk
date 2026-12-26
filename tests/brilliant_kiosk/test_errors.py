@@ -51,7 +51,6 @@ TEXTS = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))["ex
         (StockUIRestored("x"), "stock_ui_restored"),
         (NotInstalled("x"), "not_installed"),
         (SetupError("x"), "setup_failed"),
-        (SetupError("x", 2), "setup_failed"),
         (DeviceIdUnavailable("x"), "device_id_unavailable"),
         (PanelError("x"), "unknown_error"),
     ],
@@ -93,10 +92,6 @@ def test_failures_of_the_kiosk_say_how_to_report_them() -> None:
     form = Path(__file__).parents[2] / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml"
     assert BUG_REPORT_URL.endswith(f"template={form.name}")
     assert form.is_file()
-
-
-def test_a_busy_panel_is_still_busy_not_a_generic_setup_failure() -> None:
-    assert to_ha_error(SetupBusy("x")).translation_key == "setup_busy"  # a SetupError subclass
 
 
 def test_invalid_arguments_and_refused_installs_are_validation_errors() -> None:

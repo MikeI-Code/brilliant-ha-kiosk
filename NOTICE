@@ -12,6 +12,9 @@ Third-party components included in this repository keep their own licenses:
 * native/fonts/materialdesignicons-webfont.ttf and native/icons.json are derived from
   Material Design Icons by Pictogrammers (https://pictogrammers.com): font under the
   SIL Open Font License 1.1, icons under the Apache License 2.0.
+* custom_components/brilliant_kiosk/frontend/brilliant-kiosk-font.woff2 is a part (Latin letters, weights 300 to 700) of Open Sans,
+  Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans), under the
+  SIL Open Font License 1.1 (https://scripts.sil.org/OFL).
 
 Trademarks: Brilliant, Ring, Schlage, Home Assistant and other names are trademarks of their
 respective owners. This is an independent community project, not affiliated with or endorsed by

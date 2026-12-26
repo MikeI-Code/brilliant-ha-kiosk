@@ -11,7 +11,7 @@ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 B="$STAGE/$NAME"
 
 mkdir -p "$B/ha-kiosk/native/fonts" "$B/systemd" "$OUT"
-cp "$ROOT"/native/*.qml "$ROOT"/native/*.js "$ROOT"/native/icons.json "$ROOT"/native/qmldir \
+cp "$ROOT"/native/*.qml "$ROOT"/native/*.mjs "$ROOT"/native/icons.json "$ROOT"/native/qmldir \
    "$ROOT"/native/layout.example.json "$B/ha-kiosk/native/"
 cp "$ROOT"/native/fonts/*.ttf "$B/ha-kiosk/native/fonts/"
 mkdir -p "$B/ha-kiosk/native/sky" && cp "$ROOT"/native/sky/*.png "$B/ha-kiosk/native/sky/"

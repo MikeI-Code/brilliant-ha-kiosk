@@ -1,7 +1,7 @@
 // Home header: big clock, date, current weather, inside temp, 5-day forecast.
 import QtQuick 2.15
 import "."
-import "WeatherNote.js" as WeatherNote
+import "WeatherNote.mjs" as WeatherNote
 
 Item {
     id: hero
@@ -13,6 +13,8 @@ Item {
     property var hourly: []
     readonly property string note: WeatherNote.note(hourly, w ? w.state : "", 12)
     property date now: new Date()
+    // The clock and the weather beside it stand on the sky, where there is one.
+    readonly property var ink: sky.mode !== "off" ? Theme.over : Theme
     height: col.height
 
     readonly property var condIcon: ({
@@ -56,21 +58,22 @@ Item {
                     + (lockRow.visible ? lockRow.height + 4 * Theme.u : 0)
             // BETA: animated sky behind the clock and current weather (WEATHER_FX in kiosk.env).
             Sky {
-                anchors { fill: parent; margins: -10 * Theme.u }
+                id: sky
+                anchors { fill: parent; margins: -Math.min(10 * Theme.u, Theme.gap) }
                 z: -1
                 condition: hero.w ? hero.w.state : ""
                 running: hero.visible
                 onTapped: Panel.showWeather()
             }
-            Label { id: clock; size: 64; font.weight: Font.Light; text: Qt.formatTime(hero.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
-            Label { id: date; anchors.top: clock.bottom; size: 16; color: Theme.textDim; text: Qt.formatDate(hero.now, "dddd, MMMM d") }
+            Label { id: clock; size: 64; font.weight: Font.Light; color: hero.ink.text; text: Qt.formatTime(hero.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
+            Label { id: date; anchors.top: clock.bottom; size: 16; color: hero.ink.textDim; text: Qt.formatDate(hero.now, "dddd, MMMM d") }
             // Ring Alarm mode from Brilliant's own Ring integration (read-only).
             Row {
                 id: alarmRow
                 readonly property var a: Panel.ringAlarm
                 readonly property string st: a ? a.state : ""
-                readonly property color tint: st.indexOf("alarm") >= 0 ? Theme.red
-                                              : (st.indexOf("armed") === 0 ? Theme.amber : Theme.green)
+                readonly property color tint: st.indexOf("alarm") >= 0 ? hero.ink.red
+                                              : (st.indexOf("armed") === 0 ? hero.ink.amber : hero.ink.green)
                 anchors { top: date.bottom; topMargin: 4 * Theme.u }
                 visible: !!a && st !== "unknown"
                 spacing: 6 * Theme.u
@@ -102,7 +105,7 @@ Item {
                         property bool confirm: false
                         property bool pending: false
                         readonly property bool locked: modelData.state === "locked"
-                        readonly property color tint: lk.confirm ? Theme.red : (modelData.state === "locked" ? Theme.green : (modelData.state === "jammed" ? Theme.red : Theme.amber))
+                        readonly property color tint: lk.confirm ? hero.ink.red : (modelData.state === "locked" ? hero.ink.green : (modelData.state === "jammed" ? hero.ink.red : hero.ink.amber))
                         onLockedChanged: pending = false
                         Timer { id: lkConfirm; interval: 3000; onTriggered: lk.confirm = false }
                         Timer { id: lkPending; interval: 15000; onTriggered: lk.pending = false }
@@ -127,19 +130,19 @@ Item {
                 spacing: 2 * Theme.u
                 Row {
                     anchors.right: parent.right; spacing: 6 * Theme.u
-                    Icon { size: 34; color: Theme.amber; name: hero.w ? (hero.condIcon[hero.w.state] || "weather-cloudy") : "weather-cloudy"; anchors.verticalCenter: parent.verticalCenter }
-                    Label { size: 30; font.weight: Font.Light; text: hero.w ? Math.round(hero.w.attributes.temperature) + "°" : "--" }
+                    Icon { size: 34; color: hero.ink.amber; name: hero.w ? (hero.condIcon[hero.w.state] || "weather-cloudy") : "weather-cloudy"; anchors.verticalCenter: parent.verticalCenter }
+                    Label { size: 30; font.weight: Font.Light; color: hero.ink.text; text: hero.w ? Math.round(hero.w.attributes.temperature) + "°" : "--" }
                 }
-                Label { anchors.right: parent.right; size: 12; color: Theme.textDim; text: hero.w ? hero.cond(hero.w.state) : "" }
-                Label { anchors.right: parent.right; size: 12; color: Theme.textDim
+                Label { anchors.right: parent.right; size: 12; color: hero.ink.textDim; text: hero.w ? hero.cond(hero.w.state) : "" }
+                Label { anchors.right: parent.right; size: 12; color: hero.ink.textDim
                         text: hero.inside ? "Inside " + Math.round(parseFloat(hero.inside.state)) + "°" : "" }
-                Label { anchors.right: parent.right; size: 12; color: Theme.text; visible: hero.note !== ""; text: hero.note }
+                Label { anchors.right: parent.right; size: 12; color: hero.ink.text; visible: hero.note !== ""; text: hero.note }
             }
         }
 
         Rectangle {
             width: parent.width; height: 92 * Theme.u; radius: Theme.radius
-            color: Theme.card; border.color: Theme.border; border.width: Math.max(1, Theme.u * 0.5)
+            color: Theme.card; border.color: Theme.border; border.width: Theme.line
             visible: hero.forecast.length > 0
             Row {
                 anchors.fill: parent; anchors.margins: 8 * Theme.u

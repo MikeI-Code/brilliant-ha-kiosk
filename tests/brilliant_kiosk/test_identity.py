@@ -101,6 +101,10 @@ async def test_a_fingerprint_entry_is_converted_on_the_first_poll_with_device_an
     # Converted at the very first refresh: no entity existed yet, so no reload was needed.
     coordinator = entry.runtime_data
     await _poll(hass, 61)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_CHANNEL: CHANNEL_NIGHTLY}
+    )
+    await hass.async_block_till_done()
     assert entry.runtime_data is coordinator
     panel.device_id.assert_awaited_once()  # and never asked again
 

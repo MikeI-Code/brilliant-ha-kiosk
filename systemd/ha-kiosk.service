@@ -8,14 +8,14 @@ Conflicts=switch_ui_app.service
 User=root
 EnvironmentFile=/etc/ha-kiosk/kiosk.env
 Environment=QT_QPA_PLATFORM=eglfs
-Environment=QT_QPA_EGLFS_INTEGRATION=eglfs_viv
 Environment=QT_QPA_EGLFS_HIDECURSOR=1
 Environment=QTWEBENGINE_DISABLE_SANDBOX=1
 Environment=XDG_RUNTIME_DIR=/run/ha-kiosk
 Environment=QML_XHR_ALLOW_FILE_READ=1
 # Lets the native UI cache the layout it gets from HA in /var/lib/ha-kiosk
 Environment=QML_XHR_ALLOW_FILE_WRITE=1
-# GPU raster + 2 raster threads: the i.MX6 GC880 is blocklisted by default, which forces slow software raster
+# Web mode only (KIOSK_MODE=web). GPU raster + 2 raster threads: the i.MX6 GC880 is blocklisted by
+# default, which forces slow software raster. Web mode has not been run on the i350 (Mali GPU).
 Environment="QTWEBENGINE_CHROMIUM_FLAGS=--ignore-gpu-blocklist --enable-gpu-rasterization --num-raster-threads=2 --disable-smooth-scrolling"
 RuntimeDirectory=ha-kiosk
 RuntimeDirectoryMode=0700
@@ -25,10 +25,9 @@ StateDirectory=ha-kiosk
 # "ioctl ...: Bad file descriptor" over the screen. Until next boot only; the cold-boot splash stays.
 ExecStartPre=-/bin/systemctl --no-block stop bootsplash.path bootsplash.service
 ExecStartPre=-/usr/bin/pkill -x fbi
-# KIOSK_MODE (kiosk.env): native = Qt Quick UI talking to HA's API (fast, default)
-#                         web    = HA's web dashboard in QtWebEngine (slow on this CPU)
-# qmlscene (not qml) sets AA_ShareOpenGLContexts, which QtWebEngine needs for GPU compositing.
-ExecStart=/bin/sh -c 'if [ "$${KIOSK_MODE:-native}" = web ]; then exec /usr/bin/qmlscene /etc/ha-kiosk/kiosk.qml; else exec /usr/bin/qmlscene /etc/ha-kiosk/native/main.qml; fi'
+# ha-kiosk-ui.sh picks the Qt display backend for this panel's hardware (eglfs_viv on the i.MX6,
+# eglfs_kms on the i350), then starts qmlscene in the KIOSK_MODE of kiosk.env.
+ExecStart=/bin/sh /etc/ha-kiosk/ha-kiosk-ui.sh
 # No splash on stop: fbi has no terminal under systemd and prints "Bad file descriptor" errors
 # straight onto the screen. A restart is back within ~2 s, and uninstall hands the screen to
 # Brilliant's own UI, which draws its own splash.

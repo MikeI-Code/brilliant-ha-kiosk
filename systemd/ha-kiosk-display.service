@@ -5,6 +5,9 @@ PartOf=ha-kiosk.service
 
 [Service]
 ExecStart=/bin/sh /etc/ha-kiosk/ha-kiosk-display.sh
+# The night flag for the UI's red tint (NIGHT_TINT=1) must not outlive the service: its own trap
+# removes it on a clean stop, this also after a kill it could not catch.
+ExecStopPost=-/bin/rm -f /run/ha-kiosk-display/night
 Restart=always
 RestartSec=5
 

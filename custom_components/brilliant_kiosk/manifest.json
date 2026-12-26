@@ -4,7 +4,7 @@
   "after_dependencies": ["hassio"],
   "codeowners": ["@MikeI-Code"],
   "config_flow": true,
-  "dependencies": ["mqtt"],
+  "dependencies": ["frontend", "http", "mqtt", "panel_custom"],
   "documentation": "https://github.com/MikeI-Code/ha-brilliant-kiosk",
   "integration_type": "device",
   "iot_class": "local_polling",
@@ -13,5 +13,6 @@
   "mqtt": ["brilliant_kiosk/+/kiosk_state", "brilliant_kiosk/+/discovery"],
   "quality_scale": "platinum",
   "requirements": ["pybrilliantkiosk==0.1.9"],
-  "version": "0.5.7"
+  "version": "0.5.7",
+  "zeroconf": ["_brilliant._tcp.local."]
 }

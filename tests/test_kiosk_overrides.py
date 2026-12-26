@@ -36,12 +36,24 @@ def mqtt_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> types.ModuleTyp
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "OVERRIDES", str(tmp_path / "var" / "overrides.env"))
+    monkeypatch.setattr(module, "BASE_RECORD", str(tmp_path / "mqtt_base"))
     calls: list[list[str]] = []
     # The module's own reference only: patching subprocess.run itself would break the tests.
     fake_subprocess = types.SimpleNamespace(run=lambda cmd, **_: calls.append(cmd))
     monkeypatch.setattr(module, "subprocess", fake_subprocess)
     module.restarts = calls
+    # Most tests are about a second generation panel; one of the first offers fewer settings.
+    monkeypatch.setattr(module, "BL", str(tmp_path / "bl"))
+    (tmp_path / "bl").mkdir()
+    (tmp_path / "bl" / "max_brightness").write_text("1023\n")
     return module
+
+
+def set_override(mod: types.ModuleType, var: str, value: str, restart: bool = True) -> bool | None:
+    """Write one setting as a command from Home Assistant does: with a restart of the display
+    service, or (``restart=False``) as a setting its reader takes from the file while it runs."""
+    written: bool | None = mod.set_overrides({var: value}, (mod.DISPLAY_UNIT,) if restart else ())
+    return written
 
 
 def _source(path: Path, marker: Path) -> str:
@@ -53,8 +65,8 @@ def _source(path: Path, marker: Path) -> str:
 
 
 def test_values_are_written_quoted(mqtt_mod: types.ModuleType) -> None:
-    mqtt_mod.set_override("SCREENSAVER", "0")
-    mqtt_mod.set_override("MOTION_WAKE", "day")
+    set_override(mqtt_mod, "SCREENSAVER", "0")
+    set_override(mqtt_mod, "MOTION_WAKE", "day")
     text = Path(mqtt_mod.OVERRIDES).read_text(encoding="utf-8")
     assert 'MOTION_WAKE="day"\n' in text
     assert 'SCREENSAVER="0"\n' in text
@@ -84,16 +96,16 @@ def test_unsafe_payloads_are_refused_and_logged(
     value: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    mqtt_mod.set_override(var, value)
+    set_override(mqtt_mod, var, value)
     assert not Path(mqtt_mod.OVERRIDES).exists()
     assert mqtt_mod.restarts == []
     assert "refusing to write unsafe override" in capsys.readouterr().out
 
 
 def test_unchanged_value_does_not_rewrite_or_restart(mqtt_mod: types.ModuleType) -> None:
-    mqtt_mod.set_override("SCREENSAVER", "1")
+    set_override(mqtt_mod, "SCREENSAVER", "1")
     mqtt_mod.restarts.clear()
-    mqtt_mod.set_override("SCREENSAVER", "1")
+    set_override(mqtt_mod, "SCREENSAVER", "1")
     assert mqtt_mod.restarts == []
 
 
@@ -105,7 +117,7 @@ def test_unsafe_entries_already_in_the_file_are_dropped(
     path.write_text(
         "OLD=1\nEVIL=$(touch pwned)\nTICK=`touch pwned`\nbad key=1\nKEPT=a;b\n", encoding="utf-8"
     )
-    mqtt_mod.set_override("SCREENSAVER", "0")
+    set_override(mqtt_mod, "SCREENSAVER", "0")
     text = path.read_text(encoding="utf-8")
     assert "touch" not in text
     assert 'OLD="1"' in text
@@ -129,7 +141,7 @@ def test_written_file_is_inert_when_sourced_by_sh(
         f"VALUE=x;touch {marker}\nOTHER=a|touch {marker}\nAMP=a&touch {marker}\n",
         encoding="utf-8",
     )
-    mqtt_mod.set_override("SCREENSAVER", "0")
+    set_override(mqtt_mod, "SCREENSAVER", "0")
     assert _source(path, marker) == f"x;touch {marker}"  # the text, not a command
     assert not marker.exists()
     assert 'SCREENSAVER="0"' in path.read_text(encoding="utf-8")
@@ -143,7 +155,7 @@ def test_values_with_shell_metacharacters_that_are_inert_in_quotes_round_trip(
     work.mkdir()
     marker = work / "pwned"
     value = "a b; c | d & e > f ( g ) # h"
-    mqtt_mod.set_override("VALUE", value)
+    set_override(mqtt_mod, "VALUE", value)
     assert _source(Path(mqtt_mod.OVERRIDES), marker) == value
     assert not marker.exists()
     assert list(work.iterdir()) == []  # `>` created no file either
@@ -183,15 +195,6 @@ ENV_TEXTS = [
 ]
 
 
-@pytest.mark.parametrize("text", ENV_TEXTS)
-def test_the_bridge_parses_env_files_exactly_like_ha_kiosk_setup(
-    mqtt_mod: types.ModuleType, text: str
-) -> None:
-    expected, _ = _setup_tool().parse_env(text)
-    values, _ = mqtt_mod.parse_env(text)
-    assert values == expected
-
-
 def test_a_hash_inside_a_value_is_not_the_end_of_it(
     mqtt_mod: types.ModuleType, tmp_path: Path
 ) -> None:
@@ -209,7 +212,7 @@ def test_a_value_with_a_hash_survives_an_override_rewrite(mqtt_mod: types.Module
     path = Path(mqtt_mod.OVERRIDES)
     path.parent.mkdir(parents=True)
     path.write_text('TZ_LOCAL="Zone#1"\n', encoding="utf-8")
-    mqtt_mod.set_override("SCREENSAVER", "0")
+    set_override(mqtt_mod, "SCREENSAVER", "0")
     assert mqtt_mod.read_env(mqtt_mod.OVERRIDES) == {"SCREENSAVER": "0", "TZ_LOCAL": "Zone#1"}
 
 
@@ -225,16 +228,54 @@ def test_unsafe_lines_are_cleaned_out_even_when_the_value_did_not_change(
     path = Path(mqtt_mod.OVERRIDES)
     path.parent.mkdir(parents=True)
     path.write_text('SCREENSAVER="0"\nEVIL=$(touch pwned)\n', encoding="utf-8")
-    mqtt_mod.set_override("SCREENSAVER", "0")
+    set_override(mqtt_mod, "SCREENSAVER", "0")
     assert "EVIL" not in path.read_text(encoding="utf-8")
     assert "dropped unsafe override" in capsys.readouterr().out
 
 
 def test_text_scale_select(mqtt_mod: types.ModuleType) -> None:
     """The "Text size" select shows the option nearest TEXT_SCALE and writes only listed options."""
-    assert mqtt_mod.text_scale_option("1.25") == "1.25"
-    assert mqtt_mod.text_scale_option("1.3") == "1.25"
-    assert mqtt_mod.text_scale_option("1.6") == "1.5"
-    assert mqtt_mod.text_scale_option("big") == "1.0"
-    assert mqtt_mod.text_scale_option(None) == "1.0"
-    assert all(mqtt_mod.safe_override("TEXT_SCALE", o) for o in mqtt_mod.TEXT_SCALES)
+    size = mqtt_mod.SETTING_BY_KEY["text_scale"]
+
+    def shown(raw: str | None) -> str:
+        cfg = {} if raw is None else {"TEXT_SCALE": raw}
+        state: str = mqtt_mod.setting_state(size, cfg)
+        return state
+
+    assert size.options == ("1.0", "1.15", "1.25", "1.5")
+    assert shown("1.25") == "1.25"
+    assert shown("1.3") == "1.25"
+    assert shown("1.6") == "1.5"
+    assert shown("big") == "1.0"
+    assert shown(None) == "1.0"
+    assert all(mqtt_mod.safe_override("TEXT_SCALE", o) for o in size.options)
+    assert [mqtt_mod.setting_value(size, o, {}) for o in (*size.options, "1.3", "")] == [
+        *size.options,
+        None,
+        None,
+    ]
+
+
+def test_how_the_service_presents_itself_to_the_broker(
+    mqtt_mod: types.ModuleType, tmp_path: Path
+) -> None:
+    """The last will: without it, or without retain, Home Assistant shows a dead panel as it was."""
+    from tests.test_kiosk_discovery_withdraw import FakeClient, _kiosk_mqtt
+
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {"MQTT_USER": "panel", "MQTT_PASSWORD": "test"})
+    assert k.c.client_id == "brilliant_0123456789ab_kiosk"
+    assert k.c.will == (
+        "brilliant_kiosk/brilliant_0123456789ab/availability",
+        "offline",
+        True,
+    )
+    assert k.c.login == ("panel", "test")
+    assert k.c.delays == (2, 60)
+    assert (k.c.on_connect, k.c.on_message) == (k._on_connect, k._on_message)
+    assert not k.kiosk_only
+    env = {"KIOSK_MQTT": " Kiosk ", "MQTT_DEVICE_ID": " other "}
+    k = mqtt_mod.KioskMqtt(env, None, {"device_id": "0123456789abcdef"})
+    assert isinstance(k.c, FakeClient) and k.c.login is None
+    assert k.kiosk_only
+    assert k._device() == {"identifiers": ["other"]}
+    assert k.room == "Brilliant"  # no room given in Brilliant's app

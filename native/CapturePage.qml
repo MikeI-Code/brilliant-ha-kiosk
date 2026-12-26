@@ -2,6 +2,9 @@
 // Talks to ha-kiosk-capture on 127.0.0.1 (CAPTURE_PORT + 1, default 10721). The mic and camera are
 // opened only while a recording runs; each clip is published to Home Assistant over MQTT
 // (<base>/capture/event) for your own automations. Polls only while this page is on screen.
+// With CAPTURE_LIVE_VIEW=1 it also shows whether Home Assistant may watch the camera live, with a
+// button to block that for 30 minutes or to allow it again; during a viewing the camera buttons
+// are off (the service answers "busy"). The "Camera live" bar itself is in main.qml.
 import QtQuick 2.15
 import "."
 
@@ -22,6 +25,9 @@ Item {
     readonly property bool audio: st.audio !== false    // false = mic locked (ALLOW_MIC=0)
     readonly property real level: st.level || 0
     readonly property var last: st.last || null
+    readonly property var live: st.live || null         // null: live view is off (CAPTURE_LIVE_VIEW)
+    readonly property bool liveShown: !!live && live.state !== "unsupported"
+    readonly property bool viewing: !!live && (live.state === "starting" || live.state === "live")
 
     property bool previewAllowed: false
     property bool previewing: false
@@ -75,6 +81,22 @@ Item {
         x.open("GET", api + path);
         x.send();
     }
+    // The live view routes take a POST with this header (no web page can send it); the reply is the status.
+    function post(path) {
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            page.busyCall = false;
+            if (x.status !== 200) return;
+            try {
+                var s = JSON.parse(x.responseText);
+                if (s.state !== undefined) { page.st = s; page.reachable = true; }
+            } catch (e) {}
+            poll.restart();
+        };
+        busyCall = true;
+        x.open("POST", api + path); x.setRequestHeader("X-Kiosk-Live", "1"); x.send("");
+    }
     function takeReply(r) {
         if (!r || !r.text) { replyText = ""; return; }
         if (r.ts !== replyTs) {
@@ -113,9 +135,9 @@ Item {
                 height: 30 * Theme.u; width: pillText.implicitWidth + 30 * Theme.u; radius: height / 2
                 color: Theme.red
                 Rectangle { x: 10 * Theme.u; anchors.verticalCenter: parent.verticalCenter
-                            width: 8 * Theme.u; height: width; radius: width / 2; color: "white" }
+                            width: 8 * Theme.u; height: width; radius: width / 2; color: Theme.onRed }
                 Label { id: pillText; x: 22 * Theme.u; anchors.verticalCenter: parent.verticalCenter
-                        size: 12; font.weight: Font.DemiBold; color: "white"
+                        size: 12; font.weight: Font.DemiBold; color: Theme.onRed
                         text: page.st.source === "ha" ? "Recording · Requested by Home Assistant" : "Recording" }
             }
         }
@@ -131,7 +153,7 @@ Item {
             opacity: page.reachable && !page.processing ? 1 : 0.5
             Icon { anchors.centerIn: parent; size: 64
                    name: page.recording ? "stop" : "microphone"
-                   color: page.recording ? "white" : Theme.amber }
+                   color: page.recording ? Theme.onRed : Theme.amber }
             MouseArea {
                 id: bigMa; anchors.fill: parent
                 enabled: page.reachable && !page.processing && !page.busyCall
@@ -170,6 +192,8 @@ Item {
                 : page.state_ === "error" ? "Error: " + (page.st.error || "unknown")
                 : page.processing ? "Publishing…"
                 : page.recording ? "Recording " + page.kindName(page.st.kind).toLowerCase() + " · tap to stop"
+                : page.viewing ? (page.audio ? "Camera in use by the live view · tap to record a voice clip"
+                                             : "Camera in use by the live view")
                 : page.audio ? "Tap to record a voice clip"
                 : page.video ? "Microphone locked on this panel"
                 : "Microphone and camera locked on this panel"
@@ -185,9 +209,9 @@ Item {
                          { label: "Video clip", icon: "video", path: "/start?kind=video" } ]
                 Rectangle {
                     width: 140 * Theme.u; height: 56 * Theme.u; radius: Theme.radius
-                    readonly property bool ok: page.reachable && !page.recording && !page.processing && !page.busyCall
+                    readonly property bool ok: page.reachable && !page.recording && !page.processing && !page.busyCall && !page.viewing
                     color: vma.pressed ? Theme.cardPressed : Theme.card
-                    border.color: Theme.border
+                    border.color: Theme.border; border.width: Theme.line
                     opacity: ok ? 1 : 0.5
                     Row {
                         anchors.centerIn: parent; spacing: 8 * Theme.u
@@ -206,7 +230,7 @@ Item {
             Label { anchors.centerIn: parent; text: page.previewing ? "Close camera preview" : "Preview panel camera" }
             MouseArea {
                 anchors.fill: parent
-                enabled: page.previewAllowed && !page.recording && !page.processing
+                enabled: page.previewAllowed && !page.recording && !page.processing && !page.viewing
                 onClicked: {
                     if (page.previewing) page.stopPreview()
                     else { page.previewing = true; page.fetchPreview() }
@@ -219,11 +243,38 @@ Item {
             source: page.previewImage; fillMode: Image.PreserveAspectFit; cache: false
         }
 
+        // Live view (CAPTURE_LIVE_VIEW=1): its state, and the switch a person at the panel has.
+        Label {
+            visible: page.liveShown
+            width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 14; color: Theme.textDim
+            text: {
+                if (!page.liveShown) return "";
+                var l = page.live;
+                if (l.state === "live") return "Live view: on" + (typeof l.left === "number" ? " · " + page.fmt(l.left) + " left" : "");
+                if (l.state === "starting") return "Live view: starting";
+                if (l.state === "blocked")
+                    return "Live view: blocked until " + Qt.formatTime(new Date((page.nowSecs + l.blocked_for) * 1000), "hh:mm");
+                if (l.state === "off") return l.reason === "time_limit" ? "Live view: off (time limit reached)" : "Live view: off";
+                return "Live view: ready";
+            }
+        }
+        Rectangle {
+            visible: page.liveShown
+            anchors.horizontalCenter: parent.horizontalCenter
+            readonly property bool off: !!page.live && (page.live.state === "off" || page.live.state === "blocked")
+            width: 240 * Theme.u; height: 44 * Theme.u; radius: Theme.radius
+            color: liveMa.pressed ? Theme.cardPressed : Theme.card; border.color: Theme.border; border.width: Theme.line
+            opacity: page.reachable && !page.busyCall ? 1 : 0.5
+            Label { anchors.centerIn: parent; text: parent.off ? "Allow live view again" : "Block live view for 30 min" }
+            MouseArea { id: liveMa; anchors.fill: parent; enabled: page.reachable && !page.busyCall
+                        onClicked: page.post(parent.off ? "/live/allow" : "/live/block") }
+        }
+
         // Reply from Home Assistant (<base>/capture/reply)
         Rectangle {
             width: parent.width; visible: page.replyText !== ""
             height: replyCol.height + 2 * Theme.pad; radius: Theme.radius
-            color: Theme.card; border.color: Theme.border
+            color: Theme.card; border.color: Theme.border; border.width: Theme.line
             Column {
                 id: replyCol
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.pad }

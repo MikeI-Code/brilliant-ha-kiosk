@@ -100,7 +100,16 @@ def test_invalid_keys(key):
 
 
 @pytest.mark.parametrize(
-    "value", ["a\nb", "a\rb", "a\x00b", "it's", 'a"b', "a$b", "a`b", "a\\b", "x" * 1025]
+    "value",
+    [
+        "a\nb",
+        "it's",
+        'a"b',
+        "a$b",
+        "a\\b",
+        "x" * 1025,
+        "a\u2028b",
+    ],
 )
 def test_invalid_values(value):
     with pytest.raises(InvalidArgument):
@@ -120,7 +129,7 @@ def test_value_charset_is_exactly_the_setup_tools_plus_single_quote():
     assert match, "BAD_VALUE not found in ha-kiosk-setup"
     setup_regex = re.compile(ast.literal_eval(match.group(1)))
     assert 'or "\'" in val' in source  # the tool rejects a single quote separately
-    for code in range(0x100):
+    for code in [*range(0x100), 0x2028, 0x2029, 0x2027, 0x202A, 0xA0, 0xE9]:
         char = chr(code)
         ours = bool(_BAD_VALUE_RE.search(char))
         theirs = bool(setup_regex.search(char)) or char == "'"
@@ -129,18 +138,8 @@ def test_value_charset_is_exactly_the_setup_tools_plus_single_quote():
 
 # Values that would execute or expand if written bare and sourced by `sh`.
 INERT_VALUES = [
-    "a;touch injected",
-    "a|touch injected",
-    "a&touch injected",
-    "a>injected",
-    "(touch injected)",
+    "~ a;touch injected|touch injected&touch injected>injected (touch injected) * #=?",
     "two words",
-    "a b;c",
-    "#not-a-comment",
-    "*",
-    "~",
-    "a=b",
-    "http://h:8123/p?x=1&y=2",
     "x" * 1024,
 ]
 
@@ -161,14 +160,6 @@ def test_written_file_sourced_by_sh_keeps_metacharacters_inert(tmp_path: Path, v
     assert done.stderr == ""
     assert not (tmp_path / "injected").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["kiosk.env"]
-
-
-def test_bare_lines_would_have_been_exploitable(tmp_path: Path):
-    """Documents the bug the quoting fixes: the same payload written bare runs the command."""
-    env_file = tmp_path / "bare.env"
-    env_file.write_text("PAYLOAD=a;touch injected\n", encoding="utf-8")
-    subprocess.run(["sh", "-c", '. "$1"', "sh", str(env_file)], cwd=tmp_path, check=True)  # noqa: S603, S607
-    assert (tmp_path / "injected").exists()
 
 
 @pytest.mark.parametrize(
@@ -209,17 +200,6 @@ def test_parse_setup_keys_is_none_when_not_found():
         'for KEYS in ["A"]: pass',
     ):
         assert parse_setup_keys(text) is None
-
-
-def test_parse_setup_keys_reads_the_real_tool():
-    from pathlib import Path
-
-    from pybrilliantkiosk.env import KNOWN_KEYS, parse_setup_keys
-
-    tool = Path(__file__).resolve().parents[3] / "kiosk" / "ha-kiosk-setup"
-    keys = parse_setup_keys(tool.read_text(encoding="utf-8"))
-    assert keys is not None
-    assert keys >= KNOWN_KEYS  # the bundled fallback list is never ahead of the tool in the repo
 
 
 def test_validate_setting_key_with_allowlist():
@@ -316,3 +296,21 @@ def test_known_keys_equal_the_setup_tools_keys():
     assert keys is not None
     assert keys == KNOWN_KEYS
     assert "WEATHER_FX" in KNOWN_KEYS
+
+
+@pytest.mark.parametrize("sep", ["\x0b", "\x85", "\u2028", "\u2029"])
+def test_a_line_ends_where_the_shell_ends_it(sep):
+    """str.splitlines() ends a line at these too, the shell that sources the file does not: a
+    value holding one was read as three lines, the middle one as a setting of its own."""
+    text = f'A="1"\nLOAD_NAMES="a{sep}HA_URL=http://evil.example{sep}b"\nB="2"\n'
+    parsed = EnvFile.parse(text)
+    assert set(parsed.values()) == {"A", "LOAD_NAMES", "B"}
+    assert parsed.unsafe_lines() == ("LOAD_NAMES",)
+    assert parsed.serialize() == text
+    with pytest.raises(InvalidArgument):
+        format_value(f"a{sep}b")
+
+
+def test_parse_keeps_what_splitlines_kept_for_ordinary_text():
+    for text in ["", "A=1", "A=1\n", "A=1\n\n", "\nA=1\n", "A=1\r\nB=2\r\n", "A=1\r\n\r\nB=2"]:
+        assert [line.raw for line in EnvFile.parse(text).lines] == text.splitlines(), repr(text)

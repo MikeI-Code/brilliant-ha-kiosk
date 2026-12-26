@@ -99,9 +99,15 @@ Flickable {
     // integration offers. Players with a "favorites" folder (Sonos, HEOS, ...) show those; every other
     // provider (WiiM/LinkPlay, Music Assistant, Bluesound, Spotify, Cast, ...) shows the top level of
     // its own media browser: playable items, plus one level of each folder.
+    // Only while the page is on screen: the artwork is full-size pictures, often from the internet, and
+    // many hidden pages fetching it at every reconnect can fill the Wi-Fi until panels disconnect again.
     property int browseGen: 0
+    property bool favStale: true
+    function wantFavorites() { favStale = true; if (visible) loadFavorites(); }
+    onVisibleChanged: if (visible && favStale) loadFavorites()
     function loadFavorites() {
         if (!entity || !Ha.connected) return;
+        favStale = false;
         var gen = ++browseGen, ent = entity;
         if (!canBrowse && st) { favorites = []; favError = ""; favLoading = false; return; }
         favLoading = true;
@@ -174,7 +180,7 @@ Flickable {
         }
     }
 
-    onEntityChanged: { refresh(); favorites = []; loadFavorites(); }
+    onEntityChanged: { refresh(); favorites = []; wantFavorites(); }
     Connections {
         target: Ha
         function onEntityUpdated(id) {
@@ -184,7 +190,7 @@ Flickable {
             page.refresh();
             if (page.playingId && (page.a.media_title || "") !== page.titleAtTap) page.playingId = "";
         }
-        function onStatesLoaded() { page.refresh(); page.loadFavorites(); }
+        function onStatesLoaded() { page.refresh(); page.wantFavorites(); page.roomTick++; page.volTick++; }
     }
     Timer { interval: 1000; running: page.playing && page.visible && Ha.connected; repeat: true; onTriggered: page.nowSecs = Date.now() / 1000 }
 
@@ -207,14 +213,14 @@ Flickable {
                         readonly property bool isSel: index === page.sel
                         height: 36 * Theme.u; width: chipLabel.width + 28 * Theme.u; radius: height / 2
                         color: isSel ? Theme.blue : Theme.card
-                        border.color: isSel ? Theme.blue : Theme.border
+                        border.color: isSel ? Theme.blue : Theme.border; border.width: isSel ? Math.max(1, Theme.line) : Theme.line
                         Row {
                             anchors.centerIn: parent; spacing: 5 * Theme.u
                             Rectangle { width: 7 * Theme.u; height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
-                                        color: parent.parent.isSel ? Theme.bg : Theme.green
+                                        color: parent.parent.isSel ? Theme.onBlue : Theme.green
                                         visible: chipState.playing }
                             Label { id: chipLabel; size: 13; font.weight: Font.DemiBold; text: modelData.name
-                                    color: parent.parent.isSel ? Theme.bg : Theme.text }
+                                    color: parent.parent.isSel ? Theme.onBlue : Theme.text }
                         }
                         QtObject { id: chipState; property bool playing: false }
                         Connections { target: Ha
@@ -230,14 +236,14 @@ Flickable {
         // Now playing
         Rectangle {
             width: parent.width; height: np.height + 2 * Theme.pad; radius: Theme.radius
-            color: Theme.card; border.color: Theme.border; border.width: Math.max(1, Theme.u * 0.5)
+            color: Theme.card; border.color: Theme.border; border.width: Theme.line
             Column {
                 id: np
                 x: Theme.pad; y: Theme.pad; width: parent.width - 2 * Theme.pad
                 spacing: 12 * Theme.u
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 220 * Theme.u); height: width; radius: 14 * Theme.u
+                    width: Math.min(parent.width, 220 * Theme.u); height: width; radius: Theme.corner(14)
                     color: Theme.track; clip: true
                     Image {
                         anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop
@@ -275,7 +281,8 @@ Flickable {
                         Item {
                             width: (modelData.big ? 72 : 52) * Theme.u; height: 72 * Theme.u
                             Icon { anchors.centerIn: parent; size: modelData.big ? 64 : 28; name: modelData.i
-                                   color: tb.pressed ? Theme.blue : (modelData.on ? Theme.blue : Theme.text) }
+                                   color: tb.pressed ? Theme.blue : (modelData.on ? Theme.blue : Theme.text)
+                                   opacity: tb.pressed && Qt.colorEqual(Theme.blue, Theme.text) ? 0.5 : 1 }
                             MouseArea {
                                 id: tb; anchors.fill: parent
                                 onClicked: if (!Panel.multi) {
@@ -344,9 +351,9 @@ Flickable {
                         readonly property bool isSel: modelData === page.a.source
                         height: 36 * Theme.u; width: srcLabel.width + 28 * Theme.u; radius: height / 2
                         color: isSel ? Theme.blue : Theme.card
-                        border.color: isSel ? Theme.blue : Theme.border
+                        border.color: isSel ? Theme.blue : Theme.border; border.width: isSel ? Math.max(1, Theme.line) : Theme.line
                         Label { id: srcLabel; anchors.centerIn: parent; size: 13; font.weight: Font.DemiBold; text: modelData
-                                color: parent.isSel ? Theme.bg : Theme.text }
+                                color: parent.isSel ? Theme.onBlue : Theme.text }
                         MouseArea { anchors.fill: parent; onClicked: if (!Panel.multi) Ha.callService("media_player", "select_source", { source: modelData }, page.entity) }
                     }
                 }
@@ -365,8 +372,8 @@ Flickable {
                     visible: modelData.entity !== page.entity
                     readonly property bool inGroup: page.members.indexOf(modelData.entity) >= 0
                     readonly property bool offline: (page.roomTick, page.isOffline(modelData.entity))
-                    height: 40 * Theme.u; width: (parent.width - 8 * Theme.u) / 2; radius: 12 * Theme.u
-                    color: inGroup ? Theme.blueSoft : Theme.card; border.color: inGroup ? Theme.blue : Theme.border
+                    height: 40 * Theme.u; width: (parent.width - 8 * Theme.u) / 2; radius: Theme.corner(12)
+                    color: inGroup ? Theme.blueSoft : Theme.card; border.color: inGroup ? Theme.blue : Theme.border; border.width: inGroup ? Math.max(1, Theme.line) : Theme.line
                     Row {
                         anchors { left: parent.left; leftMargin: 12 * Theme.u; verticalCenter: parent.verticalCenter }
                         spacing: 8 * Theme.u
@@ -395,13 +402,13 @@ Flickable {
                 Repeater {
                 model: modelData.items
                 Rectangle {
-                    width: (parent.width - 16 * Theme.u) / 3; height: width + 34 * Theme.u; radius: 12 * Theme.u
+                    width: (parent.width - 16 * Theme.u) / 3; height: width + 34 * Theme.u; radius: Theme.corner(12)
                     readonly property bool picked: page.playingId !== "" && modelData.media_content_id === page.playingId
                     color: fm.pressed ? Theme.cardPressed : (picked ? Theme.onTint : Theme.card)
-                    border.color: picked ? Theme.amber : Theme.border; border.width: picked ? 2 * Theme.u : 1; clip: true
+                    border.color: picked ? Theme.amber : Theme.border; border.width: picked ? 2 * Theme.u : Theme.line; clip: true
                     Rectangle {
                         id: thumb; x: 6 * Theme.u; y: 6 * Theme.u; width: parent.width - 12 * Theme.u; height: width
-                        radius: 8 * Theme.u; color: Theme.track; clip: true
+                        radius: Theme.corner(8); color: Theme.track; clip: true
                         Image { anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop
                                 source: page.pic(modelData.thumbnail); sourceSize.width: width; sourceSize.height: height
                                 visible: status === Image.Ready }

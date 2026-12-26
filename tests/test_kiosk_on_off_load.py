@@ -129,7 +129,7 @@ def test_mqtt_light_offers_brightness_only_for_a_dimmer(
 
     published: dict[str, str] = {}
     monkeypatch.setattr(k, "_pub", published.__setitem__)
-    monkeypatch.setattr(k, "_poll_display", lambda: None)
+    monkeypatch.setattr(k, "_poll_display", lambda *_: None)
     monkeypatch.setattr(k, "_poll_diagnostics", lambda: None)
     monkeypatch.setattr(k.c, "is_connected", lambda: True, raising=False)
     k.next_diag = k.motion_until = 0

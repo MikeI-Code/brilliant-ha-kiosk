@@ -69,8 +69,8 @@ def kiosk(
         k.control = Control(gangs)
         k.extra, k.motion_until = {}, 0.0
         k.c.is_connected = lambda: True
-        monkeypatch.setattr(k, "_poll_display", lambda: None)
-        monkeypatch.setattr(k, "_poll_diagnostics", lambda: None)
+        monkeypatch.setattr(k, "_poll_display", lambda *_: None)
+        monkeypatch.setattr(k, "_poll_diagnostics", lambda *_: None)
         return k
 
     return make
@@ -149,7 +149,9 @@ def test_a_load_that_changes_or_was_unreadable_is_put_right(kiosk: Any) -> None:
 
     k.control.broken = set()
     del gangs["gangbox_peripheral_3"]["on"]  # set to always-on in Brilliant's app
-    k._poll()
+    for _ in range(2):  # its state fails to read once, then the loads are looked at again
+        k.next_lights = 0.0  # DIAG_SECS later
+        k._poll()
     lights = _lights(k)
     assert lights["load_1"]
     assert lights["load_3"] is None

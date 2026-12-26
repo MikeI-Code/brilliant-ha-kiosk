@@ -102,10 +102,19 @@ def scrub(value: Any, entry: ConfigEntry[Any], env: Mapping[str, str]) -> Any:
     return _scrub(value, panel_identifiers(entry, env))
 
 
-#: ``password=...``, ``token: ...``, ``Authorization: ...`` (the value goes, the name stays).
+#: ``MQTT_PASSWORD=...``, ``"access_token": "..."``, ``Authorization: Basic ...``: any name that
+#: ends in one of these words, quoted or not (the value goes, the name and the quotes stay).
 _ASSIGNED_SECRET_RE = re.compile(
-    r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)(\s*[=:]\s*)(?:bearer\s+)?[^\s\"',;]+"
+    r"""(?imx)
+    (?P<name>(?:password|passwd|secret|token|api[_-]?key|(?P<auth>authorization))
+        (?:\\?["'])?[^\S\n]*[=:][^\S\n]*)
+    (?:
+        (?P<quote>\\?["'])(?!(?P=quote))(?:\\.|[^\n])+?(?=(?P=quote)|$)
+        |(?(auth)(?:[\w-]+[^\S\n]+)?|(?:bearer[^\S\n]+)?)[^\s"',;]+
+    )"""
 )
+#: The login in ``mqtt://user:password@broker``.
+_URL_LOGIN_RE = re.compile(r"(?<=://)[^\s/:@]*:[^\s/]+(?=@)")
 #: ``Bearer abc...`` anywhere.
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[\w.~+/=-]{8,}")
 #: A JSON web token, which is what a Home Assistant long-lived access token is.
@@ -130,12 +139,12 @@ def scrub_logs(text: str, entry: ConfigEntry[Any], env: Mapping[str, str]) -> st
     """Journal lines safe to hand out: the diagnostics scrub plus anything that looks like a secret.
 
     Identifiers and IP addresses go exactly as in the diagnostics; so do values assigned to a
-    secret-sounding name, bearer tokens, JSON web tokens and any 32+ character run of key-like
-    characters. This is a best effort on free text, not a guarantee.
+    secret-sounding name, logins in URLs, bearer tokens, JSON web tokens and any 32+ character run
+    of key-like characters. This is a best effort on free text, not a guarantee.
     """
     result: str = scrub(text, entry, env)
-    result = _ASSIGNED_SECRET_RE.sub(lambda m: f"{m[1]}{m[2]}{REDACTED}", result)
-    for pattern in (_BEARER_RE, _JWT_RE, _OPAQUE_RE):
+    result = _ASSIGNED_SECRET_RE.sub(lambda m: f"{m['name']}{m['quote'] or ''}{REDACTED}", result)
+    for pattern in (_URL_LOGIN_RE, _BEARER_RE, _JWT_RE, _OPAQUE_RE):
         result = pattern.sub(REDACTED, result)
     return result
 

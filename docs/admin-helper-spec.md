@@ -145,4 +145,5 @@ The 2026-11-09 draft that this note replaces proposed, and the build changed: tr
 dropped; zeroconf/DHCP discovery became MQTT discovery of a running kiosk; a wake button, day-level
 number and switch entities were not built (the MQTT device has them). Its open questions are
 answered: settings drift is a repair issue; the library is on PyPI; discovery uses the kiosk's
-retained MQTT messages.
+retained MQTT messages. Later, zeroconf came back for one purpose: a Brilliant panel seen on the network
+brings the *Brilliant Panels* page, which leads to adding it. It is not offered as a discovered device.

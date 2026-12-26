@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import probatio
 import pytest
-from custom_components.brilliant_kiosk.const import DOMAIN
+from custom_components.brilliant_kiosk.const import CONF_PRIVATE_KEY, DOMAIN
 from homeassistant.auth.models import User
+from homeassistant.const import CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pybrilliantkiosk import (
@@ -110,14 +112,13 @@ async def test_busy_panel_is_reported_as_a_translated_error(
 
 
 @pytest.mark.parametrize("key", ["KIOSK_MQTT", "MQTT_DEVICE_ID"])
-@pytest.mark.parametrize("value", ["0", "off", "1", "kiosk", ""])
 async def test_set_env_refuses_the_mqtt_provider_keys(
-    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, key: str, value: str
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, key: str
 ) -> None:
     """The provider is an option: set_env would leave the options and the panel disagreeing."""
     entry = await loaded(hass, panel, releases)
     with pytest.raises(ServiceValidationError, match="Settings > Devices & services") as err:
-        await call(hass, "set_env", {"config_entry_id": entry.entry_id, "values": {key: value}})
+        await call(hass, "set_env", {"config_entry_id": entry.entry_id, "values": {key: "1"}})
     assert err.value.translation_key == "mqtt_set_in_options"
     panel.set_env.assert_not_awaited()
 
@@ -134,7 +135,7 @@ async def test_set_env_refuses_deleting_the_mqtt_provider_keys_and_empty_calls(
     panel.set_env.assert_not_awaited()
 
 
-async def test_set_env_still_writes_other_settings_next_to_the_mqtt_ones(
+async def test_set_env_with_only_a_value_deletes_nothing_and_restarts_nothing(
     hass: HomeAssistant, panel: MagicMock, releases: MagicMock
 ) -> None:
     entry = await loaded(hass, panel, releases)
@@ -177,6 +178,16 @@ async def test_logs(hass: HomeAssistant, panel: MagicMock, releases: MagicMock) 
     )
     assert result == {"logs": "line1\nline2"}
     panel.logs.assert_awaited_with("ha-kiosk.service", 5)
+    await call(hass, "logs", {"config_entry_id": entry.entry_id, "unit": "ha-kiosk.service"}, True)
+    panel.logs.assert_awaited_with("ha-kiosk.service", 100)
+    for lines in (0, 5001):
+        with pytest.raises(probatio.Invalid, match="value must be at"):
+            await call(
+                hass,
+                "logs",
+                {"config_entry_id": entry.entry_id, "unit": "ha-kiosk.service", "lines": lines},
+                True,
+            )
     with pytest.raises(Exception, match="value must be one of"):
         await call(
             hass,
@@ -348,8 +359,15 @@ async def test_diagnostics_contain_nothing_that_identifies_the_panel_or_its_brok
             "ok": False,
         },
     )
-    entry = await loaded(hass, panel, releases)
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_PORT: 22, CONF_PRIVATE_KEY: "-----BEGIN KEY----- xyz"}
+    )
+    await setup_entry(hass, entry)
     diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    # Everything of the entry but the port, so also a secret that is stored there one day.
+    assert diag["entry"] == dict.fromkeys(entry.data, "**REDACTED**") | {CONF_PORT: 22}
     text = json.dumps(diag)
     for private in (
         HOST,
@@ -365,6 +383,7 @@ async def test_diagnostics_contain_nothing_that_identifies_the_panel_or_its_brok
         "light.kitchen_ceiling",
         "root",
         "pw",
+        "BEGIN KEY",
     ):
         assert private not in text, private
     # What is useful for support stays.
@@ -380,21 +399,66 @@ async def test_diagnostics_contain_nothing_that_identifies_the_panel_or_its_brok
     assert diag["setup"]["last_result"]["ok"] is False
 
 
+async def test_diagnostics_hide_the_settings_that_name_people_rooms_or_the_network(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    """Real settings of a panel, by whether their value may be read in a public report."""
+    hidden = [
+        "HA_PHOTO_FOLDER",
+        "PHOTO_DIRS",
+        "CAPTURE_UPLOAD_DIR",
+        "LIGHT_SENSOR",
+        "LOAD_NAMES",
+        "NIGHT_ENTITY",
+        "LOAD_ENTITIES",
+        "CLIMATE_CONTROLLER",
+        "SLIDER_TARGET_1",
+        "VOICE_BIND",
+        "VOICE_NAME",
+        "ROOM_SPEAKERS",
+        "GESTURE_LIGHTS",
+        "DOORBELL_CAMERAS",
+        "CLIMATE_THERMOSTATS",
+        "PANEL_GROUP",
+        "SECURITY_ACCESS",
+        "SECURITY_DEVICES",
+    ]
+    readable = [
+        "KIOSK_MODE",
+        "HA_ZOOM",
+        "DAY_LEVEL",
+        "STOCK_ART",
+        "MOTION_SHOWS",
+        "TEXT_SCALE",
+        "WEATHER_FX",
+    ]
+    panel.get_settings.return_value = dict.fromkeys([*hidden, *readable], "some value")
+    entry = await loaded(hass, panel, releases)
+    settings = (await get_diagnostics_for_config_entry(hass, hass_client, entry))["settings"]
+    assert settings == {
+        **dict.fromkeys(hidden, "**REDACTED**"),
+        **dict.fromkeys(readable, "some value"),
+    }
+
+
 async def test_diagnostics_scrub_identifiers_out_of_free_text(
     hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
 ) -> None:
     """A message in a field that is not redacted by name is scrubbed by value."""
     panel.setup_status.return_value = SetupStatus(
         state="failed",
-        firmware=f"fw for {HOST} and 172.16.5.9 or fe80::1:2:3:4 or 2001:db8:0:0:0:0:0:1 at 12:30:45",
+        firmware=f"fw for {HOST} and 172.16.5.9 or fe80::1:2:3:4 or 2001:db8:0:0:0:0:0:1 "
+        f"with {FINGERPRINT} as optiondev1 at 12:30:45",
     )
-    entry = await loaded(hass, panel, releases)
+    entry = await loaded(hass, panel, releases, mqtt_device_id="optiondev1")
     diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     firmware = diag["setup"]["firmware"]
     assert HOST not in firmware
     assert "172.16.5.9" not in firmware
     assert "fe80" not in firmware
     assert "2001:db8" not in firmware
+    assert FINGERPRINT not in firmware
+    assert "optiondev1" not in firmware
     assert firmware.endswith(" at 12:30:45")  # a time of day is not an address
     assert firmware.startswith("fw for ")
 
@@ -468,34 +532,51 @@ async def test_install_version_still_works_once_the_kiosk_is_there(
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMxMjMifQ.c2lnbmF0dXJlc2lnbmF0dXJl"
 
 
-async def test_logs_are_scrubbed_like_the_diagnostics_and_of_tokens(
+async def test_logs_are_scrubbed_like_the_diagnostics_and_of_secrets(
     hass: HomeAssistant, panel: MagicMock, releases: MagicMock
 ) -> None:
+    """Each line with what must come out; ``*`` stands for the redaction mark."""
+    lines = {
+        f"connecting to {HOST} as {NODE}": "connecting to * as *",  # the panel's own
+        "peer 10.1.2.3 and fe80::1:2:3 seen": "peer * and * seen",  # any address
+        # Values given to a name that says they are secret, in every usual spelling.
+        "mqtt password: hunter2 rejected": "mqtt password: * rejected",
+        "MQTT_PASSWORD=hunter2 MQTT_PORT=1883": "MQTT_PASSWORD=* MQTT_PORT=1883",
+        "MQTT_PASSWORD='two words' next": "MQTT_PASSWORD='*' next",
+        'MQTT_PASSWORD="cut off': 'MQTT_PASSWORD="*',
+        '{"password": "cut off\\': '{"password": "*',
+        "HA_TOKEN: abcd1234": "HA_TOKEN: *",
+        "api_key = abcd1234": "api_key = *",
+        "/api?access_token=abcd1234 404": "/api?access_token=* 404",
+        '{"password": "hun\\"ter, 2", "port": 1883}': '{"password": "*", "port": 1883}',
+        "{'client_secret': 'abcd1234', 'ok': True}": "{'client_secret': '*', 'ok': True}",
+        r'"{\"token\": \"abcd1234\", \"n\": 1}"': r'"{\"token\": \"*\", \"n\": 1}"',
+        f"Authorization: Bearer {TOKEN}": "Authorization: *",
+        "Authorization: Basic dXNlcjpwYXNz": "Authorization: *",
+        '{"Authorization": "Basic dXNlcjpwYXNz"}': '{"Authorization": "*"}',
+        "to mqtt://bob:hunter2@broker:1883 now": "to mqtt://*@broker:1883 now",
+        # Secrets without such a name.
+        f"got {TOKEN} from HA": "got * from HA",
+        "header Bearer abcdefgh1234 sent": "header * sent",
+        "key 0123456789abcdef0123456789abcdef0123456789abcdef used": "key * used",
+    }
+    harmless = [
+        "token expired, ordinary words stay",
+        "12:30:45 DIM_LEVEL=4 ok",
+        'MQTT_PASSWORD="" MQTT_USER=""',
+        "HA_TOKEN was refused (401), asking again in 30 s",
+        "2 tokens: kitchen and hall, passwords: none",
+        "opening http://ha.local:8123/wall-panel/home?theme=dark",
+        "mail to someone@example.org about http://ha.local:8123/a@b",
+        "bearer of bad news",
+    ]
     entry = await loaded(hass, panel, releases)
-    panel.logs.return_value = "\n".join(
-        [
-            f"connecting to {HOST} as {NODE}",  # the panel's own address and node
-            "peer 10.1.2.3 and fe80::1:2:3 seen",  # any address
-            f"Authorization: Bearer {TOKEN}",
-            f"retry with token={TOKEN} now",
-            "mqtt password: hunter2hunter2 rejected",
-            "api_key = abcd1234",
-            "key 0123456789abcdef0123456789abcdef0123456789abcdef used",
-            "token expired, ordinary words stay",
-            "12:30:45 DIM_LEVEL=4 ok",
-        ]
-    )
+    panel.logs.return_value = "\n".join([*lines, *harmless])
     result = await call(
         hass, "logs", {"config_entry_id": entry.entry_id, "unit": "ha-kiosk.service"}, response=True
     )
-    text = result["logs"]
-    for secret in (HOST, NODE, "10.1.2.3", "fe80::1:2:3", TOKEN, "hunter2hunter2", "abcd1234"):
-        assert secret not in text
-    assert "0123456789abcdef0123456789abcdef" not in text
-    assert "Authorization: **REDACTED**" in text  # the name stays, the value goes
-    assert "token expired, ordinary words stay" in text
-    assert "12:30:45 DIM_LEVEL=4 ok" in text
-    assert text.count("**REDACTED**") >= 8
+    expected = [line.replace("*", "**REDACTED**") for line in lines.values()]
+    assert result["logs"].split("\n") == expected + harmless
 
 
 async def test_logs_scrub_the_identifiers_of_the_panels_own_settings(

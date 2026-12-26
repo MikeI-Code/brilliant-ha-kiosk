@@ -13,8 +13,14 @@ mkdir -p "${F%/*}"
 size=$(( $(stat -c %s "$F" 2>/dev/null || echo 0) / 1048576 ))
 if [ "$size" -ne "$SWAP_MB" ]; then
     swapoff "$F" 2>/dev/null
+    rm -f "$F"          # its room counts as free below
+    # Never the last of the storage: the settings and Brilliant's own data live there too.
+    free=$(( $(df -Pk "${F%/*}" | awk 'END {print $4}') / 1024 ))
+    if [ "$free" -lt $((SWAP_MB + 200)) ]; then
+        echo "swap: no room for ${SWAP_MB} MB (${free} MB free, 200 MB stay free): no swap file"; exit 1
+    fi
     echo "swap: creating ${SWAP_MB} MB swap file"
-    dd if=/dev/zero of="$F" bs=1M count="$SWAP_MB" 2>/dev/null || exit 1
+    dd if=/dev/zero of="$F" bs=1M count="$SWAP_MB" 2>/dev/null || { rm -f "$F"; echo "swap: could not write it"; exit 1; }
     chmod 600 "$F"
     mkswap "$F" >/dev/null || exit 1
 fi

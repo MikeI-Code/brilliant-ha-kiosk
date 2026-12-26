@@ -20,7 +20,13 @@ it keeps working as a light switch.**
   <img src="docs/images/saver.jpg" width="19%" alt="Screensaver with clock and local weather">
   <img src="docs/images/dim.png" width="19%" alt="Two-finger dimming with a live percentage readout">
 </p>
-<p align="center"><sub>Second row: Security (camera pictures blanked for this screenshot), Capture, the screensaver with local weather, and two-finger dimming.</sub></p>
+<p align="center"><sub>Control and configure nearly every aspect of your panels in Home Assistant.</sub></p>
+<p align="center">
+  <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch sliders, and camera picture">
+  <img src="docs/images/ha-settings.png" width="30%" alt="Settings page of one panel in Home Assistant, with the Backlight section open">
+  <img src="docs/images/ha-appearance.png" width="29.7%" alt="Appearance page in Home Assistant: theme and colors beside a preview of the panel's Home screen">
+</p>
+<p align="center"><sub>In Home Assistant: all panels, the settings of one, and its appearance beside a preview.</sub></p>
 
 Brilliant panels are great hardware: a 720×1280 touchscreen, a dimmer, Wi-Fi, a speaker and
 microphones in a light-switch box. This project replaces the stock touchscreen app with a
@@ -79,7 +85,7 @@ That's why this project only replaces the screen and never removes Brilliant's b
 | 💡 **Local control of the wired light** | The panel dims its own load directly over Brilliant's message bus, in about 0.1 s, even if Home Assistant is down. |
 | ✌️ **Multi-touch gestures** | Two fingers up/down dim the room light, a two-finger tap toggles it, three fingers up/down set the room's speaker volume, plus your own custom gestures. |
 | 🎵 **One music screen for any player** | Works with whatever music integration Home Assistant has: Sonos, WiiM/LinkPlay, Music Assistant, Bluesound, Google Cast, Spotify and more. Room picker, album art, transport, volume, sources, grouping with a volume per speaker, and the player's favorites or library as tap-to-play tiles. Buttons the player doesn't support are hidden. |
-| 🌙 **Night mode, screensaver, motion wake** | Screen off overnight, a photo slideshow with a clock when idle (your photos from a folder or uploaded in Home Assistant), and it wakes when you walk up. |
+| 🌙 **Night mode, screensaver, motion wake** | Screen off overnight, red tint in the evening, a photo slideshow with a clock when idle (your photos from a folder or uploaded in Home Assistant), and it wakes when you walk up. |
 | 📡 **Shows up in Home Assistant** | Optional MQTT discovery: each panel becomes an HA device with its wired light, power, motion, display state, screensaver/night switches, and gestures as automation triggers. |
 | 🔆 **Smart dimming** | Brightness follows the room: from an HA light sensor if you have one, otherwise from the sun and the room's lights. |
 | 🎙️ **Home Assistant voice satellite** | Optional (`KIOSK_VOICE=1`): the panel's mic and speaker become an Assist satellite over the Wyoming protocol. Add it with HA's built-in Wyoming integration; push-to-talk or HA wake word, plus announcements. No extra packages on the panel. ([Voice](docs/MANUAL.md#29-voice-assistant-and-announcements-optional-off-by-default)) |
@@ -91,6 +97,7 @@ That's why this project only replaces the screen and never removes Brilliant's b
 | 🏢 **Multi-unit ready (lite groups)** | For duplexes and rentals: group panels by unit with shared settings, keep the intercom inside the unit, limit each panel to its own doors and locks (or view only), and lock the mic or camera where needed. ([How it works and what it doesn't isolate](docs/MANUAL.md#213-multi-unit-and-rental-properties-lite-groups)) |
 | 🔒 **Private by design** | Your HA token, passwords and layout live in a git-ignored `.private/` folder. The local bridge listens on localhost only. |
 | 🧩 **Manage panels from Home Assistant** | The **Brilliant Kiosk** integration installs, updates and rolls back the kiosk, shows each panel's health, and changes its settings, and can set up Ring live video (ring-mqtt), all from Home Assistant. Install it from the Marketplace: [MikeI-Code/ha-brilliant-kiosk](https://github.com/MikeI-Code/ha-brilliant-kiosk). |
+| 🖼️ **Brilliant Panels page** | The integration adds a page to Home Assistant's sidebar: every panel drawn as on the wall with working lights and touch sliders, all settings of each panel, and themes with a preview. ([More, and how to hide it](docs/MANUAL.md#brilliant-panels-pages)) |
 
 
 ---
@@ -215,7 +222,7 @@ To go back to the stock Brilliant interface at any time: `scripts/uninstall.sh p
 
 ```mermaid
 flowchart LR
-  subgraph Panel["Brilliant panel (i.MX6, Linux)"]
+  subgraph Panel["Brilliant panel (i.MX6 or i350, Linux)"]
     UI["Native UI<br/>Qt Quick (qmlscene)"]
     DISP["ha-kiosk-display<br/>backlight · night · screensaver<br/>motion wake · smart dim · CPU"]
     BR["ha-kiosk-bridge<br/>127.0.0.1:8765"]
@@ -303,6 +310,13 @@ docs/          Manual, hardware and service notes, screenshots
 Tested on Brilliant Control panels (single-gang, no physical slider) running Brilliant OS
 **v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**. Other Brilliant
 models and firmware versions may differ; see the manual's troubleshooting section.
+
+The newer i350 panels (hostname `brilliant-i350`) are supported on the **nightly** channel
+only, tested on seven of them with two and three gangs and Brilliant OS v26.12.02.1. The
+[manual's requirements](docs/MANUAL.md#1-requirements) list what has not been tried there. Stable releases up to v1.7.3 do not run on an i350: installing one
+stops Brilliant's own services, and with them the wall switch, until the install is rolled back.
+So install an i350 from the `nightly` checkout, not from Home Assistant's install dialog, which
+installs the latest stable release.
 
 ## Credits
 

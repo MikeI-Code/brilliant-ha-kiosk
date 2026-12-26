@@ -9,7 +9,6 @@ from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 from pybrilliantkiosk import parse_version
 
@@ -28,6 +27,7 @@ from .const import (
 from .coordinator import BrilliantKioskCoordinator, async_delete_issues
 from .ring_live import async_acquire_ring_live
 from .services import async_setup_services
+from .sidebar import async_setup_page
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,8 +46,9 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the integration's actions."""
+    """Register the integration's actions and the page in the sidebar."""
     async_setup_services(hass)
+    await async_setup_page(hass)
     return True
 
 
@@ -60,7 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrilliantKioskConfigEntr
     entry.runtime_data = coordinator
     _default_channel(hass, entry, coordinator.data.health.version)
     await _async_name_after_room(hass, entry, coordinator)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     async_acquire_ring_live(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -77,9 +78,10 @@ async def _async_name_after_room(
     """Name a panel that still has a default title after its room, once, at setup.
 
     Brilliant's own name for the room is read from the stock message bus (one Python run on the
-    panel, so not on every poll). The title and the device name change; entity ids do not. A
-    name the user chose (entry title or device name) is never touched, and a panel whose room
-    cannot be read keeps its title: this must not stop the setup.
+    panel, so not on every poll). The title changes, and with it the device name (the entities
+    are added after this and name the device after the title); entity ids do not. A name the user
+    chose (entry title or device name) is never touched, and a panel whose room cannot be read
+    keeps its title: this must not stop the setup.
     """
     host = str(entry.data.get(CONF_HOST, ""))
     if not _is_default_title(entry, host):
@@ -91,12 +93,7 @@ async def _async_name_after_room(
         return
     if room is None:
         return
-    title = panel_title(room, host)
-    hass.config_entries.async_update_entry(entry, title=title)
-    devices = dr.async_get(hass)
-    device = devices.async_get_device_by_identifier((DOMAIN, str(entry.unique_id)), entry.entry_id)
-    if device is not None and device.name_by_user is None:
-        devices.async_update_device(device.id, name=title)
+    hass.config_entries.async_update_entry(entry, title=panel_title(room, host))
 
 
 def _default_channel(
@@ -115,8 +112,11 @@ def _default_channel(
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_CHANNEL: channel})
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: BrilliantKioskConfigEntry) -> None:
-    """Apply option changes: the MQTT provider on the panel, then reload when needed.
+async def _async_entry_updated(hass: HomeAssistant, entry: BrilliantKioskConfigEntry) -> None:
+    """Reload for a new address, login or host key; apply option changes.
+
+    The config flow only stores what it changed: an entry with an update listener is reloaded by
+    that listener (Home Assistant warns in its log when the flow asks for a reload as well).
 
     The options flow only validates and stores; the SSH write to the panel happens here. A
     release channel change needs neither the panel write nor a reload.
@@ -127,6 +127,9 @@ async def _async_options_updated(hass: HomeAssistant, entry: BrilliantKioskConfi
     options. A reload for a changed ``manage_installs`` still happens.
     """
     coordinator = entry.runtime_data
+    if entry.data != coordinator.entry_data:
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+        return
     provider = entry.options.get(CONF_MQTT_PROVIDER, PROVIDER_BUILTIN)
     device_id = entry.options.get(CONF_MQTT_DEVICE_ID, "")
     manage = entry.options.get(CONF_MANAGE_INSTALLS, True)

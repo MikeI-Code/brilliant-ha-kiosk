@@ -3,8 +3,9 @@
 // Opens when a doorbell event entity fires (device_class doorbell, e.g. Ring's event.front_door_ding):
 // wakes the screen (also at night), shows that door's camera refreshed every few seconds, and closes
 // itself after DOORBELL_SECS. Camera tiles open the same view through Panel.showCamera().
-// Live video: H.264 over RTSP plays on the i.MX6 hardware decoder (the same parts Brilliant's own
-// UI used). The panel cannot decode H.265, so a camera needs an H.264 stream, e.g. CuboAI with its
+// Live video: H.264 over RTSP plays on the panel's hardware decoder (the same parts Brilliant's own
+// UI used): the VPU of the i.MX6 panels, the V4L2 decoder of the i350 panels. Only H.264 is played
+// (the i.MX6 cannot decode H.265), so a camera needs an H.264 stream, e.g. CuboAI with its
 // "H.264 transcode" option on (found automatically), or a pair in CAMERA_LIVE. Others show stills.
 // Pinch or double-tap to zoom, drag to pan, double-tap again to reset.
 //
@@ -51,11 +52,10 @@ Rectangle {
     Timer { id: settleTimer; interval: 800; onTriggered: db.settled = db.decoding }
     readonly property bool playing: decoding && settled
 
-    function env(key, dflt) {
-        var m = new RegExp("^\\s*" + key + "\\s*=\\s*\"?([^\"\\n]*)", "m").exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
-        return m ? m[1].trim() : dflt;
-    }
     Component.onCompleted: {
+        // kiosk.env only: no Home Assistant entity sets these, and overrides.env holds only what they set.
+        var conf = Ha.parseEnv(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+        var env = function (key, dflt) { return conf[key] === undefined ? dflt : conf[key]; };
         enabled_ = env("DOORBELL", "1") !== "0";
         motion = env("DOORBELL_MOTION", "0") === "1";
         secs = Math.max(10, parseInt(env("DOORBELL_SECS", "45")) || 45);
@@ -82,13 +82,27 @@ Rectangle {
             return "rtsp://" + host + ":" + a.rtsp_port + "/cuboai_h264_" + a.uid;
         return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
-    // scale: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt video
-    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as RGB:
-    // in YUV the sink's first, uninitialised texture flashes green.
+    // The panel's hardware H.264 decoder, as ha-kiosk-ui.sh found it before the UI started: "v4l2" on
+    // the i350 panels, otherwise the i.MX6 VPU.
+    readonly property string decoder: Ha.readFile("/run/ha-kiosk/video-decoder").trim() === "v4l2" ? "v4l2" : "imx"
+    // What follows h264parse for each decoder: [as decoded, scaled to 720x720].
+    // imx, scaled: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt
+    // video sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as
+    // RGB: in YUV the sink's first, uninitialised texture flashes green.
+    // v4l2: the decoder's frames are in a tiled format (NV12_16L32S) that only v4l2convert (the
+    // MediaTek MDP) reads, so the converter always follows; the two share frames as dmabufs, without a
+    // copy. NV12 rather than BGRx: reading the converter's buffers is slow, and NV12 is under half the
+    // bytes. Ring streams are drawn at 720x720 here too.
+    readonly property var decoders: ({
+        "imx": ["imxvpudec_h264 ! ",
+                "imxvpudec_h264 ! imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! "],
+        "v4l2": ["v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! ",
+                 "v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12,width=720,height=720 ! "]
+    })
     function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
              + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
-             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! " : "")
+             + "! " + decoders[decoder][scale ? 1 : 0]
              + "qtvideosink sync=false";
     }
     function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
@@ -245,7 +259,7 @@ Rectangle {
     }
     Label {
         anchors.centerIn: parent; visible: !db.playing && imgA.status !== Image.Ready && imgB.status !== Image.Ready
-        size: 16; color: Theme.textDim; text: db.camera ? "Loading camera…" : "No camera linked to this doorbell"
+        size: 16; color: Theme.over.textDim; text: db.camera ? "Loading camera…" : "No camera linked to this doorbell"
     }
 
     // Title bar (solid, no translucent overlay over the moving picture)
