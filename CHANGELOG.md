@@ -54,9 +54,12 @@ These changes will be part of the next stable release.
   - If you locked the microphone or camera in the panel's settings file (`ALLOW_MIC=0` or `ALLOW_CAMERA=0`), nobody
     can turn it on from Home Assistant.
   - The panel's logins, and the addresses it connects to, can't be changed with these controls.
-- **Brilliant Panels, a page in Home Assistant's sidebar** (optional). It shows every panel as it looks on the wall,
-  with working light buttons and touch strips. From there you can open a page with all of a panel's settings, and an
-  **Appearance** page to change its look. The manual explains how to add it (section 2.7).
+- **Brilliant Panels, a page in Home Assistant's sidebar.** It shows every panel as it looks on the wall, with working
+  light buttons and touch strips. From there you can open a page with all of a panel's settings, and an **Appearance**
+  page to change its look.
+  - The Brilliant Kiosk integration adds the page by itself once you have added a panel to the integration. It needs
+    MQTT, and only administrators see it.
+  - Don't want it? Turn off **Show Brilliant Panels in the sidebar** in the options of any panel.
 - **Themes.** Choose Default (the look you know), Black, Monochrome, Midnight, Forest, Dusk, Light or Almond, or make
   your own. The panel changes within seconds. (`UI_THEME`, `UI_STYLE`)
 - **Live view of a panel's camera in Home Assistant.** It is off until you turn it on (`CAPTURE_LIVE_VIEW`).

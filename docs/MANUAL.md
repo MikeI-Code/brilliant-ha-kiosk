@@ -257,7 +257,7 @@ so they have no effect with the kiosk installed.
 | Entity | What it does |
 |---|---|
 | **Wired light** | The panel's own load: on/off and brightness (on/off only when the load is a plain switch), controlled locally over Brilliant's bus. A panel with more than one wired load (a multi-gang panel) gets one light per load: **Wired light 2**, … for the others, each switched and dimmed on its own. A load that Brilliant runs always-on gets none. `LOAD_NAMES` gives them your own names. Which load is which is not always obvious from the wall: switch each light once in Home Assistant and see what answers. The screen's own light control and the touch sliders are not changed by this |
-| **Brilliant switches** (a device of its own) | One light for each of Brilliant's switches without a screen, dimmable where the switch is. They belong to the home: the panels settle among themselves which one serves them, and another takes over when it is away. `MESH_LIGHTS=off` keeps a panel out of it |
+| **Brilliant switches** (a device of its own) | One light for each of Brilliant's Smart Dimmers, the wall switches without a screen, and one switch (outlet) for each Smart Plug. The plugs have not been tested on a real one. They belong to the home: the panels settle among themselves which one serves them, and another takes over when it is away. `MESH_LIGHTS=off` keeps a panel out of it |
 | Load power, Gangbox temperature | Power drawn by the wired load and the dimmer board's temperature, one pair per load (`Load 2 power`, … on multi-gang panels). Brilliant reports the power in tenths of a watt and the kiosk publishes watts; Brilliant only reports changes larger than about 40 W / 10 %, so treat it as approximate. For energy, add an HA *Integral* helper on it. |
 | Faceplate / CPU temperature, Brilliant firmware, Last boot | Diagnostics (polled every `DIAG_SECS`) |
 | HomeKit paired, HomeKit enabled | Diagnostics: whether Brilliant's built-in HomeKit accessory is enabled and paired (see below) |
@@ -319,47 +319,46 @@ so they have no effect with the kiosk installed.
 | Intercom state / target / talk / test tone | With `KIOSK_INTERCOM=1` (section 2.10) |
 | Capture event, Capture state | With `KIOSK_CAPTURE=1` (section 2.11) |
 
-**What a setting does, in Home Assistant itself.** Every setting carries a short explanation as its
-attribute `explanation`. To see it when the mouse rests on a setting, copy
-`homeassistant/brilliant-kiosk-tooltips.js` and `homeassistant/brilliant-kiosk-rules.js` from the
-repository to `/config/www/`, add `/local/brilliant-kiosk-tooltips.js?v=1` under `frontend:` → `extra_module_url:` in
-`configuration.yaml`, and restart Home Assistant. When you replace a file later, raise the number
-there (and that of the page below): the files fetch each other with the number of the one that was
-named, so those two lines of `configuration.yaml` are the only places.
-
 <a id="brilliant-panels-pages"></a>
+#### The Brilliant Panels page
+
 <p align="center">
   <img src="images/ha-panels.jpg" width="32%" alt="Brilliant Panels page">
   <img src="images/ha-settings.png" width="33.8%" alt="Settings page of one panel">
   <img src="images/ha-appearance.png" width="29.7%" alt="Appearance page">
 </p>
 
-**A page for all panels.** *Brilliant Panels* in the sidebar draws every panel as the switch on the
-wall: what its screen is doing, buttons for the lights wired to it, a picture from its camera that
-opens the live view, and its touch strips, which switch (tap) and dim (drag) their lights as on the
-wall. Brilliant's screenless switches are drawn too once one panel adds them. *Layout* under a panel opens the
-dashboard the panel shows (its `LAYOUT_DASHBOARD`). *Settings* opens its own page
-with all its settings in sections: sliders in minutes and seconds, lists to pick lights from, and
-settings that do nothing right now greyed out with the reason. *Appearance* opens the look of its
-screens: a ready-made theme, or a custom one with colors, a gradient, corners and spacing of your own and with or without the weather sky,
-with the text size and the tab names, beside a preview of the panel's Home screen. The preview shows a
-change at once; *Save to…* sends it, the text size and names included, to the panels you tick there. Panels
-that are away or whose software is too old for it cannot be ticked, and another panel's own custom theme is
-only replaced when the look you save is a custom one. Copy `homeassistant/brilliant-kiosk-*.js`,
-`homeassistant/brilliant-kiosk-font.woff2` and `native/*.mjs` (the panel's own code for layouts and
-colors, which the preview uses) to `/config/www/`, add this to `configuration.yaml` and restart Home
-Assistant. The page is for administrators. A camera picture is found by the camera's
-name in Home Assistant, `camera.<room>_panel_camera` (the room as the panel is called there):
+The **Brilliant Kiosk** integration ([section 2.14](#214-manage-panels-from-home-assistant-integration)) adds
+**Brilliant Panels** to Home Assistant's sidebar as soon as you add your first panel to the integration. There is
+nothing to copy or to set up. One added panel is enough: the page shows all panels that are connected over MQTT.
+Only administrators see it. If you installed the kiosk without the integration, the page is not there until you add
+a panel to it.
 
-```yaml
-panel_custom:
-  - name: brilliant-kiosk-manager
-    url_path: brilliant-panels
-    sidebar_title: Brilliant Panels
-    sidebar_icon: brilliant:panel   # needs brilliant-kiosk-icon.js under extra_module_url; or any mdi: icon
-    module_url: /local/brilliant-kiosk-manager.js?v=1
-    require_admin: true
-```
+* **All panels.** Each panel is drawn as it looks on the wall. You see what its screen is doing, and its
+  camera if you turned on the live view
+  ([section 2.11](#211-voice-and-video-capture-api-optional-off-by-default)). The light buttons and touch strips
+  work: tap to switch, drag to dim. Brilliant's switches without a screen are drawn too.
+* **Settings** under a panel opens all its settings, sorted into sections. A setting that does nothing right
+  now is grayed out, with the reason.
+* **Appearance** changes how the panel's screens look: a ready-made theme or your own, the text size and the
+  tab names. A preview of the Home screen shows each change at once. Nothing changes on a panel yet: press
+  **Save to…**, tick the panels you want and press **Save**. You can't tick a panel that is offline
+  or whose software is too old.
+* **Layout** opens the dashboard the panel shows (its `LAYOUT_DASHBOARD`).
+
+**To hide the page:** go to **Settings → Devices & services → Brilliant Kiosk**, click the cog of any panel
+and turn off **Show Brilliant Panels in the sidebar**. This one choice counts for all your panels. Turn it on
+again in the same place.
+
+**Explanations.** Rest the mouse on a panel's setting in a list on a dashboard or on the panel's device page
+to see what it does. This comes with the page and goes when you hide it. The same text is in the
+setting's attribute `explanation`.
+
+**Camera pictures.** The page finds a panel's camera by its name in Home Assistant,
+`camera.<room>_panel_camera`, where the room is the panel's room. It shows a still picture only with
+`CAPTURE_LIVE_STILL_SECS` set; otherwise you click to see live video.
+
+#### How the settings behave
 
 Switches, numbers, selects and texts are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
 which takes precedence over `kiosk.env`, and they survive reboots and reinstalls.
@@ -1607,7 +1606,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_BASE` | `brilliant_kiosk` | Topic prefix for state and commands (`<MQTT_BASE>/<node>/...`). A custom prefix stops the Home Assistant integration's discovery; add such a panel by hand |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
 | `LOAD_NAMES` | — | Names of the panel's wired lights in Home Assistant, comma-separated in gang order (`Back steps,Office ceiling`: the first load, the second, …). An empty entry, or none, keeps the default: `Wired light`, `Wired light 2`, … Every load takes its place in the list, also one that has no light because Brilliant runs it always-on: to name only the second load, write `,Office ceiling`. Only the names change; the entities stay the same |
-| `MESH_LIGHTS` | `auto` | Brilliant's switches without a screen as lights in Home Assistant (section 2.7). `off` = this panel never serves them; another panel then does, so set it on every panel to have none |
+| `MESH_LIGHTS` | `auto` | Brilliant's Smart Dimmers and Smart Plugs, the devices without a screen, in Home Assistant (section 2.7). `off` = this panel never serves them; another panel then does, so set it on every panel to have none |
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on, and how long after the last movement a screensaver that motion lit (`MOTION_SHOWS`) goes back to the idle screen (at least 10 s there). The kiosk UI stays for `IDLE_DIM_SECS` whatever opened it |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
