@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+
+- `Panel.set_env()` with a `SLIDER_*` setting starts, restarts or stops the slider service to match.
+- `UNITS` has `ha-kiosk-sliders.service`, so its state and logs can be read.
+- The setting new in kiosk v1.7.5 is accepted: `CLOCK_WEIGHT`.
+
 ## 0.1.9
 
 - The settings new in kiosk v1.7.4 are accepted: `MOTION_ENDS_SCREENSAVER`,
