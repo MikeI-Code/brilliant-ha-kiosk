@@ -813,7 +813,7 @@ export class BrilliantKioskSettings extends Base {
       const usable = Number.isFinite(now) ? [now] : [];
       if (max <= 60) list = Array.from({ length: max - min + 1 }, (_, i) => min + i);
       else if (row.item.zeroLast) list = [...stops(30, max, usable.filter(Boolean)), 0];
-      else if (row.item.zero) list = stops(30, max, [0, ...usable]);
+      else if (row.item.zero) list = stops(row.item.least ?? 30, max, [0, ...usable]);
       else list = stops(min, max, usable);
       range.max = list.length - 1;
       range.value = Math.max(0, list.indexOf(now));

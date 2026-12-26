@@ -286,12 +286,13 @@ so they have no effect with the kiosk installed.
 | Tab names | `TAB_LABELS`: auto, on or off |
 | **Theme** | `UI_THEME`: the colors and shapes of the panel's screens, `default`, `black`, `monochrome`, `midnight`, `forest`, `dusk`, `light`, `almond`, or `custom` (section 6). Applies within a few seconds |
 | **Custom theme** | `UI_STYLE`: the theme shown as `custom`, normally written by the *Appearance* page below |
-| **Screensaver after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch or movement (`MOTION_KEEPS_OPEN`) before the screensaver, and how long a wake at night lasts. Restarts the display service |
+| **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch or movement (`MOTION_KEEPS_OPEN`), and how long a wake at night lasts. Restarts the display service |
+| **Keep screensaver on for** | `SCREENSAVER_SECS` (10–3600 s, or 0): how long the screensaver stays after the kiosk UI closes, before the screen dims or turns off (**Idle brightness** below 100), and after the last movement where that lights it. 0 = no screensaver after the kiosk UI (section 6). Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
 | **Motion wake mode** | `MOTION_WAKE` as `day`, `always`, or `off`: the same setting as the **Motion wake** switch, with its third choice (the switch shows on for `day` and `always`, and switching it on keeps `always`). Restarts the display service |
 | **Motion wake strength** | `MOTION_WAKE_SCORE` (15–60): how strong a movement must be to count at all. Until you change it, it shows the level Brilliant calibrated for this panel (often 25). Lower = the screen wakes on smaller movements, and usually sooner as you walk up. Applies within a few seconds, without a restart |
-| **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (1–10 s; the settings file takes 0–30), see section 7. Restart the display service |
+| **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (1–10 s; the settings file takes 0–30), see section 7. **Kiosk motion time** restarts the display service |
 | **Stock art** | `STOCK_ART`: `fallback`, `mix`, `only` (the built-in pictures alone) or `color` (no photos, not even your own: the clock and weather on the **Screensaver color**). Restarts the display service |
 | **Screensaver color** | `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right). Shown with **Stock art** on `color`. Nothing is restarted |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
@@ -1443,7 +1444,7 @@ The **`ha-kiosk-display`** service owns the screen:
   was off.
 
   **How long the screen stays lit** depends on what motion brought up:
-  * `screensaver`: the idle screen is back `MOTION_CLEAR_SECS` (60 s, at least 10) after the
+  * `screensaver`: the idle screen is back `SCREENSAVER_SECS` (60 s, at least 10) after the
     last movement.
   * `kiosk`: the kiosk UI stays for `IDLE_DIM_SECS` (5 minutes; `NIGHT_WAKE_SECS` at night) after
     it opened or was last touched.
@@ -1459,9 +1460,12 @@ The **`ha-kiosk-display`** service owns the screen:
   screen wakes it again right away, and so does movement that may end lit photos
   (**Motion ends screensaver**).
 
-  With `screensaver` and `screensaver_then_kiosk` the screensaver also shows first after you
-  have used the kiosk UI by day, until `MOTION_CLEAR_SECS` after the last movement. At night the
-  screen goes off once
+  **After the kiosk UI has closed** by day, the screensaver stays for `SCREENSAVER_SECS` (60 s;
+  **Keep screensaver on for**), and then the screen goes to its **Idle brightness**. This is so
+  whatever `MOTION_SHOWS` and `MOTION_WAKE` say. Where movement lights the screensaver, each one
+  starts the time over; with `kiosk` it opens the kiosk UI again; with `MOTION_WAKE=off` the time
+  is fixed. `SCREENSAVER_SECS=0` leaves the screensaver out. With **Idle brightness** at 100 the
+  screensaver just stays on. At night the screen goes off once
   `NIGHT_WAKE_SECS` have passed without a touch (or movement, with **Motion keeps controls open** on),
   whatever `MOTION_SHOWS` says.
   `MOTION_WAKE` still says when motion counts at all (`off`: the screen stays off or dimmed
@@ -1469,7 +1473,7 @@ The **`ha-kiosk-display`** service owns the screen:
 
   The sensor sees movement, not people: next to a desk, a screen that is off until motion goes
   dark while you sit still and lights when you move. A dimmed idle screen is easier to live
-  with there; with `screensaver` or `screensaver_then_kiosk` a longer `MOTION_CLEAR_SECS` helps
+  with there; with `screensaver` or `screensaver_then_kiosk` a longer `SCREENSAVER_SECS` helps
   too (with `kiosk` it changes nothing: the kiosk UI stays for `IDLE_DIM_SECS`). If the sensor
   reports nothing (see **Motion wake** above; the bridge not running), a screen that is off
   stays off until touched. With `SCREENSAVER=0` "the screensaver" is the dimmed screen; in web
@@ -1574,7 +1578,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `NIGHT_TINT_STRENGTH` | `100` | How far, 10–100 % (100 = red only; not a number = 100) |
 | `DAY_LEVEL` | `15` | Awake brightness (backlight 0–15) |
 | `DIM_LEVEL` | `4` | Brightness of the dimmed screen that is the idle screen with `SCREENSAVER=0`; also the most a screensaver that motion lit is lit at night |
-| `IDLE_DIM_SECS` | `300` | Seconds without a touch, or movement (see `MOTION_KEEPS_OPEN`), before the screensaver |
+| `IDLE_DIM_SECS` | `300` | Seconds without a touch, or movement (see `MOTION_KEEPS_OPEN`), before the kiosk UI closes |
+| `SCREENSAVER_SECS` | `60` | With `IDLE_BRIGHTNESS` below 100: seconds the screensaver stays at its usual brightness once the kiosk UI has closed by day, before the screen dims or turns off. Also how long a screensaver that motion lit (`MOTION_SHOWS`) stays after the last movement. 1–9 count as 10. `0` = no screensaver after the kiosk UI, and 10 s where motion lit it |
 | `SCREENSAVER_WEATHER` | `1` | Show current weather on the screensaver (`0` hides it) |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch or movement at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
@@ -1635,7 +1640,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
 | `LOAD_NAMES` | — | Names of the panel's wired lights in Home Assistant, comma-separated in gang order (`Back steps,Office ceiling`: the first load, the second, …). An empty entry, or none, keeps the default: `Wired light`, `Wired light 2`, … Every load takes its place in the list, also one that has no light because Brilliant runs it always-on: to name only the second load, write `,Office ceiling`. Only the names change; the entities stay the same |
 | `MESH_LIGHTS` | `auto` | Brilliant's Smart Dimmers and Smart Plugs, the devices without a screen, in Home Assistant (section 2.7). `off` = this panel never serves them; another panel then does, so set it on every panel to have none |
-| `MOTION_CLEAR_SECS` | `60` | How long Motion stays on, and how long after the last movement a screensaver that motion lit (`MOTION_SHOWS`) goes back to the idle screen (at least 10 s there). The kiosk UI stays for `IDLE_DIM_SECS` whatever opened it (where movement may open it, also while there is movement) |
+| `MOTION_CLEAR_SECS` | `60` | How long the Motion sensor in Home Assistant stays on after the last movement. The screen does not go by it (see `SCREENSAVER_SECS`) |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
 

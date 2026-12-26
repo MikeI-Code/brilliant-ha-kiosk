@@ -226,6 +226,7 @@ UNSET = {
     "custom_theme": "",
     "security_hide_tab": "OFF",
     "idle_dim_secs": "300",
+    "screensaver_secs": "60",
     "night_wake_secs": "180",
     "dim_level": "4",
     "photo_level": "12",
@@ -285,13 +286,14 @@ RUNS = {
     "custom_theme": [],
     "security_hide_tab": [UI],
     "idle_dim_secs": [DISPLAY],
+    "screensaver_secs": [DISPLAY],
     "night_wake_secs": [DISPLAY],
     "dim_level": [DISPLAY],
     "photo_level": [DISPLAY],
     "min_level": [],
     "photo_secs": [],
     "screensaver_weather": [],
-    "motion_clear_secs": [DISPLAY],
+    "motion_clear_secs": [],
     "motion_strong_secs": [DISPLAY],
     "motion_wake_score": [],  # the bridge reads it every 2 s
     "motion_wake_mode": [DISPLAY],
@@ -538,6 +540,9 @@ def test_the_older_choice_off_is_changed_once_the_photos_are_listed(
         ("IDLE_DIM_SECS=120", "idle_dim_secs", "120"),
         ("IDLE_DIM_SECS=5", "idle_dim_secs", "10"),  # by hand, below what the entity offers
         ("IDLE_DIM_SECS=soon", "idle_dim_secs", "300"),
+        ("SCREENSAVER_SECS=0", "screensaver_secs", "0"),
+        ("SCREENSAVER_SECS=3", "screensaver_secs", "10"),  # as the display service takes it
+        ("SCREENSAVER_SECS=x", "screensaver_secs", "60"),
         ("DIM_LEVEL=0", "dim_level", "1"),
         ("PHOTO_LEVEL=15", "photo_level", "15"),
         ("MOTION_WAKE=always", "motion_wake_mode", "always"),
@@ -713,6 +718,8 @@ def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: s
     [
         ("idle_dim_secs", "1", "10"),
         ("idle_dim_secs", "99999", "3600"),
+        ("screensaver_secs", "0", "0"),
+        ("screensaver_secs", "4", "10"),
         ("night_wake_secs", "-3", "5"),
         ("dim_level", "0", "1"),
         ("photo_level", "40", "15"),
@@ -796,10 +803,10 @@ def test_the_older_entities_write_and_restart_what_they_always_did(panel: Any) -
 
 
 def test_the_motion_sensor_takes_a_new_clear_time_at_once(panel: Any) -> None:
-    """MOTION_CLEAR_SECS is read by the display service and by this one, from its own settings."""
+    """MOTION_CLEAR_SECS is read by this service, from its own settings."""
     _send(panel, "motion_clear_secs", "90")
     assert panel.env["MOTION_CLEAR_SECS"] == "90"
-    assert panel.mod.restarts == [DISPLAY]
+    assert panel.mod.restarts == []
 
 
 # ---------------------------------------------------------------- motion wake: day, always, off

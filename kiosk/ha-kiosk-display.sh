@@ -74,8 +74,9 @@ MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
 # and only a touch opens the UI; screensaver_then_kiosk = the same, then the UI for whoever
 # comes up to the panel (motion_continues: MOTION_STAY_SCORE and MOTION_STRONG_SECS, or
 # MOTION_STAY_SECS and MOTION_HOLD_SECS where the faceplate records no motion score).
-# A screensaver that motion lit goes back to the idle screen MOTION_CLEAR_SECS after the last
-# movement. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
+# SCREENSAVER_SECS: how long the screensaver stays at its usual brightness before IDLE_BRIGHTNESS
+# (or the night) dims it or turns it off: after the kiosk UI has closed by day, and after the
+# last movement where that lights it. 0 = not at all after the kiosk UI. The kiosk UI, whatever opened it, stays for IDLE_DIM_SECS (NIGHT_WAKE_SECS at night);
 # with MOTION_KEEPS_OPEN=1, that time starts again with every movement.
 whole() {  # whole <value> <default>: a plain whole number (08 is eight), else the default
     case "$1" in ''|*[!0-9]*|??????*) echo "$2"; return ;; esac
@@ -115,17 +116,18 @@ MOTION_STRONG_SECS=$(whole "$MOTION_STRONG_SECS" 1)
 stay_secs=$MOTION_STRONG_SECS; [ "$stay_secs" -lt 1 ] && stay_secs=1
 MOTION_STAY_SECS=$(whole "$MOTION_STAY_SECS" "$stay_secs")
 MOTION_HOLD_SECS=$(whole "$MOTION_HOLD_SECS" 12)
-MOTION_CLEAR_SECS=$(whole "$MOTION_CLEAR_SECS" 60)
-[ "$MOTION_CLEAR_SECS" -lt 10 ] && MOTION_CLEAR_SECS=10   # the least a screen that motion lit stays lit
+SCREENSAVER_SECS=$(whole "$SCREENSAVER_SECS" 60)
+LIT_SECS=$SCREENSAVER_SECS; [ "$LIT_SECS" -lt 10 ] && LIT_SECS=10   # the least a lit screen stays lit
 # SAVER: what motion shows first (the screensaver, or the dimmed screen with SCREENSAVER=0);
 # empty when motion goes straight to the kiosk UI. STAGED: one of the two settings is in use.
+SHOWN=dim; [ "$SCREENSAVER" = 1 ] && SHOWN=photos
 SAVER=""
 # The i.MX6's sensor does not say how strong a movement is, and reports each for up to 12 s: too
 # coarse for screensaver_then_kiosk, which is kiosk there.
 [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && \
     [ "$(cat /sys/class/backlight/backlight_lcd/max_brightness 2>/dev/null)" = 15 ] && MOTION_SHOWS=kiosk
 case "$MOTION_SHOWS" in
-    screensaver|screensaver_then_kiosk) if [ "$SCREENSAVER" = 1 ]; then SAVER=photos; else SAVER=dim; fi ;;
+    screensaver|screensaver_then_kiosk) SAVER=$SHOWN ;;
 esac
 # MOTION_KEEPS_OPEN: 1 = movement keeps the kiosk UI up as a touch does, whatever opened it:
 # MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 (default) = only a touch does.
@@ -456,8 +458,15 @@ new_readings() {
     else fresh=$((h - pres_held)); fi
     pres_held=$h; pres_motion=$now_motion
 }
+# Puts the idle display ($rest) back once the screensaver has been lit for its time. $1: now.
+# seen_at is when the kiosk UI closed, or the last movement that may light the screensaver.
+saver_ends() {
+    [ "$cur" != "$rest" ] || return 0
+    quiet=$(($1 - seen_at))             # (below 0: the clock was set back)
+    if [ "$quiet" -ge "$LIT_SECS" ] || [ "$quiet" -lt 0 ]; then cur=$rest; set_state "$cur"; fi
+}
 # One pass of the idle loop with MOTION_SHOWS=screensaver*. Movement lights the screensaver
-# ($SAVER) from the idle display ($rest); MOTION_CLEAR_SECS after the last movement the idle
+# ($SAVER) from the idle display ($rest); LIT_SECS after the last movement the idle
 # display is back. Returns 1 when the kiosk UI is due (screensaver_then_kiosk); a touch or a
 # wake request opens that as always.
 # With screensaver_then_kiosk the next look comes after 1 s instead of 2 ($step) while the
@@ -485,10 +494,7 @@ saver_stage() {
     pres_at=$p
     age=$((t - moved_at))               # (below 0: the clock was set back)
     [ "$age" -ge 0 ] && [ "$age" -lt 3 ] && step=1
-    quiet=$((t - seen_at))              # (below 0: the clock was set back)
-    if [ "$cur" != "$rest" ] && { [ "$quiet" -ge "$MOTION_CLEAR_SECS" ] || [ "$quiet" -lt 0 ]; }; then
-        cur=$rest; set_state "$cur"
-    fi
+    saver_ends "$t"
     return 0
 }
 # Waits until the kiosk UI has gone unused for the hold. A touch, a wake request (where no touch
@@ -525,11 +531,10 @@ while true; do
     if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
     stay_while_used
     rest=$(idle_state); cur=$rest
-    # Where motion shows the screensaver, that also follows the kiosk UI until nobody is
-    # around: motion is not read while the UI is up, and whoever is still there must not see the
-    # screen go dark and light up again. At night the screen goes off after
-    # NIGHT_WAKE_SECS instead, as that setting says; stay_while_used has seen to the rest.
-    [ -n "$SAVER" ] && ! is_night && motion_wake_allowed "$SAVER" && cur=$SAVER
+    # By day the screensaver follows the kiosk UI for SCREENSAVER_SECS, also where the idle screen
+    # is dimmed or off. At night the screen goes off after NIGHT_WAKE_SECS instead, as that
+    # setting says; stay_while_used has seen to the rest.
+    [ "$SCREENSAVER_SECS" -gt 0 ] && ! is_night && cur=$SHOWN
     # With IDLE_BRIGHTNESS or MOTION_SHOWS in use, movement counts from here on: one that starts
     # while the screen is going idle (the photo list can take seconds to build) wakes it on the
     # first pass below, instead of being missed until the next one starts.
@@ -537,14 +542,14 @@ while true; do
     # pick up newly synced photos, wherever the screensaver shows now or motion may light it
     case "$cur:$SCREENSAVER:$SAVER" in photos:*|dimmed:1:*|*:photos) build_photos ;; esac
     set_state "$cur"
-    idle_at=$(date +%s)
+    seen_at=$(date +%s)
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     # wake_at is not read again here: a request made while the screen was going idle still
     # wakes it on the first pass below.
     if [ -z "$STAGED" ]; then was_on=0; brilliant_screen_on && was_on=1; motion_signal; motion_at=$got; fi
     n=0; step=2
     if [ -n "$SAVER" ]; then
-        seen_at=$idle_at; presence_signal; pres_at=$got
+        presence_signal; pres_at=$got
         pres_held=$(held_of $pres_at); pres_motion=$motion_at; moved_at=0
         night=0; is_night && night=1
     fi
@@ -556,11 +561,14 @@ while true; do
         fi
         now_on=0; brilliant_screen_on && now_on=1
         motion_signal; now_motion=$got
-        if [ -z "$SAVER" ] && motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||
+        # ($rest: a screensaver that is only up for its time after the kiosk UI is woken from like
+        # the dark screen that follows it.)
+        if [ -z "$SAVER" ] && motion_wake_allowed "$rest" && { [ "$now_motion" != "$motion_at" ] ||
                 { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
             echo "display: motion"; break
         fi
-        [ -n "$SAVER" ] && { saver_stage || break; }
+        if [ -n "$SAVER" ]; then saver_stage || break
+        elif [ "$cur" != "$rest" ]; then saver_ends "$(date +%s)"; fi
         motion_at=$now_motion; was_on=$now_on
         # A screen that is off or dimmed looks every second where movement may wake it.
         case "$cur:$wake_ok" in
@@ -586,7 +594,7 @@ while true; do
         # a lit idle screensaver at nightfall while someone is around: it must not go dark and be
         # lit again by their next movement.
         if [ "$cur" = "$rest" ] && ! { [ "$cur" = "$SAVER" ] && [ "$nxt" = asleep ] &&
-                motion_wake_allowed "$SAVER" && [ $(( ${PASS_T:-$(date +%s)} - seen_at )) -lt "$MOTION_CLEAR_SECS" ]; }; then
+                motion_wake_allowed "$SAVER" && [ $(( ${PASS_T:-$(date +%s)} - seen_at )) -lt "$LIT_SECS" ]; }; then
             cur=$nxt
         fi
         rest=$nxt; set_state "$cur"

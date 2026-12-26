@@ -389,7 +389,7 @@ installed tool so a newer bundle can add keys):
 ```
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
-HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS
+HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS SCREENSAVER_SECS
 IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
 NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
@@ -670,13 +670,14 @@ ones above, which were hand-written until they became its first lines, and these
 | `light_sensor` | text | `LIGHT_SENSOR` | a `sensor.` entity id or empty (anything else is refused, `not_a_sensor`) | none: `ha-kiosk-ambient.py` reads it at every look |
 | `sleep_start`, `sleep_end`, `night_entity` | text | `SLEEP_START`, `SLEEP_END`, `NIGHT_ENTITY` | `HH:MM`; an entity id or empty | restart `ha-kiosk-display` |
 | `idle_dim_secs` | number | `IDLE_DIM_SECS` | 10-3600 | restart `ha-kiosk-display` |
+| `screensaver_secs` | number | `SCREENSAVER_SECS` | 0-3600 (1-9 count as 10) | restart `ha-kiosk-display` |
 | `night_wake_secs` | number | `NIGHT_WAKE_SECS` | 5-3600 | restart `ha-kiosk-display` |
 | `dim_level` | number | `DIM_LEVEL` | 1-15, written no higher than the current `DAY_LEVEL` | restart `ha-kiosk-display` |
 | `photo_level` | number | `PHOTO_LEVEL` | 1-15 | restart `ha-kiosk-display` |
 | `min_level` | number | `MIN_LEVEL` | 1-15, written no higher than the current `DAY_LEVEL` | nothing (`ha-kiosk-ambient.py` reads both files every `AMBIENT_SECS`) |
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
-| `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | restart `ha-kiosk-display`; the MQTT service takes it at once |
+| `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `motion_strong_secs` (not on an i.MX6) | number | `MOTION_STRONG_SECS` | 1-10 | restart `ha-kiosk-display` |
 | `motion_wake_mode` | select | `MOTION_WAKE` | `day`/`always`/`off` | restart `ha-kiosk-display` |
 | `stock_art` | select | `STOCK_ART` | `fallback`/`mix`/`only`/`color`; `off` (older versions: only your own photos) shows as `color` while the panel has no photos, and is changed to `fallback` once it has | restart `ha-kiosk-display` |

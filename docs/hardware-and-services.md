@@ -260,7 +260,7 @@ recorded only if something else has `enable_pir_motion_score` on.
   * Motion wakes the screen from `photos`/`dim` (`MOTION_WAKE=day`, or `always` / `off`). What
     it brings up is `MOTION_SHOWS`: the kiosk UI (`awake`, for `IDLE_DIM_SECS`), or first the
     screensaver (`photos`, at night no brighter than `DIM_LEVEL`), which goes back
-    `MOTION_CLEAR_SECS` after the last movement. `IDLE_BRIGHTNESS` below 100 shows the idle `photos`/`dim` at that share of its
+    `SCREENSAVER_SECS` after the last movement. By day it also follows the kiosk UI for that time. `IDLE_BRIGHTNESS` below 100 shows the idle `photos`/`dim` at that share of its
     level (mark file `/run/ha-kiosk-display/dimmed`), and 0 makes it `asleep`.
   * What puts the screen in each state, and its CPU governor (`CPU_AWAKE_GOV`, `CPU_IDLE_GOV`,
     `CPU_SLEEP_GOV`; defaults from `ha-kiosk-display.sh`):

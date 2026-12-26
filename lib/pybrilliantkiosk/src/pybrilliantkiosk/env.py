@@ -65,6 +65,7 @@ KNOWN_KEYS = frozenset(
         "MOTION_WAKE",
         "MOTION_WAKE_SCORE",
         "MOTION_CLEAR_SECS",
+        "SCREENSAVER_SECS",
         "MOTION_ENDS_SCREENSAVER",
         "MOTION_SCREENSAVER_GRACE",
         "IDLE_BRIGHTNESS",

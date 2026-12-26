@@ -18,11 +18,18 @@ const dimUsedAtNight = (v) =>
   v.motion_shows !== "kiosk";
 
 const noScreensaver = (v) => off(v, "screensaver") && "[Screensaver](screensaver) is off.";
-/* The unused screen is off, and movement does not light the photos either. */
+/* The unused screen is off, and neither the closing controls nor movement light the photos. */
 const staysDark = (v) =>
   zero(v, "idle_brightness") &&
+  !(Number(v.screensaver_secs) > 0) &&
   (v.motion_shows === "kiosk" || v.motion_wake_mode === "off") &&
   "[Screen backlight when nobody is nearby](idle_brightness) is 0 %, so the unused screen is off.";
+/* Nothing ever ends the screensaver but the night, which does not light it. */
+const alwaysLit = (v) =>
+  v.idle_brightness !== undefined &&
+  Number(v.idle_brightness) >= 100 &&
+  !dimUsedAtNight(v) &&
+  "[Screen backlight when nobody is nearby](idle_brightness) is 100 %, so the screen stays as it is.";
 const noPhotos = (v) => noScreensaver(v) || staysDark(v);
 const anyPhotos = (v) => v.stock_art !== "color";
 const noNight = (v) => off(v, "night_mode") && "[Night mode](night_mode) is off.";
@@ -177,13 +184,10 @@ export const SECTIONS = [
       {
         key: "motion_clear_secs",
         kind: "duration",
-        label: "Count the room as empty after",
-        hint: (v) =>
-          "For Home Assistant's Motion sensor: how long after the last movement it changes to \"no motion\"." +
-          (v.motion_wake_mode === "off" || !v.motion_shows || v.motion_shows === "kiosk"
-            ? ""
-            : " Photos that movement lit go away then too.") +
-          " It doesn't change [how long the controls stay open](motion_keeps_open).",
+        label: "Report the room as empty after",
+        hint:
+          "For Home Assistant's Motion sensor: how long after the last movement it changes to \"no motion\". " +
+          "It changes nothing on the panel's screen.",
       },
     ],
   },
@@ -221,13 +225,24 @@ export const SECTIONS = [
       {
         key: "idle_dim_secs",
         kind: "duration",
-        label: "Start Screensaver after…",
+        label: "Close controls after",
+        hint: closeStory,
+      },
+      {
+        key: "screensaver_secs", unused: alwaysLit,
+        kind: "duration",
+        zero: "Don't show it",
+        least: 10,
+        label: "Keep the screensaver on for",
+        name: (v) => (off(v, "screensaver") ? "Keep the dimmed screen on for" : "Keep the screensaver on for"),
         hint: (v) =>
-          `How long after the last touch${moving(v) ? " or movement" : ""} the controls close and the ` +
-          `${off(v, "screensaver") ? "screen dims" : "screensaver starts"}.` +
-          ` Movement ${moving(v) ? "starts the time over because" : "does not start the time over because"} ` +
-          `[the setting](motion_keeps_open) is ${moving(v) ? "enabled" : "disabled"}.` +
-          (off(v, "night_mode") ? "" : " At night, [the time under Night Mode](night_wake_secs) is used instead."),
+          `How long ${off(v, "screensaver") ? "the dimmed screen" : "the screensaver"} stays after the controls close, before the ` +
+          "screen goes to its [backlight for when nobody is nearby](idle_brightness)." +
+          (v.motion_wake_mode === "off"
+            ? ""
+            : v.motion_shows === "kiosk"
+              ? " Movement opens the controls again."
+              : " Every movement starts the time over."),
       },
       {
         key: "screensaver",
@@ -294,7 +309,8 @@ export const SECTIONS = [
         hint:
           "While nobody moves near the panel, the screensaver drops to this share of [Screensaver screen backlight](photo_level) (with " +
           "[Screensaver](screensaver) off, the dimmed screen to this share of [Dimmed screen backlight](dim_level)). Example: Screensaver screen backlight 10 " +
-          "and 50 % here gives 5. 100 % = no change. 0 % = the screen is off until someone moves or touches it.",
+          "and 50 % here gives 5. 100 % = no change. 0 % = the screen is off until someone moves or touches it. " +
+          "[The time above](screensaver_secs) says how long the screensaver stays before that.",
       },
     ],
   },
@@ -482,8 +498,30 @@ export function stayStory(v) {
   return (
     `They close ${day} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
     (night ? ` (${spelled(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
-    'To change the time, use [Start Screensaver after…](idle_dim_secs) under Screen & Screensaver' +
+    'To change the time, use [Close controls after](idle_dim_secs) under Screen & Screensaver' +
     (night ? `, and [${nightLabel(v)}](night_wake_secs) under Night Mode.` : ".")
+  );
+}
+
+/* When the controls close, and what the screen does then with the settings as they are. */
+export function closeStory(v) {
+  const saver = !off(v, "screensaver");
+  const share = Number(v.idle_brightness ?? 100);
+  const secs = Number(v.screensaver_secs) || 0;
+  const starts = saver ? "the screensaver starts" : "the screen dims";
+  const next =
+    share >= 100
+      ? starts
+      : secs
+        ? `${starts}. The screen ${share ? "gets darker" : "turns off"} [${spelled(secs)}](screensaver_secs) later`
+        : share
+          ? `${starts}, at [its lower backlight](idle_brightness)`
+          : "the screen turns off";
+  return (
+    `How long after the last touch${moving(v) ? " or movement" : ""} the controls close. Then ${next}.` +
+    ` Movement ${moving(v) ? "starts the time over because" : "does not start the time over because"} ` +
+    `[the setting](motion_keeps_open) is ${moving(v) ? "enabled" : "disabled"}.` +
+    (off(v, "night_mode") ? "" : " At night, [the time under Night Mode](night_wake_secs) is used instead, and then the screen turns off.")
   );
 }
 

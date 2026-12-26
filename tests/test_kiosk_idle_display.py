@@ -125,6 +125,7 @@ FUNCTIONS = "\n".join(
         "motion_wake_allowed",
         "motion_continues",
         "new_readings",
+        "saver_ends",
         "saver_stage",
         "stay_while_used",
     )
@@ -199,13 +200,13 @@ IDLE = ["none - -"]  # the kiosk UI's hold runs out
         ("IDLE_BRIGHTNESS=100; MOTION_SHOWS=kiosk", "100 kiosk [] [] 60 1 1 12 60"),
         ("IDLE_BRIGHTNESS=bright; MOTION_SHOWS=Screensaver", "100 Screensaver [] [] 60 1 1 12 60"),
         (
-            "IDLE_BRIGHTNESS=250; MOTION_STAY_SECS=x; MOTION_CLEAR_SECS=",
+            "IDLE_BRIGHTNESS=250; MOTION_STAY_SECS=x; SCREENSAVER_SECS=",
             "100 kiosk [] [] 60 1 1 12 60",
         ),
         ("IDLE_BRIGHTNESS=08; MOTION_HOLD_SECS=020", "8 kiosk [] [1] 60 1 1 20 60"),
         ("IDLE_BRIGHTNESS=0", "0 kiosk [] [1] 60 1 1 12 60"),
         (
-            "MOTION_SHOWS=screensaver; MOTION_CLEAR_SECS=3",
+            "MOTION_SHOWS=screensaver; SCREENSAVER_SECS=3",
             "100 screensaver [photos] [photos] 60 1 1 12 10",
         ),
         (
@@ -226,7 +227,7 @@ def test_the_settings_as_the_display_manager_reads_them(settings: str, read_as: 
     script = (
         f"SCREENSAVER=1\n{settings}\n{SETTINGS}\n"
         'echo "$IDLE_BRIGHTNESS $MOTION_SHOWS [$SAVER] [$STAGED] $MOTION_STAY_SCORE '
-        '$MOTION_STRONG_SECS $MOTION_STAY_SECS $MOTION_HOLD_SECS $MOTION_CLEAR_SECS"'
+        '$MOTION_STRONG_SECS $MOTION_STAY_SECS $MOTION_HOLD_SECS $LIT_SECS"'
     )
     assert _sh(script) == read_as + "\n"
 
@@ -289,6 +290,9 @@ def test_with_neither_setting_motion_wakes_what_it_always_woke(
 
 
 # ---------- the idle display ----------
+NO_SAVER = "SCREENSAVER_SECS=0"  # the idle screen follows the kiosk UI at once
+
+
 def test_an_idle_screen_that_is_off_wakes_on_motion_and_on_a_touch(tmp_path: Path) -> None:
     waits = [
         *IDLE,
@@ -299,7 +303,7 @@ def test_an_idle_screen_that_is_off_wakes_on_motion_and_on_a_touch(tmp_path: Pat
         "touch - -",
         *IDLE,
     ]
-    assert _display(tmp_path, "IDLE_BRIGHTNESS=0", waits) == [
+    assert _display(tmp_path, f"IDLE_BRIGHTNESS=0; {NO_SAVER}", waits) == [
         "0 awake",
         "300 asleep",  # by day: no screensaver, and no photo list to build
         "display: motion",  # the old rule: the start of a movement wakes a dark screen
@@ -315,7 +319,7 @@ def test_a_dimmed_idle_screen_wakes_on_motion_without_motion_ends_screensaver(
     tmp_path: Path,
 ) -> None:
     waits = [*IDLE, *_quiet(2), "none 5000:0:77 5", *IDLE]
-    assert _display(tmp_path, "IDLE_BRIGHTNESS=20", waits) == [
+    assert _display(tmp_path, f"IDLE_BRIGHTNESS=20; {NO_SAVER}", waits) == [
         "0 awake",
         "300 photos listed",
         "300 dimmed",
@@ -329,7 +333,7 @@ def test_a_dimmed_idle_screen_wakes_on_motion_without_motion_ends_screensaver(
 def test_brilliants_own_screen_coming_on_wakes_an_idle_screen_that_is_off(tmp_path: Path) -> None:
     # It stays on, and that is no new sign of someone: the screen goes off again and stays off.
     waits = [*IDLE, *_quiet(2), "screen - -", *IDLE, *_quiet(4)]
-    assert _display(tmp_path, "IDLE_BRIGHTNESS=0", waits) == [
+    assert _display(tmp_path, f"IDLE_BRIGHTNESS=0; {NO_SAVER}", waits) == [
         "0 awake",
         "300 asleep",
         "display: motion",
@@ -340,7 +344,7 @@ def test_brilliants_own_screen_coming_on_wakes_an_idle_screen_that_is_off(tmp_pa
 
 def test_brilliants_own_screen_that_was_on_from_the_start_wakes_nothing(tmp_path: Path) -> None:
     waits = ["screen - -", *IDLE[1:], *_quiet(4)]
-    assert _display(tmp_path, "IDLE_BRIGHTNESS=0", waits) == ["0 awake", "300 asleep"]
+    assert _display(tmp_path, f"IDLE_BRIGHTNESS=0; {NO_SAVER}", waits) == ["0 awake", "300 asleep"]
 
 
 def test_a_movement_that_starts_while_the_screen_goes_idle_still_wakes_it(tmp_path: Path) -> None:
@@ -349,7 +353,7 @@ def test_a_movement_that_starts_while_the_screen_goes_idle_still_wakes_it(tmp_pa
     starts meanwhile wakes the dimmed screen on the first pass instead of being missed until the
     next one starts."""
     waits = [*IDLE, "none - -", *IDLE, *_quiet(2)]
-    assert _display(tmp_path, "IDLE_BRIGHTNESS=20; LISTING=7", waits) == [
+    assert _display(tmp_path, f"IDLE_BRIGHTNESS=20; LISTING=7; {NO_SAVER}", waits) == [
         "0 awake",
         "300 photos listed",
         "300 dimmed",
@@ -366,6 +370,61 @@ def test_a_movement_that_starts_while_the_screen_goes_idle_still_wakes_it(tmp_pa
         "300 photos listed",
         "300 photos",
     ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "shown", "then"),
+    [
+        ("IDLE_BRIGHTNESS=0", "300 photos", "360 asleep"),
+        ("IDLE_BRIGHTNESS=20", "300 photos", "360 dimmed"),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER=0", "300 dim", "360 asleep"),
+        ("IDLE_BRIGHTNESS=0; MOTION_WAKE=off", "300 photos", "360 asleep"),
+        (
+            "IDLE_BRIGHTNESS=0; MOTION_WAKE=off; MOTION_SHOWS=screensaver",
+            "300 photos",
+            "360 asleep",
+        ),
+        ("IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver", "300 photos", "360 asleep"),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=20", "300 photos", "320 asleep"),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=3", "300 photos", "310 asleep"),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=0; MOTION_SHOWS=screensaver", "300 asleep", None),
+        ("IDLE_BRIGHTNESS=0; NIGHT=1", "180 asleep", None),
+        ("IDLE_BRIGHTNESS=100", "300 photos", None),
+    ],
+)
+def test_the_screensaver_follows_the_kiosk_ui_for_its_own_time(
+    tmp_path: Path, settings: str, shown: str, then: str | None
+) -> None:
+    waits = [*IDLE, *_quiet(60)]
+    lines = [x for x in _display(tmp_path, settings, waits) if not x.endswith("listed")]
+    assert lines == ["0 awake", shown, *([then] if then else [])]
+
+
+@pytest.mark.parametrize(
+    ("settings", "changes"),
+    [
+        # Movement cannot wake the screen: the time is fixed.
+        ("MOTION_WAKE=off", ["360 asleep"]),
+        ("MOTION_WAKE=off; MOTION_SHOWS=screensaver", ["360 asleep"]),
+        # It starts the time over, or opens the kiosk UI as it would from the dark screen, with
+        # MOTION_ENDS_SCREENSAVER off too (that is about photos that stay).
+        ("MOTION_SHOWS=screensaver", ["402 asleep"]),
+        ("MOTION_SHOWS=kiosk", ["display: motion", "342 awake"]),
+    ],
+)
+def test_what_movement_does_to_the_screensaver_after_the_kiosk_ui(
+    tmp_path: Path, settings: str, changes: list[str]
+) -> None:
+    waits = [*IDLE, *_quiet(20), "none 5000:0:20 5", *_quiet(50)]
+    lines = _display(tmp_path, f"IDLE_BRIGHTNESS=0; {settings}", waits)
+    after = lines[lines.index("300 photos") + 1 :][: len(changes)]
+    assert after == changes
+
+
+def test_a_touch_during_the_screensavers_time_opens_the_kiosk_ui(tmp_path: Path) -> None:
+    waits = [*IDLE, *_quiet(5), "touch - -", *IDLE]
+    lines = _display(tmp_path, "IDLE_BRIGHTNESS=0; MOTION_WAKE=off", waits)
+    assert "310 awake" in lines
 
 
 def test_at_night_the_kiosk_ui_stays_for_someone_moving_if_motion_wakes_at_night(
@@ -416,7 +475,7 @@ def test_motion_lights_the_screensaver_and_it_goes_dark_when_nobody_is_left(tmp_
         "0 awake",
         "300 photos listed",  # for the screensaver motion may light
         "300 photos",  # the screensaver follows the kiosk UI
-        "360 asleep",  # nobody seen for MOTION_CLEAR_SECS
+        "360 asleep",  # nobody seen for SCREENSAVER_SECS
         "display: motion",
         "362 photos",  # on the pass that saw it: they were up behind the dark screen
         "430 asleep",  # 60 s after the last pass (every 2 s) that saw the faceplate report movement
@@ -514,7 +573,7 @@ def test_a_lit_screensaver_does_not_blink_at_nightfall_under_someone_who_is_ther
 ) -> None:
     """A lit idle screensaver and MOTION_WAKE=always. Going dark at the schedule check and being
     lit again by the next movement, 2 s later, would be a blink: with someone seen in the last
-    MOTION_CLEAR_SECS it stays, at the night's brightness, until nobody is."""
+    SCREENSAVER_SECS it stays, at the night's brightness, until nobody is."""
     settings = "MOTION_SHOWS=screensaver; MOTION_WAKE=always"
     moving = [f"none {n}000:{n}:30 -" for n in range(1, 15)]
     waits = [*IDLE, *moving, "night 15000:15:30 -", *_quiet(31)]
@@ -910,12 +969,13 @@ def test_only_movement_over_a_lit_screensaver_opens_the_kiosk_ui_without_the_pau
         ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "230 asleep"),
         ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver", "230 asleep"),
         ("NIGHT=1; MOTION_WAKE=always", "230 asleep"),
-        ("IDLE_BRIGHTNESS=0", "350 asleep"),
-        ("IDLE_BRIGHTNESS=20", "350 dimmed"),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=0", "350 asleep"),
+        ("IDLE_BRIGHTNESS=20; SCREENSAVER_SECS=0", "350 dimmed"),
+        ("IDLE_BRIGHTNESS=0", "350 photos"),
         ("SCREENSAVER=0", "350 dim"),
         ("MOTION_ENDS_SCREENSAVER=1", "350 photos"),
         ("", "350 photos"),
-        ("IDLE_BRIGHTNESS=0; MOTION_WAKE=off", "350 asleep"),
+        ("IDLE_BRIGHTNESS=0; MOTION_WAKE=off", "350 photos"),
         ("MOTION_SHOWS=screensaver", "350 photos"),
         ("NIGHT=1; MOTION_SHOWS=screensaver_then_kiosk", "230 asleep"),  # MOTION_WAKE=day
         ("NIGHT=1", "230 asleep"),
@@ -937,7 +997,8 @@ def test_the_kiosk_ui_stays_as_long_as_there_is_movement(
     ("settings", "closed", "again"),
     [
         ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "180 asleep", 181),
-        ("IDLE_BRIGHTNESS=0", "300 asleep", 301),
+        ("IDLE_BRIGHTNESS=0; SCREENSAVER_SECS=0", "300 asleep", 301),
+        ("IDLE_BRIGHTNESS=0", "300 photos", 301),
         ("NIGHT=1; MOTION_WAKE=always", "180 asleep", 181),
         ("MOTION_ENDS_SCREENSAVER=1", "300 photos", 301),
     ],

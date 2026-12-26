@@ -293,6 +293,40 @@ def test_the_page_says_how_the_controls_open(
     assert says in _node(tmp_path, "brilliant-kiosk-rules", f"m.motionStory({values})")
 
 
+DARK, MINUTE = {"idle_brightness": "0"}, {"screensaver_secs": "60"}
+
+
+@pytest.mark.parametrize(
+    ("change", "photos", "time"),
+    [
+        ({**DARK, **MINUTE}, True, True),
+        ({**DARK, "screensaver_secs": "0"}, False, True),  # neither the controls nor movement
+        ({**DARK, "screensaver_secs": "0", "motion_shows": "screensaver"}, True, True),
+        ({"idle_brightness": "100", **MINUTE}, True, False),  # it stays on anyway
+        # at night movement lights it, for that time
+        (
+            {
+                "idle_brightness": "100",
+                "motion_shows": "screensaver",
+                "motion_wake_mode": "always",
+                **MINUTE,
+            },
+            True,
+            True,
+        ),
+    ],
+)
+def test_when_the_screensavers_brightness_and_its_time_do_something(
+    tmp_path: Path, change: dict[str, str], photos: bool, time: bool
+) -> None:
+    values = json.dumps({**ALL_ON, **change})
+    code = (
+        '["photo_level", "screensaver_secs"].map((k) => !m.SECTIONS.flatMap((s) => s.items)'
+        f".find((i) => i.key === k).unused({values}))"
+    )
+    assert _node(tmp_path, "brilliant-kiosk-rules", code) == [photos, time]
+
+
 @pytest.mark.parametrize(
     ("key", "change", "says"),
     [
@@ -300,6 +334,14 @@ def test_the_page_says_how_the_controls_open(
         ("idle_dim_secs", {"motion_wake_mode": "off"}, "last touch or movement the controls"),
         ("idle_dim_secs", {"motion_keeps_open": "off"}, "last touch the controls close"),
         ("idle_dim_secs", {"screensaver": "off"}, "the screen dims."),
+        ("idle_dim_secs", {}, "Then the screensaver starts. Movement"),
+        ("idle_dim_secs", {**DARK, **MINUTE}, "The screen turns off 1 min later."),
+        ("idle_dim_secs", {"idle_brightness": "20", **MINUTE}, "The screen gets darker 1 min"),
+        ("idle_dim_secs", {**DARK, "screensaver_secs": "0"}, "close. Then the screen turns off."),
+        ("idle_dim_secs", {"idle_brightness": "20", "screensaver_secs": "0"}, "at its lower"),
+        ("screensaver_secs", {"motion_shows": "screensaver"}, "starts the time over"),
+        ("screensaver_secs", {}, "opens the controls again"),
+        ("screensaver_secs", {"screensaver": "off"}, "How long the dimmed screen stays"),
         ("night_mode", {"motion_wake_mode": "day"}, "A touch wakes it."),
         ("night_mode", {"motion_wake_mode": "always"}, "A touch or movement wakes it."),
         ("night_wake_secs", {}, "so does movement because"),
@@ -317,8 +359,6 @@ def test_the_page_says_how_the_controls_open(
             "After a touch at night, stay on for",
         ),
         ("motion_keeps_open", {"night_mode": "off"}, "under Screen & Screensaver."),
-        ("motion_clear_secs", {"motion_shows": "screensaver"}, "Photos that movement lit"),
-        ("motion_clear_secs", {}, 'to "no motion". It doesn\'t change how long the controls'),
     ],
 )
 def test_the_page_says_whether_movement_counts_like_a_touch(
@@ -593,6 +633,8 @@ def test_every_setting_of_the_panel_has_a_row_with_its_control(tmp_path: Path) -
     bulbs = "Not used: Only for a slider that controls smart bulbs."
     assert unused == {
         "dim_level": "Not used: Screensaver is on: the photos have their own screen backlight.",
+        "screensaver_secs": "Not used: Screen backlight when nobody is nearby is 100 %, "
+        "so the screen stays as it is.",
         "slider_feed_1": bulbs,
         "slider_feed_2": bulbs,
     }

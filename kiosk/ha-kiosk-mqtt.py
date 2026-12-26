@@ -239,7 +239,7 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   refusal  the reason a text that does not match is refused with
 #   lock     the privacy lock in kiosk.env that refuses switching it on
 #   reader   "capture": shown as ha-kiosk-capture.py reads it; "zero_or": also, where 0 is a value of
-#            its own and nothing between it and ZERO_OR_LOW is; "unless_off": on unless a deny word;
+#            its own and nothing between it and least_over_zero() is; "unless_off": on unless a deny word;
 #            "raw": shown as it is written; "nearest": the option nearest the number that is set
 #   alias    a switch that is the on/off side of the select with this key (the same setting):
 #            off is that select's "off", on keeps the choice made there, else its default
@@ -247,8 +247,14 @@ Setting = namedtuple(
     "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal alias says",
     defaults=("", 0, 0, "", (), "", "", "", "", "", ""))
 ZERO_OR_LOW = 30          # s: the shortest live view, and the shortest time between two camera stills
+LIT_SECS_LOW = 10         # s: the shortest a lit screensaver stays (ha-kiosk-display.sh: LIT_SECS)
 # ``says``: what the setting does, in a sentence or two. Home Assistant shows it as the entity's
 # attribute "explanation" (setting_config), and the pages there under the setting.
+
+
+def least_over_zero(s):
+    """The least a "zero_or" setting may be besides 0."""
+    return LIT_SECS_LOW if s.var == "SCREENSAVER_SECS" else ZERO_OR_LOW
 
 
 def _number(key, var, name, icon, low, high, default, unit, restart, reader="", says=""):
@@ -318,7 +324,7 @@ SETTINGS = (
             "mdi:timer-lock-open-outline", (DISPLAY_UNIT,),
             says=("On: the controls stay open while someone is moving, however they were opened. Off: they "
                   "close a set time after the last touch, even if someone is moving. The times are "
-                  "Screensaver after and Night wake time.")),
+                  "Close controls after and Night wake time.")),
     # No restart: that shows the kiosk UI for IDLE_DIM_SECS first, so a new value could not be
     # tried by walking up for minutes. The display service reads it whenever it judges a movement.
     _number("motion_stay_score", "MOTION_STAY_SCORE", "Kiosk motion strength", "mdi:motion-sensor",
@@ -384,11 +390,15 @@ SETTINGS = (
     _switch("security_hide_tab", "SECURITY_HIDE_TAB", "Disable Security tab", "mdi:tab-remove", (UI_UNIT,),
             says=("Takes the Security tab off the panel's screen: the panel then cannot arm, disarm or unlock. The "
                   "status on Home and the doorbell pop-up stay.")),
-    _number("idle_dim_secs", "IDLE_DIM_SECS", "Screensaver after", "mdi:timer-outline",
+    _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
-            says=("How long after the last touch the controls close and the screensaver starts (or the screen "
-                  "dims, if Screensaver is off). Movement counts like a touch if Motion keeps controls "
-                  "open is on. Night wake time is used instead at night.")),
+            says=("How long after the last touch the controls close. Movement counts like a touch if Motion "
+                  "keeps controls open is on. Night wake time is used instead at night.")),
+    _number("screensaver_secs", "SCREENSAVER_SECS", "Keep screensaver on for", "mdi:timer-pause-outline",
+            0, 3600, 60, "s", (DISPLAY_UNIT,), reader="zero_or",
+            says=("How long the screensaver stays on after the controls close, before the screen goes to its "
+                  "Idle brightness. Movement that lights the screensaver starts the time over. 0: the "
+                  "screensaver is skipped after the controls close.")),
     _number("night_wake_secs", "NIGHT_WAKE_SECS", "Night wake time", "mdi:timer-sand",
             5, 3600, 180, "s", (DISPLAY_UNIT,),
             says=("How long the screen stays on at night after the last touch. Movement counts like a touch "
@@ -412,11 +422,10 @@ SETTINGS = (
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
             says=("Shows the current weather on the photo screensaver.")),
-    # Also how long this service's Motion sensor stays on: it takes the new value at once.
+    # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
-            10, 600, 60, "s", (DISPLAY_UNIT,),
-            says=("How long after the last movement the Motion sensor turns off, 10 to 600 seconds. A "
-                  "screensaver lit by motion goes away after the same time.")),
+            10, 600, 60, "s", (),
+            says=("How long after the last movement the Motion sensor turns off, 10 to 600 seconds.")),
     _number("motion_strong_secs", "MOTION_STRONG_SECS", "Kiosk motion time", "mdi:timer-check-outline",
             1, 10, 1, "s", (DISPLAY_UNIT,),
             says=("How long a movement must stay strong before the controls open. Higher ignores people who "
@@ -609,7 +618,7 @@ def setting_state(s, cfg, base=None):
         if s.reader == "capture":
             return common.env_int(raw, s.default, s.low, s.high)
         if s.reader == "zero_or":
-            return str(common.zero_or(raw, int(s.default), ZERO_OR_LOW, s.high))
+            return str(common.zero_or(raw, int(s.default), least_over_zero(s), s.high))
         return whole(raw, s.default, s.low, s.high)
     if s.kind == "select":
         if s.reader == "nearest":
@@ -643,7 +652,7 @@ def setting_value(s, payload, cfg):
     ``cfg`` is the panel's settings now (what an alias switches back on)."""
     if s.kind == "number":
         number = max(s.low, min(s.high, int(float(payload))))
-        return str(common.zero_or(number, 0, ZERO_OR_LOW, s.high) if s.reader == "zero_or" else number)
+        return str(common.zero_or(number, 0, least_over_zero(s), s.high) if s.reader == "zero_or" else number)
     if s.kind == "select":
         return payload if payload in s.options else None
     if s.kind == "text":

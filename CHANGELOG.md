@@ -65,6 +65,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 - **Red tint at night.** An optional red tint over the screen after waking is easier on the eyes during night hours. Enable it and set the level of tint in Settings. (`NIGHT_TINT`)
 - **Let Home Assistant decide when it is night.** Choose a switch (like one from Adaptive Lighting), and the panel enters Night Mode while that switch is on. If the panel can't read it, the panel uses its own start and end times like before. (`NIGHT_SOURCE`, `NIGHT_ENTITY`)
 - **A darker screen when nobody is around.** The screensaver can dim or turn off until someone moves or touches the screen. (`IDLE_BRIGHTNESS`)
+  - **Keep screensaver on for** (`SCREENSAVER_SECS`) sets how long the screensaver stays on after the controls close, before the screen dims or turns off. Choose 0 to skip the screensaver.
 - **Choose what happens when you walk up to a panel.** There are three settings now:
   - **Motion shows** (`MOTION_SHOWS`) picks what appears on an idle screen: the controls, your photos, or, on 2nd gen panels, photos first and then the controls if the motion continues.
   - **Motion ends screensaver** (`MOTION_ENDS_SCREENSAVER=1`, #28) makes walking up end a photo screensaver that is already showing. It is off by default: normally only a touch ends the screensaver. It is only used when **Motion shows** is set to the controls; on the Brilliant Panels page, choosing "Controls right away" turns it on. Works best on 2nd gen panels as they have more precise motion reporting.
