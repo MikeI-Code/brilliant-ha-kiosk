@@ -50,12 +50,11 @@ export function hexColor(text) {
 }
 
 /* "What movement brings up" is two settings of the panel: motion_shows, and for its "kiosk"
- * motion_ends_screensaver, whether movement opens the controls over photos too. Off is a choice of
- * its own here, where photos are what an unused screen shows. */
-export const PHOTOS_STAY = "photos_stay";
-export const photosShow = (v) => v.screensaver !== "off" && !(Number(v.idle_brightness) < 100);
+ * motion_ends_screensaver, whether movement opens the controls over photos too. With it off, as a
+ * panel comes, photos stay until a touch: that is "screensaver", but for a screen that is off at night. */
+const photosShow = (v) => v.screensaver !== "off" && !(Number(v.idle_brightness) < 100);
 export const broughtUp = (v) =>
-  v.motion_shows === "kiosk" && v.motion_ends_screensaver === "off" && photosShow(v) ? PHOTOS_STAY : v.motion_shows;
+  v.motion_shows === "kiosk" && v.motion_ends_screensaver === "off" && photosShow(v) ? "screensaver" : v.motion_shows;
 
 /** Whether the panel can tell strong from slight movement. */
 export const measuresStrength = (v) =>
@@ -133,7 +132,6 @@ export const SECTIONS = [
         under: 1,
         options: {
           kiosk: "Controls right away",
-          [PHOTOS_STAY]: "Controls, but photos stay until touched",
           screensaver: "Photos until touched",
           screensaver_then_kiosk: "Photos first, then controls if motion continues",
         },
@@ -483,8 +481,11 @@ export function stayStory(v) {
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
   if (v.motion_shows === "kiosk" || !v.motion_shows) {
-    if (broughtUp(v) === PHOTOS_STAY)
-      return "Movement opens the controls when the screen is off. Photos that are showing stay until you touch the screen.";
+    if (broughtUp(v) === "screensaver")
+      return (
+        "Photos stay until you touch the screen." +
+        (v.night_mode === "on" && v.motion_wake_mode === "always" ? " At night, when the screen is off, movement opens the controls." : "")
+      );
     return "Any movement opens the controls." + (photosShow(v) && !moving(v) ? " Photos show for at least a minute first." : "");
   }
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";

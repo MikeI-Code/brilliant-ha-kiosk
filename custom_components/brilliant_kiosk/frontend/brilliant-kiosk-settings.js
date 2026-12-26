@@ -4,7 +4,7 @@
  * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
-const { APPEARANCE, SECTIONS, SET_FIRST, PHOTOS_STAY, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, photosShow, readColors, shownOf, valuesOf, whyUnused, writeColors } =
+const { APPEARANCE, SECTIONS, SET_FIRST, broughtUp, hexColor, spelled, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
   await import("./brilliant-kiosk-rules.js" + V);
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -589,14 +589,12 @@ export class BrilliantKioskSettings extends Base {
   make_motion(row) {
     const select = h("select", { id: row.rowId });
     select.onchange = () => {
-      const stay = select.value === PHOTOS_STAY;
-      if ((stay || select.value === "kiosk") && this.panels[this.device].motion_ends_screensaver)
-        this.save("motion_ends_screensaver", stay ? "off" : "on");
-      this.save(row.item.key, stay ? "kiosk" : select.value);
+      if (select.value === "kiosk" && this.panels[this.device].motion_ends_screensaver) this.save("motion_ends_screensaver", "on");
+      this.save(row.item.key, select.value);
     };
     row.controls.append(select);
     return (_value, v, state) => {
-      const all = [...(state?.attributes.options || []), ...(v.motion_ends_screensaver && photosShow(v) ? [PHOTOS_STAY] : [])];
+      const all = state?.attributes.options || [];
       setOptions(select, Object.entries(row.item.options).filter(([o]) => all.includes(o)), broughtUp(v));
     };
   }

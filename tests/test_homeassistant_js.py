@@ -268,7 +268,11 @@ def test_an_empty_text_is_empty_and_not_unknown(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "says"),
     [
-        ({"motion_ends_screensaver": "off"}, "Photos that are showing stay until you touch"),
+        ({"motion_ends_screensaver": "off"}, "Photos stay until you touch the screen."),
+        (
+            {"motion_ends_screensaver": "off", "motion_wake_mode": "always"},
+            "At night, when the screen is off, movement opens the controls.",
+        ),
         (
             {"motion_ends_screensaver": "on", "motion_keeps_open": "off"},
             "Any movement opens the controls. Photos show for at least a minute first.",
@@ -1720,28 +1724,22 @@ def test_a_time_is_said_with_its_units(tmp_path: Path) -> None:
 
 
 def test_what_movement_brings_up_is_one_choice_for_two_settings(tmp_path: Path) -> None:
+    """A panel as it comes leaves photos to a touch: motion_shows "kiosk" is not what it does."""
     got = _page(
         tmp_path,
         """const select = box("motion_shows"), seen = [];
-        const look = () => seen.push([select.value, select.children.map((o) => o.value)]);
+        const look = () => seen.push(select.value);
         put("motion_shows", "kiosk"); put("motion_ends_screensaver", "off"); look();
         choose(select, "kiosk"); look();
         const sent = Object.values(page.pending).map((p) => [p.key, p.want]);
-        put("motion_ends_screensaver", "on"); await tick(3000);
-        choose(select, "photos_stay"); look();
+        put("motion_ends_screensaver", "on"); await tick(3000); look();
+        choose(select, "screensaver"); look();
         sent.push(...Object.values(page.pending).map((p) => [p.key, p.want]));
-        put("motion_ends_screensaver", "off"); await tick(3000);
+        put("motion_shows", "kiosk"); put("motion_ends_screensaver", "off"); await tick(60000);
         put("idle_brightness", "50"); look();
-        return [seen, sent, page.rows.some((r) => r.item.key === "motion_ends_screensaver")];""",
+        return [seen, sent, select.children.map((o) => o.value)];""",
     )
-    three = ["kiosk", "screensaver", "screensaver_then_kiosk"]
-    four = ["kiosk", "photos_stay", *three[1:]]
-    # Where the unused screen shows no photos at full brightness, movement always opens the controls.
-    assert got[0] == [
-        ["photos_stay", four],
-        ["kiosk", four],
-        ["photos_stay", four],
-        ["kiosk", three],
-    ]
-    assert got[1] == [["motion_ends_screensaver", "on"], ["motion_ends_screensaver", "off"]]
-    assert got[2] is False
+    # Where the unused screen is dimmed or off, movement always opens the controls.
+    assert got[0] == ["screensaver", "kiosk", "kiosk", "screensaver", "kiosk"]
+    assert got[1] == [["motion_ends_screensaver", "on"], ["motion_shows", "screensaver"]]
+    assert got[2] == ["kiosk", "screensaver", "screensaver_then_kiosk"]
