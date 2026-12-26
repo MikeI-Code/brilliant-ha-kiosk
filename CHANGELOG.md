@@ -22,6 +22,11 @@ These changes will be part of the next stable release.
   The others now appear as **Wired light 2**, **3** and **4**, with brightness if the load is a
   dimmer. A load set to always-on gets no light, so Home Assistant can't cut a smart bulb's power.
   Not with `KIOSK_MQTT=kiosk`, where brilliant-mqtt publishes the loads.
+- **On-screen overlay for the physical strips**
+  ([#32](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/32)). Touching a strip briefly shows
+  every strip's name and level, up to four, with the one in use highlighted and following your
+  finger. On/off lights show On or Off. On by default when strips are set up; `SLIDER_OVERLAY=0`
+  turns it off.
 - **Fourth slider strip.** `SLIDER_TARGET_4` works without setting `SLIDER_SLOTS`. Not tested on a
   real four-gang panel yet.
 

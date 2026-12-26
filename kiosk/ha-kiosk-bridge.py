@@ -14,6 +14,7 @@ The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
 import json
 import os
+import re
 import struct
 import sys
 import threading
@@ -155,7 +156,49 @@ class LoadControl:
         return self.state(peripheral)
 
 
+class StripFeed:
+    """Passes the slider service's strip events to the UI's overlay (StripOverlay.qml).
+
+    The UI holds GET /strips?after=<seq> open until a newer event arrives (or HOLD_SECS pass), so an
+    idle panel does no work. Only the newest event is kept."""
+    HOLD_SECS = 25
+
+    def __init__(self, load_state):
+        self.load_state = load_state
+        self.cv = threading.Condition()
+        self.seq, self.event, self.levels = 0, None, {}
+
+    def publish(self, req):
+        event = {k: req.get(k) for k in ("strip", "kind", "level")}
+        event["strips"] = list(req["strips"])
+        if event["kind"] != "slide":     # a slide sends many events: what was read at its touch will do
+            self.levels = self._read(event["strips"])
+        event["levels"] = self.levels
+        with self.cv:
+            self.seq, self.event = self.seq + 1, event
+            self.cv.notify_all()
+
+    def _read(self, strips):
+        """The wired loads' states by strip number (the UI knows the Home Assistant lights itself)."""
+        out = {}
+        for s in strips:
+            if s.get("gang") is None:
+                continue
+            try:
+                v = self.load_state(f"gangbox_peripheral_{int(s['gang'])}")
+                out[str(s["strip"])] = {"on": v["on"], "level": v["brightness"] * 10, "dims": v["dimmable"]}
+            except Exception as e:
+                print(f"strips: gang {s['gang']}: {e}", flush=True)
+        return out
+
+    def wait(self, after):
+        with self.cv:
+            self.cv.wait_for(lambda: self.seq != after, self.HOLD_SECS)
+            return {"seq": self.seq, "event": self.event}
+
+
 control = LoadControl()
+strip_feed = StripFeed(control.state)
 mqtt_link = None
 
 
@@ -171,6 +214,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/ring":              # doorbell presses and alarm mode (see RingWatch)
             return self._reply(200, ring.status())
+        m = re.fullmatch(r"/strips\?after=(-?\d{1,12})", self.path)
+        if m:                                 # strip overlay: held open until something happens
+            try:
+                return self._reply(200, strip_feed.wait(int(m.group(1))))
+            except (BrokenPipeError, ConnectionResetError):   # the UI restarted meanwhile
+                return None
         if self.path != "/load":
             return self._reply(404, {"error": "not found"})
         try:
@@ -185,6 +234,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, lock_command(req) if self.path == "/lock" else alarm_command(req))
             except Exception as e:
                 return self._reply(200, {"ok": False, "error": str(e)[:160]})
+        if self.path == "/strips":           # the slider service: a physical strip is being used
+            try:
+                strip_feed.publish(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0)))
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                return self._reply(400, {"error": str(e)[:160]})
+            return self._reply(200, {"ok": True})
         if self.path == "/wake":             # the UI wakes the screen (doorbell pop-up)
             try:                             # same as a touch: one harmless sync event on the touchscreen
                 with open("/dev/input/event0", "wb", buffering=0) as f:

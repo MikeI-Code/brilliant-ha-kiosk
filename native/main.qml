@@ -400,6 +400,9 @@ Window {
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
 
+    // Physical slider strips: names and levels while one is touched (also over the photos).
+    StripOverlay { anchors.centerIn: parent; z: 118; opacity: win.displayState === "asleep" ? 0 : 1 }
+
     // Daytime idle: photo slideshow (display state "photos", see ha-kiosk-display.sh).
     Screensaver {
         anchors.fill: parent; z: 90

@@ -6,9 +6,7 @@ The gangs are those of a real three-gang panel (issue #31) plus a fourth, plain 
 from __future__ import annotations
 
 import json
-import sys
 import types
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -194,12 +192,11 @@ def test_the_bridge_writes_to_the_requested_gang(load_bridge: Any) -> None:  # n
 
 
 @pytest.fixture
-def slider(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+def slider(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.syspath_prepend(str(ROOT / "kiosk"))
     import slider_worker  # type: ignore[import-not-found]
 
-    yield slider_worker
-    sys.modules.pop("slider_worker", None)
+    return slider_worker
 
 
 def test_strip_four_needs_no_slot_setting(slider: Any) -> None:

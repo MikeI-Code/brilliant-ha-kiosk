@@ -8,6 +8,7 @@ Strip 1 is the leftmost.
   SLIDER_GANG_<n>   which gang that wired load is on (default n)
   SLIDER_FEED_<n>   for a light: the wired load that powers its bulbs, switched on when needed.
                     Unset: the wired load is never touched.
+  SLIDER_OVERLAY    0 = no on-screen overlay while a strip is used
   SLIDER_SLOTS      input slot of each strip, in strip order (default "1,2,3,4")
 """
 
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import time
 
+import slider_overlay
 from slider_output import GestureOutput, LiveOutput
 
 # Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
@@ -70,8 +72,10 @@ class Contact:
 
 class Worker:
     def __init__(
-        self, loads, slot=None, observer=None, live_output=None, snapshot=None, slot_map=None
+        self, loads, slot=None, observer=None, live_output=None, snapshot=None, slot_map=None,
+        touched=None
     ):
+        self.touched = touched   # called with the strip number when a finger lands on it
         self.slot_map = dict(slot_map or DEFAULT_SLOTS)
         self.live_output = live_output
         self.submit = (
@@ -164,6 +168,8 @@ class Worker:
                     touch.blocked = True
                     for previous in self.active.values():
                         previous.blocked = True
+                elif self.touched is not None:
+                    self.touched(self.slot_map[self.slot])
                 self.active[self.slot] = touch
         elif code == 54 and self.slot in self.active:
             self.active[self.slot].move(value)
@@ -328,7 +334,7 @@ def device_run(apply):
     settings = read_settings()
     strips = configured_strips(settings)
     slot_map = slot_map_for(settings, strips)
-    live_output = bus = None
+    live_output = bus = overlay = touched = None
     if apply:
         sys.path.insert(0, "/etc/ha-kiosk")
         from brilliant_bus import Bus
@@ -340,14 +346,19 @@ def device_run(apply):
             settings.get("SLIDER_TARGET_{}".format(n), "").strip().startswith("light.")
             for n in strips) else None
         loads = Strips(build_strips(settings, bus, say, lambda entity: HaLight(base, ha_token(), entity)))
-        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1))
+        show = None
+        if slider_overlay.enabled(settings):
+            overlay = slider_overlay.OverlayFeed(slider_overlay.describe(settings, strips), report=say)
+            show = overlay.show
+            touched = lambda strip: show(strip, "touch")
+        live_output = LiveOutput(loads, say, fatal=lambda: os._exit(1), show=show)
     else:
         loads = MockLoads([0] * max(strips))
     with path.open("rb", buffering=0) as stream:
         snapshot = lambda: snapshot_slots(stream, slot_map)
         slot, inherited = snapshot()
         seen = lambda tid, strip, kind: print("strip {} {}".format(strip, kind), flush=True)
-        worker = Worker(loads, slot, seen, live_output, snapshot, slot_map)
+        worker = Worker(loads, slot, seen, live_output, snapshot, slot_map, touched)
         worker.inherited = inherited
         try:
             while True:
@@ -360,6 +371,8 @@ def device_run(apply):
         finally:
             if live_output is not None:
                 live_output.close()
+            if overlay is not None:
+                overlay.close()
             if bus is not None:
                 bus.close()
 

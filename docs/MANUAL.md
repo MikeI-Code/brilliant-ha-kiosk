@@ -899,6 +899,9 @@ leftmost) and run the normal installer; the service starts when any target is se
   through one of this panel's wired loads, name it in `SLIDER_FEED_<n>` and the strip switches it
   on when needed; otherwise the wired load is never touched.
 
+While a strip is touched, a small popup on the screen shows every strip's name and level, with the
+one in use highlighted. `SLIDER_OVERLAY=0` turns it off.
+
 Before enabling it, confirm in stock mode which circuit each strip operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a
 name does not match. Tested on Brilliant OS v26.10.21.1 and v26.11.18.1, on panels with up to three
