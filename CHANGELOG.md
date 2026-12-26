@@ -13,7 +13,7 @@ Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brill
 These changes will be part of the next stable release.
 
 ### Added
-- **Check for updates button** on each panel's device in Home Assistant (integration). It looks for
+- **Integration 0.5.7: Check for updates button** on each panel's device in Home Assistant. It looks for
   new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
   of the integration too. It installs nothing.
 
