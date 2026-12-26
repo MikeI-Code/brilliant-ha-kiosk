@@ -129,7 +129,6 @@ FUNCTIONS = "\n".join(
         "motion_continues",
         "new_readings",
         "saver_stage",
-        "just_closed",
         "stay_while_used",
     )
 )
@@ -378,7 +377,7 @@ def test_at_night_the_kiosk_ui_stays_for_someone_moving_if_motion_wakes_at_night
     tmp_path: Path,
 ) -> None:
     waits = ["none 7000:40:30:30 -", *IDLE, *_quiet(1)]
-    settings = "IDLE_BRIGHTNESS=20; NIGHT=1; MOTION_WAKE=always"
+    settings = "IDLE_BRIGHTNESS=20; NIGHT=1; MOTION_WAKE=always; MOTION_KEEPS_OPEN=1"
     assert _display(tmp_path, settings, waits) == ["0 awake", "360 asleep"]
 
 
@@ -640,7 +639,7 @@ def test_brilliants_own_screen_coming_on_counts_as_someone_seen(tmp_path: Path) 
 
 
 # ---------- then the kiosk UI for whoever comes up to the panel ----------
-STAGED = "IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver_then_kiosk"
+STAGED = "MOTION_KEEPS_OPEN=1; IDLE_BRIGHTNESS=0; MOTION_SHOWS=screensaver_then_kiosk"
 # motion lit the screensaver
 LIT = ["360 asleep", "display: motion", "362 ui told photos", "362 photos"]
 
@@ -813,7 +812,7 @@ def test_strong_readings_already_looked_at_do_not_open_the_kiosk_ui_later(tmp_pa
     """The presence line stays as the bridge last wrote it. When only the motion file changes
     (a movement starts and the bridge has not written its first reading yet) or Brilliant's own
     screen comes on, the old line's strong readings must not count again."""
-    settings = "MOTION_SHOWS=screensaver_then_kiosk"
+    settings = "MOTION_KEEPS_OPEN=1; MOTION_SHOWS=screensaver_then_kiosk"
     stale = "none 9000:40:100:100:100 -"  # movement while the kiosk UI was up: it stays for another hold
     for folder, sign in (("motion", "none - 6"), ("screen", "screen - -")):
         (tmp_path / folder).mkdir()
@@ -938,34 +937,42 @@ def test_the_kiosk_ui_stays_as_long_as_there_is_movement(
     """Small movement for the first 50 s. The time the kiosk UI stays starts again with each,
     whatever movement may light; then the screensaver follows by day, and at night the screen is off."""
     moving = [f"none {n}000:{n}:20 -" for n in range(5, 55, 5)]
-    lines = _display(tmp_path, f"HOLD_LOOK=5; {settings}", [*moving, *_quiet(61)])
+    lines = _display(
+        tmp_path, f"HOLD_LOOK=5; MOTION_KEEPS_OPEN=1; {settings}", [*moving, *_quiet(61)]
+    )
     assert next(line for line in lines[1:] if not line.endswith("listed")) == closed
 
 
 @pytest.mark.parametrize(
     ("settings", "closed", "again"),
     [
-        # photos first: they follow by day; at night, and with the idle screen off, it goes dark
-        ("MOTION_SHOWS=screensaver_then_kiosk", "300 photos", "360"),
-        ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "180 asleep", "240"),
-        ("IDLE_BRIGHTNESS=0", "300 asleep", "360"),
-        ("NIGHT=1; MOTION_WAKE=always", "180 asleep", "240"),
-        ("MOTION_ENDS_SCREENSAVER=1", "300 photos", "360"),
+        ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "180 asleep", 181),
+        ("IDLE_BRIGHTNESS=0", "300 asleep", 301),
+        ("NIGHT=1; MOTION_WAKE=always", "180 asleep", 181),
+        ("MOTION_ENDS_SCREENSAVER=1", "300 photos", 360),  # photos get their turn first
     ],
 )
-def test_with_motion_keeps_open_off_movement_neither_keeps_the_kiosk_ui_nor_opens_it_again_at_once(
-    tmp_path: Path, settings: str, closed: str, again: str
+def test_with_motion_keeps_open_off_the_kiosk_ui_closes_and_movement_wakes_the_screen_again(
+    tmp_path: Path, settings: str, closed: str, again: int
 ) -> None:
-    """Someone moves strongly all the time, each reading a new movement as well. MOTION_KEEPS_OPEN=0
-    closes the kiosk UI in front of them, and it stays closed for MOTION_SCREENSAVER_GRACE."""
-    moving = [f"none {n}000:{n}:100:100 {n}" for n in range(1, 160)]
-    waits = [*moving, *_quiet(1)]
+    """Someone moves strongly all the time, each reading a new movement as well. The kiosk UI
+    closes in front of them, and only lit photos make movement wait (MOTION_SCREENSAVER_GRACE)."""
+    waits = [*(f"none {n}000:{n}:100:100 {n}" for n in range(1, 160)), *_quiet(1)]
     lines = _display(tmp_path, f"HOLD_LOOK=5; MOTION_KEEPS_OPEN=0; {settings}", waits)
     changes = [x for x in lines if x[0].isdigit() and not x.endswith("listed")]
     assert changes[:2] == ["0 awake", closed]
     first = next(x for x in changes[2:] if "awake" in x or "photos" in x)
-    assert int(again) <= int(first.split()[0]) <= int(again) + 2
+    assert again <= int(first.split()[0]) <= again + 3
     assert any(x.endswith("awake") for x in changes[2:])
+
+
+def test_out_of_the_box_a_dark_screen_wakes_at_the_next_movement(tmp_path: Path) -> None:
+    """As before MOTION_KEEPS_OPEN, IDLE_BRIGHTNESS and MOTION_SHOWS: movement does not keep the
+    kiosk UI up, and the screen that went off opens it again at once at the next one."""
+    waits = ["none 5000:5:20 -", *_quiet(35), "none 9000:0:20 7", *_quiet(1)]
+    lines = _display(tmp_path, "HOLD_LOOK=5; NIGHT=1; MOTION_WAKE=always", waits)
+    assert lines[:3] == ["0 awake", "180 asleep", "display: motion"]
+    assert int(lines[3].split()[0]) <= 184
 
 
 @pytest.mark.parametrize("wake", ["MOTION_WAKE=off", "MOTION_SHOWS=screensaver"])
@@ -1634,3 +1641,15 @@ def test_the_time_of_a_pass_is_not_kept_beyond_it(tmp_path: Path) -> None:
         "484 photos listed",
         "484 photos",
     ]
+
+
+@pytest.mark.parametrize(
+    ("backlight", "saver"), [("15", "kiosk -"), ("1023", "screensaver_then_kiosk photos")]
+)
+def test_photos_then_controls_is_for_the_second_generation(
+    tmp_path: Path, backlight: str, saver: str
+) -> None:
+    (tmp_path / "max_brightness").write_text(f"{backlight}\n")
+    settings = SETTINGS.replace("/sys/class/backlight/backlight_lcd", str(tmp_path))
+    script = f"SCREENSAVER=1; MOTION_SHOWS=screensaver_then_kiosk\n{settings}\n"
+    assert _sh(script + 'echo "$MOTION_SHOWS ${SAVER:--}"') == f"{saver}\n"

@@ -315,7 +315,7 @@ SETTINGS = (
                   "touch the screen. screensaver_then_kiosk: the photos, then the controls once a movement is "
                   "strong for long enough.")),
     _switch("motion_keeps_open", "MOTION_KEEPS_OPEN", "Motion keeps controls open",
-            "mdi:timer-lock-open-outline", (DISPLAY_UNIT,), default="1",
+            "mdi:timer-lock-open-outline", (DISPLAY_UNIT,),
             says=("On: the controls stay open while someone is moving, however they were opened. Off: they "
                   "close a set time after the last touch, even if someone is moving. The times are "
                   "Screensaver after and Night wake time.")),
@@ -418,7 +418,7 @@ SETTINGS = (
             says=("How long after the last movement the Motion sensor turns off, 10 to 600 seconds. A "
                   "screensaver lit by motion goes away after the same time.")),
     _number("motion_strong_secs", "MOTION_STRONG_SECS", "Kiosk motion time", "mdi:timer-check-outline",
-            0, 30, 1, "s", (DISPLAY_UNIT,),
+            1, 10, 1, "s", (DISPLAY_UNIT,),
             says=("How long a movement must stay strong before the controls open. Higher ignores people who "
                   "only pass by. Used only when Motion shows is screensaver_then_kiosk.")),
     # The same setting as the "Motion wake" switch, with its third choice.
@@ -518,6 +518,15 @@ SETTINGS = (
                   "separated by commas. Empty = the lights wired to this panel.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
+# The first generation's motion sensor does not say how strong a movement is, and reports each for
+# up to 12 seconds: "photos, then the controls" would take a quarter minute of movement there. So
+# those panels do not offer it, nor its two numbers (ha-kiosk-display.sh takes it for "kiosk").
+STRENGTH_ONLY = ("motion_stay_score", "motion_strong_secs")
+FIRST_GEN_SETTINGS = {
+    s.key: s._replace(options=("kiosk", "screensaver"), says=(
+        "What movement brings up. kiosk: the controls at once. screensaver: the photos, until you touch "
+        "the screen.")) if s.key == "motion_shows" else s
+    for s in SETTINGS if s.key not in STRENGTH_ONLY}
 BATCH_KEY = "settings"      # <base>/settings/set takes several of SETTINGS at once
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 PHOTO_LIST = f"{STATE_DIR}/photos.txt"      # what ha-kiosk-display.sh found to show
@@ -1147,7 +1156,7 @@ class KioskMqtt:
                                                  "options": NIGHT_DECIDERS,
                                                  "state_topic": f"{b}/night_decided_by",
                                                  "json_attributes_topic": f"{b}/night_decided_by/attributes"})
-        for s in SETTINGS:
+        for s in self.offered.values():
             self._cfg(s.kind, s.key, setting_config(s, b))
         self._publish_sliders()
         self._publish_load_names()
@@ -1228,6 +1237,11 @@ class KioskMqtt:
     def generation(self):
         """The panel's hardware: the second generation has the finer backlight."""
         return "i350" if common.backlight_max(BL) > common.LEVEL_MAX else "i.MX6"
+
+    @property
+    def offered(self):
+        """The lines of SETTINGS this panel has, by key."""
+        return FIRST_GEN_SETTINGS if self.generation == "i.MX6" else SETTING_BY_KEY
 
     def _publish_panel(self):
         """For the pages in Home Assistant, what the panel knows of itself: what a strip can be set
@@ -1445,7 +1459,7 @@ class KioskMqtt:
         """Handle a command for the entity ``key`` when that is one of SETTINGS, a touch slider
         or a load name."""
         slider, named = SLIDER_KEY.fullmatch(key), LOAD_NAME_KEY.fullmatch(key)
-        if not (key in SETTING_BY_KEY or slider or named):
+        if not (key in self.offered or slider or named):
             return
         self.command_key = key
         outcome, why = self._change_setting(key, slider, named, payload)
@@ -1461,7 +1475,7 @@ class KioskMqtt:
             elif named:
                 outcome, why = self._set_load_name(int(named.group(1)), payload)
             else:
-                outcome, why = self._set_setting(SETTING_BY_KEY[key], payload)
+                outcome, why = self._set_setting(self.offered[key], payload)
         except (ValueError, OverflowError):
             outcome, why = "refused", "not_a_number"
         return outcome, why
@@ -1484,7 +1498,7 @@ class KioskMqtt:
             for _ in range(2):              # some are only taken once another one is set
                 for key, value in wanted.items():
                     if said.get(key, ("refused",))[0] == "refused":
-                        said[key] = (self._change_setting(key, None, None, value) if key in SETTING_BY_KEY
+                        said[key] = (self._change_setting(key, None, None, value) if key in self.offered
                                      else ("refused", "no_such_setting"))
                         self.last.pop(key, None)
         finally:
@@ -1545,7 +1559,7 @@ class KioskMqtt:
         has just read them, so the files are read once a look)."""
         cfg = self._settings() if cfg is None else cfg
         base = read_env(KIOSK_ENV) if base is None else base
-        for s in SETTINGS:
+        for s in self.offered.values():
             state = setting_state(s, cfg, base)
             if state is not None:
                 self._pub(s.key, state)

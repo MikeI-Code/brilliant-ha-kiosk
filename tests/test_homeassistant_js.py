@@ -198,7 +198,7 @@ REASONS: list[tuple[str, dict[str, str], str]] = [
         "Dashboard pictures are off",
     ),
     ("capture_live_max_secs", {"capture_video": "off"}, "The camera is off"),
-    ("capture_live_still_secs", {"live_view_allowed": "off"}, "Live view allowed is off"),
+    ("capture_live_still_secs", {"live_view_allowed": "off"}, "Live View is paused"),
     ("live_view_allowed", {}, ""),
     ("live_view_allowed", {"live_view": "blocked"}, "pressed Stop"),
     # An unused screen that is off shows no photos, unless movement lights them.
@@ -298,16 +298,22 @@ def test_the_page_says_how_the_controls_open(
         ("idle_dim_secs", {"screensaver": "off"}, "the screen dims."),
         ("night_mode", {"motion_wake_mode": "day"}, "A touch wakes it."),
         ("night_mode", {"motion_wake_mode": "always"}, "A touch or movement wakes it."),
-        ("night_wake_secs", {}, "Every touch or movement starts"),
+        ("night_wake_secs", {}, "so does movement because"),
         ("night_wake_secs", {"motion_keeps_open": "off"}, "movement does not"),
         ("motion_keeps_open", {}, "close 5:00 after the last touch or movement"),
-        ("motion_keeps_open", {}, '"After a touch or movement at night, stay on for"'),
-        ("motion_keeps_open", {"motion_keeps_open": "off"}, "(3:00 at night). Movement is then"),
+        ("motion_keeps_open", {}, "After a touch or movement at night, stay on for"),
         (
             "motion_keeps_open",
             {"motion_keeps_open": "off"},
-            '"After a touch at night, stay on for"',
+            "even if someone is still moving (3:00 at night). To change",
         ),
+        (
+            "motion_keeps_open",
+            {"motion_keeps_open": "off"},
+            "After a touch at night, stay on for",
+        ),
+        ("motion_ends_screensaver", {}, "until you touch the screen."),
+        ("motion_ends_screensaver", {"motion_keeps_open": "off"}, "shown for a minute"),
         ("motion_keeps_open", {"night_mode": "off"}, "under Screen & Screensaver."),
         ("motion_clear_secs", {"motion_shows": "screensaver"}, "Photos that movement lit"),
         ("motion_clear_secs", {}, 'to "no motion". It doesn\'t change how long the controls'),
@@ -317,7 +323,7 @@ def test_the_page_says_whether_movement_counts_like_a_touch(
     tmp_path: Path, key: str, change: dict[str, str], says: str
 ) -> None:
     values = json.dumps({**ALL_ON, **change})
-    code = f"m.SECTIONS.flatMap((s) => s.items).find((i) => i.key === {key!r}).hint({values})"
+    code = f"m.withoutLinks(m.SECTIONS.flatMap((s) => s.items).find((i) => i.key === {key!r}).hint({values}))"
     assert says in _node(tmp_path, "brilliant-kiosk-rules", code)
 
 
@@ -598,7 +604,7 @@ def test_each_kind_of_control_shows_its_setting_and_sends_what_is_chosen(tmp_pat
         ("day_level", "15", "9", "9", 9),
         ("idle_brightness", "100 %", "50", "50 %", 50),
         ("idle_dim_secs", "5:00", "1", "0:15", 15),
-        ("motion_strong_secs", "0:01", "4", "0:04", 4),
+        ("motion_strong_secs", "0:01", "4", "0:05", 5),
         ("capture_live_max_secs", "10:00", "999", "No limit", 0),
         ("capture_live_still_secs", "1:00", "0", "Off", 0),
         ("light_sensor", "No sensor", "sensor.hall", "Hall", "sensor.hall"),
@@ -1643,3 +1649,54 @@ def test_a_smart_plug_is_drawn_as_one_and_switched_as_the_switch_it_is(tmp_path:
     kinds, calls = _node(tmp_path, "brilliant-kiosk-manager", code, BROWSER)
     assert kinds == ["plug", "dimmer", "", ""]
     assert calls == [["switch", "toggle", {"entity_id": "switch.heater"}]]
+
+
+def test_a_copy_gives_a_panel_without_photos_then_controls_the_controls(tmp_path: Path) -> None:
+    code = """(() => {
+      const states = {}, panels = {}, all = ["kiosk", "screensaver", "screensaver_then_kiosk"];
+      for (const [p, options] of [["a", all], ["old", all.slice(0, 2)], ["new", all]]) {
+        panels[p] = {motion_shows: `select.${p}`};
+        states[`select.${p}`] = {state: "kiosk", attributes: {options}};
+      }
+      states["select.a"].state = "screensaver_then_kiosk";
+      const page = Object.create(m.BrilliantKioskSettings.prototype);
+      Object.assign(page, {panels, _hass: {states}});
+      return ["old", "new"].map((p) => page.wanted("a", p, ["Motion"]).all);
+    })()"""
+    assert _node(tmp_path, "brilliant-kiosk-settings", code) == [
+        [["motion_shows", "kiosk"]],
+        [["motion_shows", "screensaver_then_kiosk"]],
+    ]
+
+
+def test_every_setting_a_text_names_is_on_the_page(tmp_path: Path) -> None:
+    """[words](key) in brilliant-kiosk-rules.js: a mistyped key would show as plain words."""
+    rules = (HERE / "brilliant-kiosk-rules.js").read_text("utf-8")
+    named = set(re.findall(r"\]\((\w+)\)", rules)) - {"key"}
+    keys = _node(
+        tmp_path,
+        "brilliant-kiosk-rules",
+        "m.SECTIONS.flatMap((s) => s.items).map((i) => i.key).filter(Boolean)",
+    )
+    assert len(named) > 15
+    assert named <= set(keys)
+
+
+def test_a_setting_named_in_a_text_is_a_link_to_it(tmp_path: Path) -> None:
+    got = _page(
+        tmp_path,
+        """const el = row("min_level").el, to = row("smart_dim").el, seen = [];
+        to.scrollIntoView = () => seen.push(to.parentNode.open);
+        to.parentNode.open = false;
+        const link = el.querySelectorAll("a")[0];
+        link.click();
+        const marked = to.classes.has("found");
+        await tick(2500);
+        page.update();
+        const kept = el.querySelectorAll("a")[0] === link;
+        put("smart_dim", "off");
+        return [link.textContent, seen, marked, to.classes.has("found"), kept, row("min_level").why.textContent,
+          row("min_level").why.querySelectorAll("a").map((a) => a.textContent)];""",
+    )
+    off = "Not used: Smart dimming is off."
+    assert got == ["Smart dimming", [True], True, False, True, off, ["Smart dimming"]]

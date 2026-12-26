@@ -486,7 +486,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `motion_keeps_open`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF`, not retained (as every `<key>/set` below) |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `number/idle_brightness` (config, 0-100 %) | kiosk | `idle_brightness`: `IDLE_BRIGHTNESS` as the display service reads a line that `ha-kiosk-setup` or the bridge wrote (100 when unset or not a number) | `idle_brightness/set` number |
-| `select/motion_shows` (config) | kiosk | `motion_shows`: `kiosk`, `screensaver`, `screensaver_then_kiosk` (`kiosk` when unset or anything else) | `motion_shows/set` an option |
+| `select/motion_shows` (config) | kiosk | `motion_shows`: `kiosk`, `screensaver`, `screensaver_then_kiosk` (not on an i.MX6; `kiosk` when unset or anything else) | `motion_shows/set` an option |
 | `number/motion_stay_score` "Kiosk motion strength" (config, 15-100) | kiosk | `motion_stay_score`: `MOTION_STAY_SCORE` as the display service reads a line that `ha-kiosk-setup` or the bridge wrote (60 when unset or not a number, 15 or 100 when out of range) | `motion_stay_score/set` number |
 | `text/sleep_start` "Night start", `text/sleep_end` "Night end" (config, pattern `([01][0-9]\|2[0-3]):[0-5][0-9]`) | kiosk | same name: `SLEEP_START` / `SLEEP_END` (21:00 / 06:30 when unset); not published while the setting is not `HH:MM` | `<key>/set` `HH:MM` |
 | `select/night_source` (config) | kiosk | `night_source`: `clock`, `entity` (`clock` when unset or anything else) | `night_source/set` an option |
@@ -626,7 +626,7 @@ and a retained command is ignored (it used to be applied at every reconnect):
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/idle_brightness/set` | number | `IDLE_BRIGHTNESS="<0-100>"` (clamped, whole) |
-| `<base>/motion_shows/set` | `kiosk`/`screensaver`/`screensaver_then_kiosk` | `MOTION_SHOWS="<option>"`; anything else is refused (`not_an_option`) |
+| `<base>/motion_shows/set` | `kiosk`/`screensaver`/`screensaver_then_kiosk` (the last not on an i.MX6) | `MOTION_SHOWS="<option>"`; anything else is refused (`not_an_option`) |
 | `<base>/motion_stay_score/set` | number | `MOTION_STAY_SCORE="<15-100>"` (clamped, whole); the display service is not restarted |
 | `<base>/sleep_start/set`, `<base>/sleep_end/set` | `HH:MM` | `SLEEP_START="<HH:MM>"` / `SLEEP_END="<HH:MM>"`; anything but two digits, a colon and two digits within 00:00-23:59 is refused (`not_a_time`) |
 | `<base>/night_source/set` | `clock`/`entity` | `NIGHT_SOURCE="<option>"`; anything else is refused (`not_an_option`) |
@@ -676,7 +676,7 @@ ones above, which were hand-written until they became its first lines, and these
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | restart `ha-kiosk-display`; the MQTT service takes it at once |
-| `motion_strong_secs` | number | `MOTION_STRONG_SECS` | 0-30 | restart `ha-kiosk-display` |
+| `motion_strong_secs` (not on an i.MX6) | number | `MOTION_STRONG_SECS` | 1-10 | restart `ha-kiosk-display` |
 | `motion_wake_mode` | select | `MOTION_WAKE` | `day`/`always`/`off` | restart `ha-kiosk-display` |
 | `stock_art` | select | `STOCK_ART` | `fallback`/`mix`/`only`/`color`; `off` (older versions: only your own photos) shows as `color` while the panel has no photos, and is changed to `fallback` once it has | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction of 0-359 degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`); anything else is refused, `not_a_color` | none: `Screensaver.qml` reads both files when the screensaver starts and every 3 s while it shows a color |

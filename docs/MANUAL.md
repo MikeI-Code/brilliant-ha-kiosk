@@ -270,7 +270,7 @@ so they have no effect with the kiosk installed.
 | Day brightness | Awake backlight level (1–15) |
 | Idle brightness | `IDLE_BRIGHTNESS`: the idle screen (the screensaver, or the dimmed screen) while nobody is around, 0–100 % of its usual brightness. 100 = on all the time, 0 = off until motion is detected or the screen is touched, between = dimmed until then |
 | Motion shows | `MOTION_SHOWS`: what motion brings up: `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver stays unless **Motion ends screensaver** is on), `screensaver`, or `screensaver_then_kiosk` (section 6) |
-| Motion keeps controls open | `MOTION_KEEPS_OPEN`: on (the default), the kiosk UI stays until nobody has touched the screen or moved for the set time, whatever opened it; off, it closes that long after the last touch, even if someone is moving (section 6) |
+| Motion keeps controls open | `MOTION_KEEPS_OPEN`: off (the default), the kiosk UI closes the set time after the last touch, even if someone is moving; on, it stays until nobody has touched the screen or moved for that time, whatever opened it (section 6) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
 | Night source | `NIGHT_SOURCE`: `clock` (the two times above) or `entity` (the Home Assistant entity named in **Night entity**) |
 | Night entity | `NIGHT_ENTITY`: the entity that says it is night while it is `on`, for example Adaptive Lighting's sleep mode switch. Used only with **Night source** = `entity`; empty = none |
@@ -290,7 +290,7 @@ so they have no effect with the kiosk installed.
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
 | **Motion wake mode** | `MOTION_WAKE` as `day`, `always`, or `off`: the same setting as the **Motion wake** switch, with its third choice (the switch shows on for `day` and `always`, and switching it on keeps `always`). Restarts the display service |
-| **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (0–30 s), see section 7. Restart the display service |
+| **Motion clear time**, **Kiosk motion time** | `MOTION_CLEAR_SECS` (10–600 s) and `MOTION_STRONG_SECS` (1–10 s; the settings file takes 0–30), see section 7. Restart the display service |
 | **Stock art** | `STOCK_ART`: `fallback`, `mix`, `only` (the built-in pictures alone) or `color` (no photos, not even your own: the clock and weather on the **Screensaver color**). Restarts the display service |
 | **Screensaver color** | `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right). Shown with **Stock art** on `color`. Nothing is restarted |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
@@ -1390,6 +1390,12 @@ The **`ha-kiosk-display`** service owns the screen:
   | Dimmed until motion | 1–99, `kiosk` | 1–99, `screensaver` | 1–99, `screensaver_then_kiosk` |
   | On all the time | 100, `kiosk`, and **Motion ends screensaver** on (the switch is not needed with `SCREENSAVER=0`) | 100, `screensaver`: the screensaver is up already, so motion changes nothing | 100, `screensaver_then_kiosk` |
 
+  `screensaver_then_kiosk` is for 2nd gen panels (i350) only. The motion sensor of the 1st gen
+  (i.MX6) does not say how strong a movement is and reports each one for up to 12 seconds, so the
+  kiosk UI would open only after a quarter minute of movement. There Home Assistant does not
+  offer it, nor **Kiosk motion strength** and **Kiosk motion time**, and in the settings file it
+  means `kiosk`.
+
   **What the sensor can and cannot tell.** `screensaver_then_kiosk` is meant to show the
   screensaver, which reads well from across the room, while you are far away and the kiosk UI
   when you are close enough to use it. The panel cannot measure distance. Its motion sensor
@@ -1438,25 +1444,24 @@ The **`ha-kiosk-display`** service owns the screen:
   **How long the screen stays lit** depends on what motion brought up:
   * `screensaver`: the idle screen is back `MOTION_CLEAR_SECS` (60 s, at least 10) after the
     last movement.
-  * `kiosk`: the kiosk UI stays for `IDLE_DIM_SECS` (5 minutes; `NIGHT_WAKE_SECS` at night),
-    after the last touch or movement, however small, so the screen does not go dark in front of
-    you.
-  * `screensaver_then_kiosk`: as `screensaver` while only the screensaver came up. Once the
-    kiosk UI has opened it stays as long as there is movement, however small, and for
-    `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after the last touch or movement.
-    Strong movement can open it again at any time after that.
+  * `kiosk`: the kiosk UI stays for `IDLE_DIM_SECS` (5 minutes; `NIGHT_WAKE_SECS` at night) after
+    it opened or was last touched.
+  * `screensaver_then_kiosk`: as `screensaver` while only the screensaver came up, and as `kiosk`
+    once the kiosk UI has opened.
 
-  That is with **Motion keeps controls open** (`MOTION_KEEPS_OPEN`) on, the default. It goes for a
-  kiosk UI that a touch opened too, also with `MOTION_WAKE=off` or `day`. With it off
-  only a touch keeps the kiosk UI up: it closes `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after
-  the last one, also in front of someone who is moving. So that they do not open it again at
-  once, movement in the next `MOTION_SCREENSAVER_GRACE` (60 s) opens nothing. That suits a panel
-  next to a desk.
+  **Motion keeps controls open** (`MOTION_KEEPS_OPEN=1`, off by default) makes movement count like
+  a touch there: the kiosk UI closes only once nobody has touched the screen or moved, however
+  slightly, for that time, so it does not close in front of you. It goes for a kiosk UI that a
+  touch opened too, also with `MOTION_WAKE=off` or `day`.
+
+  With it off the kiosk UI can close in front of someone who is moving. Movement that may wake the
+  screen wakes it again right away. Only where **Motion ends screensaver** lets it end lit photos
+  do these show for `MOTION_SCREENSAVER_GRACE` (60 s) first.
 
   With `screensaver` and `screensaver_then_kiosk` the screensaver also shows first after you
   have used the kiosk UI by day, until `MOTION_CLEAR_SECS` after the last movement. At night the
   screen goes off once
-  `NIGHT_WAKE_SECS` have passed without a touch or movement (with **Motion keeps controls open** off, without a touch),
+  `NIGHT_WAKE_SECS` have passed without a touch (or movement, with **Motion keeps controls open** on),
   whatever `MOTION_SHOWS` says.
   `MOTION_WAKE` still says when motion counts at all (`off`: the screen stays off or dimmed
   until touched). A touch always opens the kiosk UI, and so do the Wake button and a doorbell.
@@ -1581,8 +1586,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_COLOR` | `#000000` | For `STOCK_ART=color`: a color, or two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes) |
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off`. Also **Motion wake mode** in HA |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
-| `MOTION_KEEPS_OPEN` | `1` | `1` = motion keeps the kiosk UI up as a touch does, whatever opened it: it closes once nobody has touched the screen or moved for `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night). `0` = it closes that long after the last touch, even if someone is moving |
-| `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_KEEPS_OPEN=0`: seconds after the kiosk UI closed during which motion is ignored |
+| `MOTION_KEEPS_OPEN` | `0` | `0` = the kiosk UI closes `IDLE_DIM_SECS` (`NIGHT_WAKE_SECS` at night) after the last touch, even if someone is moving. `1` = motion keeps it up as a touch does, whatever opened it: it closes once nobody has touched the screen or moved for that long |
+| `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1` and `MOTION_KEEPS_OPEN=0`: seconds the photo screensaver shows before motion ends it |
 | `IDLE_BRIGHTNESS` | `100` | The idle screen while nobody is around, in percent of its usual brightness: `100` = on all the time, `0` = off until motion is detected (or a touch), `1`–`99` = dimmed until then (to the nearest of the 15 levels: the highest values dim nothing) |
 | `MOTION_SHOWS` | `kiosk` | What motion brings up: `kiosk` (the kiosk UI at once, from an idle screen that is off or dimmed; a lit photo screensaver only with `MOTION_ENDS_SCREENSAVER=1`), `screensaver` (it then waits for a touch) or `screensaver_then_kiosk` (the kiosk UI follows on strong movement) |
 | `MOTION_STAY_SCORE` | `60` | With `MOTION_SHOWS=screensaver_then_kiosk`: the motion score (15–100; 0–12 at rest) from which movement counts as strong. Lower = the kiosk UI opens on smaller movements |

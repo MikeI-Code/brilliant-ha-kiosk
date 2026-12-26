@@ -17,23 +17,23 @@ const dimUsedAtNight = (v) =>
   v.motion_shows !== undefined &&
   v.motion_shows !== "kiosk";
 
-const noScreensaver = (v) => off(v, "screensaver") && "Screensaver is off.";
+const noScreensaver = (v) => off(v, "screensaver") && "[Screensaver](screensaver) is off.";
 /* The unused screen is off, and movement does not light the photos either. */
 const staysDark = (v) =>
   zero(v, "idle_brightness") &&
   (v.motion_shows === "kiosk" || v.motion_wake_mode === "off") &&
-  "Screen backlight when nobody is nearby is 0 %, so the unused screen is off.";
+  "[Screen backlight when nobody is nearby](idle_brightness) is 0 %, so the unused screen is off.";
 const noPhotos = (v) => noScreensaver(v) || staysDark(v);
 const anyPhotos = (v) => v.stock_art !== "color";
-const noNight = (v) => off(v, "night_mode") && "Night mode is off.";
-const noMotion = (v) => v.motion_wake_mode === "off" && "Movement never wakes this screen.";
-const noCapture = (v) => off(v, "kiosk_capture") && "Recording at the panel is off.";
+const noNight = (v) => off(v, "night_mode") && "[Night mode](night_mode) is off.";
+const noMotion = (v) => v.motion_wake_mode === "off" && "[Movement never wakes this screen](motion_wake_mode).";
+const noCapture = (v) => off(v, "kiosk_capture") && "[Recording at the panel](kiosk_capture) is off.";
 const noCamera = (v) =>
-  noCapture(v) || (off(v, "capture_video") && "The camera is off for recording.");
-const noLive = (v) => noCamera(v) || (off(v, "capture_live_view") && "Camera live view is off.");
-const notAllowed = (v) => off(v, "live_view_allowed") && "Live view allowed is off.";
+  noCapture(v) || (off(v, "capture_video") && "[The camera](capture_video) is off for recording.");
+const noLive = (v) => noCamera(v) || (off(v, "capture_live_view") && "[Camera Live View](capture_live_view) is off.");
+const notAllowed = (v) => off(v, "live_view_allowed") && "The [Live View](live_view_allowed) is paused.";
 const noStills = (v) =>
-  noLive(v) || notAllowed(v) || (zero(v, "capture_live_still_secs") && "Dashboard pictures are off.");
+  noLive(v) || notAllowed(v) || (zero(v, "capture_live_still_secs") && "[Dashboard pictures](capture_live_still_secs) are off.");
 /** The colors and the direction of a screensaver color as the panel keeps it: "#1b2a41", or
  * "#1b2a41 #5b7fa6 180" for a gradient, its direction in degrees as in CSS. */
 export function readColors(text) {
@@ -53,16 +53,16 @@ export function hexColor(text) {
 export const measuresStrength = (v) =>
   v.motion_strength !== undefined ? v.motion_strength === "on" : v.panel_generation !== "i.MX6";
 /** Whether movement keeps the controls open, as a touch does. */
-const moving = (v) => v.motion_keeps_open !== "off";
+const moving = (v) => v.motion_keeps_open === "on";
 const nightLabel = (v) => `After a touch${moving(v) ? " or movement" : ""} at night, stay on for`;
 const notStaged = (v) =>
   noMotion(v) ||
-  (v.motion_shows !== "screensaver_then_kiosk" && "Only for the choice that shows the photos first and then the controls.");
+  (v.motion_shows !== "screensaver_then_kiosk" && "Only for the [choice](motion_shows) that shows the photos first and then the controls.");
 const noStrength = (v) =>
   notStaged(v) ||
-  (!measuresStrength(v) && "This panel does not report how strong a movement is: only the time below counts.");
+  (!measuresStrength(v) && "This panel does not report how strong a movement is: only [the time below](motion_strong_secs) counts.");
 
-const noSmartDim = (v) => off(v, "smart_dim") && "Smart dimming is off.";
+const noSmartDim = (v) => off(v, "smart_dim") && "[Smart dimming](smart_dim) is off.";
 
 export const HOLD_SECS = 12; // how long a panel without a motion score reports one movement (MOTION_HOLD_SECS)
 
@@ -153,9 +153,11 @@ export const SECTIONS = [
               "shows someone is still there. Raise it if people who only walk past open the controls.",
       },
       {
-        key: "motion_ends_screensaver", unused: (v) => noMotion(v) || noScreensaver(v) || (v.motion_shows !== undefined && v.motion_shows !== "kiosk" && "Only for the choice that shows the controls right away.") || (v.idle_brightness !== undefined && Number(v.idle_brightness) < 100 && "Screen backlight when nobody is nearby is below 100 %: movement always opens the controls."),
+        key: "motion_ends_screensaver", unused: (v) => noMotion(v) || noScreensaver(v) || (v.motion_shows !== undefined && v.motion_shows !== "kiosk" && "Only for the [choice](motion_shows) that shows the controls right away.") || (v.idle_brightness !== undefined && Number(v.idle_brightness) < 100 && "[Screen backlight when nobody is nearby](idle_brightness) is below 100 %: movement always opens the controls."),
         label: "Movement also replaces photos that are already showing",
-        hint: "Off: photos that are showing stay until you touch the screen.",
+        hint: (v) =>
+          "Off: photos that are showing stay until you touch the screen." +
+          (moving(v) ? "" : " On: movement counts once they have shown for a minute."),
         under: 2,
         only: (v) => v.motion_shows === "kiosk",
       },
@@ -173,7 +175,7 @@ export const SECTIONS = [
           (v.motion_wake_mode === "off" || !v.motion_shows || v.motion_shows === "kiosk"
             ? ""
             : " Photos that movement lit go away then too.") +
-          " It doesn't change how long the controls stay open.",
+          " It doesn't change [how long the controls stay open](motion_keeps_open).",
       },
     ],
   },
@@ -185,14 +187,14 @@ export const SECTIONS = [
         key: "day_level",
         label: "Day screen backlight",
         hint:
-          "How bright the screen is while you use it, 1 to 15. With Smart dimming on, this is the screen backlight in a " +
+          "How bright the screen is while you use it, 1 to 15. With [Smart dimming](smart_dim) on, this is the screen backlight in a " +
           "bright room and it goes lower as the room gets darker.",
       },
       {
         key: "smart_dim",
         hint:
-          "Lowers the screen backlight as the room gets darker, between Darkest screen backlight and Day screen backlight. It goes by the " +
-          "light sensor chosen below. Without one it estimates how bright the room is from the time of day and from " +
+          "Lowers the screen backlight as the room gets darker, between [Darkest screen backlight](min_level) and [Day screen backlight](day_level). It goes by the " +
+          "[light sensor](light_sensor) chosen below. Without one it estimates how bright the room is from the time of day and from " +
           "whether the room's lights are on.",
       },
       {
@@ -205,7 +207,7 @@ export const SECTIONS = [
       {
         key: "min_level", unused: noSmartDim,
         label: "Darkest screen backlight",
-        hint: "The lowest screen backlight Smart dimming goes down to in a dark room, 1 to 15.",
+        hint: "The lowest screen backlight [Smart dimming](smart_dim) goes down to in a dark room, 1 to 15.",
         under: 1,
       },
       {
@@ -215,13 +217,15 @@ export const SECTIONS = [
         hint: (v) =>
           `How long after the last touch${moving(v) ? " or movement" : ""} the controls close and the ` +
           `${off(v, "screensaver") ? "screen dims" : "screensaver starts"}.` +
-          (off(v, "night_mode") ? "" : " At night, the time under Night Mode is used instead."),
+          ` Movement ${moving(v) ? "starts the time over because" : "does not start the time over because"} ` +
+          `[the setting](motion_keeps_open) is ${moving(v) ? "enabled" : "disabled"}.` +
+          (off(v, "night_mode") ? "" : " At night, [the time under Night Mode](night_wake_secs) is used instead."),
       },
       {
         key: "screensaver",
         hint:
           "On: A clock and other information atop a photo slideshow or solid color background.\n" +
-          "Off: The screen only dims, to Dimmed screen backlight.",
+          "Off: The screen only dims, to [Dimmed screen backlight](dim_level).",
       },
       {
         key: "stock_art", unused: noPhotos,
@@ -260,28 +264,28 @@ export const SECTIONS = [
       {
         key: "photo_level", unused: noPhotos,
         label: "Screensaver screen backlight",
-        hint: "How bright the photo screensaver is, 1 to 15. With Smart dimming on, this is the screen backlight in a bright room.",
+        hint: "How bright the photo screensaver is, 1 to 15. With [Smart dimming](smart_dim) on, this is the screen backlight in a bright room.",
         under: 1,
       },
       { key: "screensaver_weather", unused: noPhotos, under: 1 },
       {
-        key: "dim_level", unused: (v) => (v.screensaver === "on" && !dimUsedAtNight(v) && "Screensaver is on: the photos have their own screen backlight.") || staysDark(v),
+        key: "dim_level", unused: (v) => (v.screensaver === "on" && !dimUsedAtNight(v) && "[Screensaver](screensaver) is on: the photos have [their own screen backlight](photo_level).") || staysDark(v),
         label: "Dimmed screen backlight",
         // With the screensaver on it counts only at night, where movement lights the photos.
         hint: (v) =>
           v.screensaver !== "on"
             ? "The screen backlight, 1 to 15, the screen drops to once the controls are left."
             : dimUsedAtNight(v)
-              ? "Screensaver is on, so this counts only at night: it is the highest screen backlight the screensaver may " +
-                "have when movement lights it. By day Screensaver screen backlight is used instead."
-              : "The screen backlight, 1 to 15, a screen without a screensaver drops to once the controls are left.",
+              ? "[Screensaver](screensaver) is on, so this counts only at night: it is the highest screen backlight the screensaver may " +
+                "have when movement lights it. By day [Screensaver screen backlight](photo_level) is used instead."
+              : "The screen backlight, 1 to 15, a screen without a [screensaver](screensaver) drops to once the controls are left.",
       },
       {
         key: "idle_brightness",
         label: "Screen backlight when nobody is nearby",
         hint:
-          "While nobody moves near the panel, the screensaver drops to this share of Screensaver screen backlight (with " +
-          "Screensaver off, the dimmed screen to this share of Dimmed screen backlight). Example: Screensaver screen backlight 10 " +
+          "While nobody moves near the panel, the screensaver drops to this share of [Screensaver screen backlight](photo_level) (with " +
+          "[Screensaver](screensaver) off, the dimmed screen to this share of [Dimmed screen backlight](dim_level)). Example: Screensaver screen backlight 10 " +
           "and 50 % here gives 5. 100 % = no change. 0 % = the screen is off until someone moves or touches it.",
       },
     ],
@@ -293,7 +297,7 @@ export const SECTIONS = [
       { key: "kiosk_voice" },
       { key: "speaker_volume" },
       { key: "kiosk_intercom" },
-      { key: "intercom_mic", unused: (v) => off(v, "kiosk_intercom") && "Intercom is off.", under: 1 },
+      { key: "intercom_mic", unused: (v) => off(v, "kiosk_intercom") && "[Intercom](kiosk_intercom) is off.", under: 1 },
     ],
   },
   {
@@ -305,19 +309,19 @@ export const SECTIONS = [
         label: "Recording at the panel",
         hint:
           "Allows basic recording functionality on the panel. Adds the Capture tab to the panel interface. " +
-          "The camera settings below need it. The Voice Satellite and Intercom features do not.",
+          "The [camera settings below](capture_video) need it. The [Voice satellite](kiosk_voice) and [Intercom](kiosk_intercom) features do not.",
       },
       {
         key: "capture_video", unused: noCapture,
         label: "Use the camera",
-        hint: "The Capture tab then also takes photos and short video clips. Off: it records sound only, and there is no live view.",
+        hint: "The Capture tab then also takes photos and short video clips. Off: it records sound only, and there is no [Live View](capture_live_view).",
         under: 1,
       },
       {
         key: "capture_hide_tab", unused: noCapture,
         label: "Disable Capture Tab in UI",
         hint:
-          "Removes the Capture tab from the panel's screen and frees the memory it takes. Live View keeps working, and " +
+          "Removes the Capture tab from the panel's screen and frees the memory it takes. [Live View](capture_live_view) keeps working, and " +
           "Home Assistant can still record it. Only the panel's own recorder (voice clips, snapshots, short videos) is " +
           "off, for Home Assistant too.",
         under: 2,
@@ -333,7 +337,7 @@ export const SECTIONS = [
         kind: "live",
         label: "Live View status",
         hint:
-          "Not a setting: what the Live View is doing now. The panel pauses it by itself when the time limit below runs " +
+          "Not a setting: what the Live View is doing now. The panel pauses it by itself when [the time limit below](capture_live_max_secs) runs " +
           "out, or when someone presses Stop on the panel. Resume lets Home Assistant open the camera again; after a Stop " +
           "the panel allows that 30 minutes later.",
         under: 3,
@@ -354,7 +358,7 @@ export const SECTIONS = [
       {
         key: "capture_live_size", unused: noLive,
         label: "Camera resolution",
-        hint: "For the Live View. 1280 × 720 is sharpest but performs worse on 1st gen models.",
+        hint: "For the [Live View](capture_live_view). 1280 × 720 is sharpest but performs worse on 1st gen models.",
         under: 3,
         options: (v) => ({
           "640x360": "Standard (640 × 360)",
@@ -381,16 +385,16 @@ export const SECTIONS = [
         under: 3,
       },
       {
-        key: "capture_live_audio", unused: (v) => noLive(v) || (off(v, "capture_live_h264") && "Only compressed video can have sound."),
+        key: "capture_live_audio", unused: (v) => noLive(v) || (off(v, "capture_live_h264") && "Only [compressed video](capture_live_h264) can have sound."),
         label: "Sound",
-        hint: "Bundle audio from the microphone into the compressed stream.",
+        hint: "Bundle audio from the microphone into the [compressed stream](capture_live_h264).",
         under: 4,
         only: (v) => v.capture_live_h264 !== "off",
       },
       {
         key: "capture_live_quality", unused: noLive,
         label: "JPEG frame quality",
-        hint: "Sharpness of each frame, 30 to 85. The dashboard pictures below use it too.",
+        hint: "Sharpness of each frame, 30 to 85. The [dashboard pictures below](capture_live_still_secs) use it too.",
         under: 4,
         only: (v) => v.capture_live_h264 === "off",
       },
@@ -421,7 +425,7 @@ export const SECTIONS = [
         key: "capture_live_quality", unused: noLive,
         id: "still_quality",
         label: "Dashboard picture quality",
-        hint: "Sharpness, 30 to 85. Compressed video has its own quality.",
+        hint: "Sharpness, 30 to 85. [Compressed video](capture_live_h264) has its own quality.",
         under: 4,
         only: (v) => v.capture_live_h264 !== "off",
       },
@@ -433,17 +437,18 @@ export const SECTIONS = [
     items: [
       { key: "night_mode", 
         hint: (v) =>
-          `Turns the screen off at night. A touch ${v.motion_wake_mode === "always" ? "or movement wakes" : "wakes"} it.` },
+          `Turns the screen off at night. A touch ${v.motion_wake_mode === "always" ? "or [movement](motion_wake_mode) wakes" : "wakes"} it.` },
       { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
       { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch at night, stay on for", under: 1,
         name: nightLabel,
         hint: (v) =>
           "How long the screen stays on at night before it turns off again. " +
           (moving(v)
-            ? "Every touch or movement starts the time over."
-            : "Every touch starts the time over; movement does not.") },
+            ? "Every touch starts the time over, and so does movement because [the setting](motion_keeps_open) is enabled."
+            : "Every touch starts the time over; movement does not because [the setting](motion_keeps_open) is disabled.") },
       { key: "night_tint", unused: noNight, under: 1 },
-      { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "Night red tint is off."), under: 2 },
+      { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "[Night red tint](night_tint) is off."), under: 2,
+        hint: "How red the screen gets with [Night red tint](night_tint) on. 100 % = red only, lower keeps some of the other colors." },
     ],
   },
   {
@@ -469,11 +474,8 @@ export function stayStory(v) {
   return (
     `They close ${day} after the last touch${moving(v) ? " or movement, however slight" : ", even if someone is still moving"}` +
     (night ? ` (${mmss(Number(v.night_wake_secs) || 180)} at night). ` : ". ") +
-    (moving(v) || v.motion_wake_mode === "off"
-      ? ""
-      : "Movement is then ignored for a minute, so they don't open again at once. ") +
-    'To change the time, use "Start Screensaver after…" under Screen & Screensaver' +
-    (night ? `, and "${nightLabel(v)}" under Night Mode.` : ".")
+    'To change the time, use [Start Screensaver after…](idle_dim_secs) under Screen & Screensaver' +
+    (night ? `, and [${nightLabel(v)}](night_wake_secs) under Night Mode.` : ".")
   );
 }
 
@@ -482,7 +484,7 @@ export function motionStory(v) {
   if (v.motion_shows === "kiosk" || !v.motion_shows) {
     const photos = v.screensaver === "on" && !(Number(v.idle_brightness) < 100);
     if (photos && v.motion_ends_screensaver === "off")
-      return "Movement leaves photos that are showing alone (see the switch below); a touch opens the controls.";
+      return "Movement leaves photos that are showing alone (see [the switch below](motion_ends_screensaver)); a touch opens the controls.";
     return "Any movement opens the controls.";
   }
   const lit = v.screensaver === "off" ? "the dimmed screen" : "the photos";
@@ -495,7 +497,7 @@ export function motionStory(v) {
   const secs = Number(v.motion_strong_secs);
   const hold = secs ? `stays at strength ${v.motion_stay_score} or more for ${mmss(secs)}` : `reaches strength ${v.motion_stay_score}`;
   return (
-    `Any movement lights ${lit}. The controls open once the movement ${hold}: both sliders below ` +
+    `Any movement lights ${lit}. The controls open once the movement ${hold}: [both sliders below](motion_stay_score) ` +
     "count together."
   );
 }
@@ -538,8 +540,20 @@ export const APPEARANCE = {
  * once the camera is on. */
 export const SET_FIRST = "capture_video";
 
+/* Texts here name another setting as [words](its key): the settings page makes a link of it. */
+const LINK = /\[([^\]]+)\]\((\w+)\)/;
+/** `text` as its plain parts and its links to other settings: ["Raise ", ["Day brightness", "day_level"], "."] */
+export const partsOf = (text) => {
+  const cut = text.split(new RegExp(LINK, "g"));
+  return cut.flatMap((part, i) => (i % 3 === 2 ? [] : i % 3 ? [[part, cut[i + 1]]] : part ? [part] : []));
+};
+export const withoutLinks = (text) => partsOf(text).map((part) => (typeof part === "string" ? part : part[0])).join("");
+
 /** Why the setting `key` does nothing now, or "" when it does something. */
-export function unusedBecause(key, v) {
+export const unusedBecause = (key, v) => withoutLinks(whyUnused(key, v));
+
+/** The same, with links to the settings it names. */
+export function whyUnused(key, v) {
   const strip = /^slider_(gang|feed)_(\d)$/.exec(key);
   if (strip) {
     const light = (v[`slider_target_${strip[2]}`] || "").startsWith("light.");

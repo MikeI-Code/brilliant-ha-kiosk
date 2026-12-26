@@ -42,6 +42,10 @@ def mqtt_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> types.ModuleTyp
     fake_subprocess = types.SimpleNamespace(run=lambda cmd, **_: calls.append(cmd))
     monkeypatch.setattr(module, "subprocess", fake_subprocess)
     module.restarts = calls
+    # Most tests are about a second generation panel; one of the first offers fewer settings.
+    monkeypatch.setattr(module, "BL", str(tmp_path / "bl"))
+    (tmp_path / "bl").mkdir()
+    (tmp_path / "bl" / "max_brightness").write_text("1023\n")
     return module
 
 

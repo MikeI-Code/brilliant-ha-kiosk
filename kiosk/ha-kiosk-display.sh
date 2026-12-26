@@ -63,7 +63,8 @@ CPU_SLEEP_GOV=${CPU_SLEEP_GOV:-powersave}
 # Wake when someone walks up (faceplate motion sensor): day (default), always, or off
 MOTION_WAKE=${MOTION_WAKE:-day}
 # MOTION_ENDS_SCREENSAVER=1: motion also ends the photo screensaver (off by default, see
-# motion_wake_allowed).
+# motion_wake_allowed). With MOTION_KEEPS_OPEN=0 motion in the first MOTION_SCREENSAVER_GRACE
+# seconds of it is ignored.
 MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
 MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # IDLE_BRIGHTNESS: how bright the idle screen (the screensaver, or the dimmed screen with
@@ -121,14 +122,17 @@ MOTION_CLEAR_SECS=$(whole "$MOTION_CLEAR_SECS" 60)
 # SAVER: what motion shows first (the screensaver, or the dimmed screen with SCREENSAVER=0);
 # empty when motion goes straight to the kiosk UI. STAGED: one of the two settings is in use.
 SAVER=""
+# The i.MX6's sensor does not say how strong a movement is, and reports each for up to 12 s: too
+# coarse for screensaver_then_kiosk, which is kiosk there.
+[ "$MOTION_SHOWS" = screensaver_then_kiosk ] && \
+    [ "$(cat /sys/class/backlight/backlight_lcd/max_brightness 2>/dev/null)" = 15 ] && MOTION_SHOWS=kiosk
 case "$MOTION_SHOWS" in
     screensaver|screensaver_then_kiosk) if [ "$SCREENSAVER" = 1 ]; then SAVER=photos; else SAVER=dim; fi ;;
 esac
-# MOTION_KEEPS_OPEN: 1 (default) = movement keeps the kiosk UI up as a touch does, whatever opened
-# it: MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 = only a touch does. It can
-# then close in front of someone who is moving, so movement in the first
-# MOTION_SCREENSAVER_GRACE seconds after that opens nothing (just_closed).
-MOTION_KEEPS_OPEN=${MOTION_KEEPS_OPEN:-1}
+# MOTION_KEEPS_OPEN: 1 = movement keeps the kiosk UI up as a touch does, whatever opened it:
+# MOTION_WAKE and MOTION_SHOWS only say what movement may light. 0 (default) = only a touch does.
+# Movement that may wake the screen does so again as soon as it has gone off or dimmed.
+MOTION_KEEPS_OPEN=${MOTION_KEEPS_OPEN:-0}
 MOTION_SCREENSAVER_GRACE=$(whole "$MOTION_SCREENSAVER_GRACE" 60)
 STAGED=$SAVER; [ "$IDLE_BRIGHTNESS" != 100 ] && STAGED=1
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
@@ -390,8 +394,9 @@ brilliant_screen_on() {
 # Motion only wakes a dark or dimmed screen. The photo screensaver is itself the idle display, and
 # Brilliant's screen motion detection fires every few seconds near a lit panel, so letting motion
 # end the screensaver meant it never showed (v1.7.1). A touch still ends it.
-# MOTION_ENDS_SCREENSAVER=1 lets motion end it too. The motion of whoever just walked away cannot
-# end it at once (#28): the kiosk UI stays until they are gone, or see just_closed.
+# MOTION_ENDS_SCREENSAVER=1 lets motion end it too, but only after MOTION_SCREENSAVER_GRACE seconds,
+# so the motion of whoever just walked away cannot end it at once (#28). With MOTION_KEEPS_OPEN=1
+# the photos start only once there is no movement: nothing to wait for.
 # Neither applies where MOTION_SHOWS has motion show the screensaver first ($SAVER), nor to an
 # idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
 PHOTOS_SINCE=0
@@ -400,17 +405,11 @@ motion_wake_allowed() {  # motion_wake_allowed <idle state>
     wake_ok=""
     if [ "$1" = photos ] && [ -z "$SAVER" ]; then
         [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
+        [ "$MOTION_KEEPS_OPEN" = 1 ] ||
+            [ $(( $(date +%s) - PHOTOS_SINCE )) -ge "$MOTION_SCREENSAVER_GRACE" ] || return 1
     fi
     case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
     wake_ok=1
-}
-# MOTION_KEEPS_OPEN=0: did the kiosk UI close less than MOTION_SCREENSAVER_GRACE seconds ago?
-CLOSED_AT=""
-just_closed() {
-    [ -n "$CLOSED_AT" ] || return 1
-    jc=$(( ${PASS_T:-$(date +%s)} - CLOSED_AT ))            # (below 0: the clock was set back)
-    [ "$jc" -ge 0 ] && [ "$jc" -lt "$MOTION_SCREENSAVER_GRACE" ] && return 0
-    CLOSED_AT=""; return 1
 }
 # MOTION_SHOWS=screensaver_then_kiosk: is whoever lit the screensaver coming up to the panel? The
 # faceplate has no distance reading. Its motion score says how much someone moves, wherever they
@@ -466,11 +465,7 @@ new_readings() {
 # second later and compares it against a minute or more.
 saver_stage() {
     t=$(date +%s); PASS_T=$t; presence_signal; p=$got; step=2
-    early=""; just_closed && early=1
-    if [ -n "$early" ] && [ "$cur" != "$SAVER" ]; then
-        # A screen that is off or dimmed stays so, and these readings have had their turn.
-        [ "$p" = "$pres_at" ] || new_readings $p
-    elif motion_wake_allowed "$SAVER" && { [ "$p" != "$pres_at" ] || [ "$now_motion" != "$motion_at" ] ||
+    if motion_wake_allowed "$SAVER" && { [ "$p" != "$pres_at" ] || [ "$now_motion" != "$motion_at" ] ||
             { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
         seen_at=$t
         if [ "$cur" != "$SAVER" ]; then
@@ -491,7 +486,7 @@ saver_stage() {
         # short strong movement may be several readings back.
         if [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && [ "$p" != "$pres_at" ]; then
             moved_at=$t; new_readings $p
-            if [ -z "$early" ] && motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
+            if motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
         fi
     fi
     pres_at=$p
@@ -550,7 +545,6 @@ while true; do
     case "$cur:$SCREENSAVER:$SAVER" in photos:*|dimmed:1:*|*:photos) build_photos ;; esac
     set_state "$cur"
     PHOTOS_SINCE=$(date +%s)
-    CLOSED_AT=""; [ "$MOTION_KEEPS_OPEN" = 1 ] || CLOSED_AT=$PHOTOS_SINCE
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     # wake_at is not read again here: a request made while the screen was going idle still
     # wakes it on the first pass below.
@@ -569,7 +563,7 @@ while true; do
         fi
         now_on=0; brilliant_screen_on && now_on=1
         motion_signal; now_motion=$got
-        if [ -z "$SAVER" ] && motion_wake_allowed "$cur" && ! just_closed && { [ "$now_motion" != "$motion_at" ] ||
+        if [ -z "$SAVER" ] && motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||
                 { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
             echo "display: motion"; break
         fi

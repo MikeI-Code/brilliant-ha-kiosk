@@ -210,7 +210,7 @@ UNSET = {
     "day_level": "15",
     "idle_brightness": "100",
     "motion_shows": "kiosk",
-    "motion_keeps_open": "ON",
+    "motion_keeps_open": "OFF",
     "motion_stay_score": "60",
     "sleep_start": "21:00",
     "sleep_end": "06:30",
@@ -409,7 +409,7 @@ def test_the_ranges_are_the_ones_the_readers_use(panel: Any) -> None:
     assert (quality["min"], quality["max"], quality["mode"]) == (30, 85, "slider")
     assert configs[("select", "capture_live_fps")]["options"] == ["5", "10", "15", "30"]
     assert configs[("select", "motion_wake_mode")]["options"] == ["day", "always", "off"]
-    assert configs[("number", "motion_strong_secs")]["max"] == 30
+    assert configs[("number", "motion_strong_secs")]["max"] == 10
     for level in ("dim_level", "photo_level", "min_level"):
         assert (configs[("number", level)]["min"], configs[("number", level)]["max"]) == (1, 15)
     # The capture service's own reading of the three (its _live_config).
@@ -716,7 +716,8 @@ def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: s
         ("photo_level", "40", "15"),
         ("capture_live_max_secs", "50000", "7200"),
         ("capture_live_quality", "12.9", "30"),
-        ("motion_strong_secs", "31", "30"),
+        ("motion_strong_secs", "0", "1"),
+        ("motion_strong_secs", "11", "10"),
         ("photo_secs", "2", "5"),
     ],
 )
@@ -2303,3 +2304,15 @@ def test_a_config_is_only_added_to_where_there_is_room(panel: Any) -> None:
     assert (
         "explanation" in explain("slider_gang_2", {"state_topic": "a"})["json_attributes_template"]
     )
+
+
+def test_a_first_generation_panel_has_no_photos_then_controls(panel: Any) -> None:
+    """Its motion sensor does not say how strong a movement is."""
+    (Path(panel.mod.BL) / "max_brightness").write_text("15\n")
+    assert panel.mod.set_overrides({"MOTION_SHOWS": "screensaver_then_kiosk"}, ())
+    configs = _configs(panel)
+    assert configs[("select", "motion_shows")]["options"] == ["kiosk", "screensaver"]
+    assert not {("number", "motion_stay_score"), ("number", "motion_strong_secs")} & set(configs)
+    assert _state(panel, "motion_shows") == "kiosk"
+    _send(panel, "motion_shows", "screensaver_then_kiosk")
+    assert _change(panel) == ("refused", "motion_shows", "not_an_option")

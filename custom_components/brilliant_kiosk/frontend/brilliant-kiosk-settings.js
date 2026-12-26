@@ -4,7 +4,7 @@
  * each panel's page.
  */
 const V = new URL(import.meta.url).search; // "?v=N" of this file's own address: the same for the next
-const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, mmss, panelsOf, photoHint, readColors, shownOf, unusedBecause, valuesOf, writeColors } =
+const { APPEARANCE, SECTIONS, SET_FIRST, hexColor, mmss, panelsOf, partsOf, photoHint, readColors, shownOf, valuesOf, whyUnused, writeColors } =
   await import("./brilliant-kiosk-rules.js" + V);
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -104,6 +104,8 @@ summary svg{margin:0 10px 0 8px;vertical-align:-4px;color:var(--secondary-text-c
 .head .name{display:inline}.head .note:not(.bad){display:inline;margin-left:10px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
 .unknown .ctl{visibility:hidden}
+.hint a,.why a{color:inherit;text-decoration:underline;text-underline-offset:2px}.hint a:hover,.why a:hover{color:var(--primary-color)}
+.row{transition:background-color .4s}.row.found{background-color:color-mix(in srgb,var(--primary-color) 22%,transparent)}
 .unused .name,.unused .hint,.unused .ctl{opacity:.45}
 select,input[type=text],button{font:inherit;color:inherit;background:var(--secondary-background-color);
  border:1px solid var(--divider-color);border-radius:8px;padding:8px 10px;max-width:100%;box-sizing:border-box}
@@ -1188,18 +1190,51 @@ export class BrilliantKioskSettings extends Base {
       row.explained = state?.attributes.explanation || row.explained;
       if (row.item.name) row.el.querySelector(".name").textContent = row.item.name(v);
       // A row says itself when it does nothing; one made for each strip or load goes by its key.
-      const why = row.item.unused ? row.item.unused(v) || "" : unusedBecause(key, v);
+      const why = row.item.unused ? row.item.unused(v) || "" : whyUnused(key, v);
       const unknown = v[key] === undefined;
-      row.why.textContent = why ? `Not used: ${why}` : unknown ? "Not known until the panel answers." : "";
+      this.write(row.why, why ? `Not used: ${why}` : unknown ? "Not known until the panel answers." : "", v);
       const locked = !!why && key !== SET_FIRST;
       row.el.classList.toggle("unused", locked || unknown);
       row.el.classList.toggle("unknown", unknown);
       for (const el of row.controls.querySelectorAll("input,select,button")) el.disabled = locked || unknown || !!row.busy;
       const { hint } = row.item;
-      row.hint.textContent = (typeof hint === "function" ? hint(v) : hint) || row.explained || "";
-      if (kind !== "night" && why) row.hint.textContent = "";
+      const says = (typeof hint === "function" ? hint(v) : hint) || row.explained || "";
+      this.write(row.hint, kind !== "night" && why ? "" : says, v);
     }
     this.drawTree();
+  }
+
+  /* `text`, with a link where it names another setting that is on the page now. Left as it is while
+   * it says the same: a link can have the focus. */
+  write(el, text, v) {
+    const parts = partsOf(text).map((part) => {
+      if (typeof part === "string") return part;
+      const to = this.rows.find(({ item }) => item.key === part[1] && !(item.only && !item.only(v)));
+      return to ? part : part[0];
+    });
+    const now = JSON.stringify(parts);
+    if (el.dataset.says === now) return;
+    el.dataset.says = now;
+    el.replaceChildren(...parts.map((part) => {
+      if (typeof part === "string") return part;
+      const a = h("a", { href: "#", textContent: part[0] });
+      a.onclick = (e) => {
+        e.preventDefault(); // Home Assistant would go to another page
+        this.goTo(part[1]);
+      };
+      return a;
+    }));
+  }
+
+  /* Bring the row of the setting `key` into view, and mark it for a moment. */
+  goTo(key) {
+    const row = this.rows.find((r) => r.item.key === key && !r.el.hidden);
+    if (!row) return;
+    row.el.parentNode.open = true;
+    row.el.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.controls.querySelector("input,select,button")?.focus({ preventScroll: true });
+    row.el.classList.add("found");
+    setTimeout(() => row.el.classList.remove("found"), 2000);
   }
 
   same(state, want) {
@@ -1501,7 +1536,12 @@ export class BrilliantKioskSettings extends Base {
       .sort((a, b) => (b === SET_FIRST) - (a === SET_FIRST))
       // What the source panel does, not what it has in store: a switch that something keeps off there
       // goes as off, or it would turn a camera or a microphone on at a panel where nothing does.
-      .map((k) => [k, this.panels[from][k].startsWith("switch.") ? this._hass.states[this.panels[from][k]].state : mine[k]]);
+      .map((k) => [k, this.panels[from][k].startsWith("switch.") ? this._hass.states[this.panels[from][k]].state : mine[k]])
+      // A first generation panel has no "photos, then the controls": there movement opens them right away.
+      .map(([k, want]) => {
+        const options = k === "motion_shows" && this._hass.states[this.panels[target][k]]?.attributes?.options;
+        return [k, options && !options.includes(want) ? "kiosk" : want];
+      });
     const nested = new Set(items.filter((i) => i.under).map((i) => i.key));
     return { all, offs: all.filter(([k, want]) => nested.has(k) && want === "off") };
   }
