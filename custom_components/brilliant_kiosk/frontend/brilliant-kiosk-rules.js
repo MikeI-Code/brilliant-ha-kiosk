@@ -222,8 +222,8 @@ export const SECTIONS = [
     ],
   },
   {
-    title: "Screen & Screensaver",
-    icon: "M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z",
+    title: "Backlight",
+    icon: "M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z",
     items: [
       ...bothHours("level", {
         label: "Maximum backlight for Controls",
@@ -258,6 +258,18 @@ export const SECTIONS = [
         under: 1,
       },
       {
+        key: "dim_level",
+        label: "Dimmed screen backlight",
+        only: (v) => off(v, "screensaver"),
+        hint: "How bright the screen is where this panel dims it instead of showing the screensaver.",
+      },
+    ],
+  },
+  {
+    title: "Screensaver",
+    icon: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
+    items: [
+      {
         key: "stock_art", unused: noPhotos,
         label: "Screensaver Background",
         listed: true,
@@ -291,12 +303,6 @@ export const SECTIONS = [
         only: (v) => v.stock_art === "color",
       },
       { key: "screensaver_weather", unused: noPhotos },
-      {
-        key: "dim_level",
-        label: "Dimmed screen backlight",
-        only: (v) => off(v, "screensaver"),
-        hint: "How bright the screen is where this panel dims it instead of showing the screensaver.",
-      },
     ],
   },
   {

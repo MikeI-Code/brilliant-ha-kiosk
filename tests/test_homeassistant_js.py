@@ -426,7 +426,7 @@ def test_a_copy_goes_to_all_panels_at_once_and_to_each_in_one_message(tmp_path: 
           states[`select.${p}_wake`] = {state: "kiosk"};
         }, 50);
       }};
-      const titles = ["Motion", "Screen & Screensaver", "System"];
+      const titles = ["Motion", "Backlight", "System"];
       const said = await page.copy("a", ["b", "c"], titles, (text, done) => told.push([text, done]));
       return {sent, said, first: told[0], last: told.at(-1)[1]};
     })()"""
@@ -461,7 +461,7 @@ def test_the_progress_of_a_copy_goes_on_while_a_panel_restarts(tmp_path: Path) -
         setTimeout(() => show("b", keys.map(() => "unavailable")), 700);
         setTimeout(() => show("b", ["9", "7", "120", "20"]), 1500);
       }};
-      const said = await page.copy("a", ["b"], ["Screen & Screensaver"], (_, done) => told.push(done));
+      const said = await page.copy("a", ["b"], ["Backlight", "Screensaver"], (_, done) => told.push(done));
       return {said, told: [...new Set(told)]};
     })()"""
     got = _node(tmp_path, "brilliant-kiosk-settings", code)
@@ -1479,7 +1479,8 @@ def test_the_sections_stand_in_the_order_they_build_on_each_other(tmp_path: Path
         "Lights",
         "Night Mode",
         "Motion",
-        "Screen & Screensaver",
+        "Backlight",
+        "Screensaver",
         "When Nobody Is Using the Screen",
         "Sound & Voice",
         "Camera & Live View",
