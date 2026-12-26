@@ -45,7 +45,7 @@
   drop-in stopped Brilliant's `message_bus` there until the installer's rollback removed it.
   Installs on i.MX6 panels are unchanged.
 - The kiosk's idle display and motion settings are accepted: `IDLE_BRIGHTNESS`, `MOTION_SHOWS`,
-  `MOTION_STAY_SCORE`, `MOTION_STRONG_SECS`, `MOTION_STAY_SECS` and `MOTION_HOLD_SECS`.
+  `CONTROLS_STAY`, `MOTION_STAY_SCORE`, `MOTION_STRONG_SECS`, `MOTION_STAY_SECS` and `MOTION_HOLD_SECS`.
 - `IDLE_BRIGHTNESS`, `MOTION_SHOWS` and `MOTION_STAY_SCORE` are in `OVERRIDE_KEYS`: the kiosk's
   Idle brightness, Motion shows and Kiosk motion strength entities write them as runtime
   overrides, so `get_settings()` now shows such a value and `set_env()` for the same key removes

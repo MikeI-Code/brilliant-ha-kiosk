@@ -68,6 +68,7 @@ KNOWN_KEYS = frozenset(
         "MOTION_SCREENSAVER_GRACE",
         "IDLE_BRIGHTNESS",
         "MOTION_SHOWS",
+        "CONTROLS_STAY",
         "MOTION_STAY_SCORE",
         "MOTION_STRONG_SECS",
         "MOTION_STAY_SECS",

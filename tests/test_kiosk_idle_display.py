@@ -130,6 +130,7 @@ FUNCTIONS = "\n".join(
         "new_readings",
         "saver_stage",
         "movement_is_use",
+        "just_closed",
         "stay_while_used",
     )
 )
@@ -394,7 +395,7 @@ def test_the_night_is_dark_whatever_the_idle_brightness(tmp_path: Path) -> None:
 def test_a_lit_idle_screen_still_needs_motion_ends_screensaver(tmp_path: Path) -> None:
     waits = [*IDLE, *_quiet(2), "none 5000:0:77 5", *_quiet(31), "none 9000:0:77 6", *IDLE]
     assert _display(tmp_path, "", waits) == ["0 awake", "300 photos listed", "300 photos"]
-    assert _display(tmp_path, "MOTION_ENDS_SCREENSAVER=1", waits) == [
+    assert _display(tmp_path, "MOTION_ENDS_SCREENSAVER=1; CONTROLS_STAY=timer", waits) == [
         "0 awake",
         "300 photos listed",
         "300 photos",  # the first movement falls into the grace
@@ -941,6 +942,44 @@ def test_the_kiosk_ui_stays_as_long_as_there_is_movement(
     moving = [f"none {n}000:{n}:20 -" for n in range(5, 55, 5)]
     lines = _display(tmp_path, f"HOLD_LOOK=5; {settings}", [*moving, *_quiet(61)])
     assert next(line for line in lines[1:] if not line.endswith("listed")) == closed
+
+
+@pytest.mark.parametrize(
+    ("settings", "closed", "again"),
+    [
+        # photos first: they follow by day; at night, and with the idle screen off, it goes dark
+        ("MOTION_SHOWS=screensaver_then_kiosk", "300 photos", "360"),
+        ("NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver_then_kiosk", "180 asleep", "240"),
+        ("IDLE_BRIGHTNESS=0", "300 asleep", "360"),
+        ("NIGHT=1; MOTION_WAKE=always", "180 asleep", "240"),
+        ("MOTION_ENDS_SCREENSAVER=1", "300 photos", "360"),
+    ],
+)
+def test_with_the_timer_movement_neither_keeps_the_kiosk_ui_nor_opens_it_again_at_once(
+    tmp_path: Path, settings: str, closed: str, again: str
+) -> None:
+    """Someone moves strongly all the time, each reading a new movement as well. CONTROLS_STAY=timer
+    closes the kiosk UI in front of them, and it stays closed for MOTION_SCREENSAVER_GRACE."""
+    moving = [f"none {n}000:{n}:100:100 {n}" for n in range(1, 160)]
+    waits = [*moving, *_quiet(1)]
+    lines = _display(tmp_path, f"HOLD_LOOK=5; CONTROLS_STAY=timer; {settings}", waits)
+    changes = [x for x in lines if x[0].isdigit() and not x.endswith("listed")]
+    assert changes[:2] == ["0 awake", closed]
+    first = next(x for x in changes[2:] if "awake" in x or "photos" in x)
+    assert int(again) <= int(first.split()[0]) <= int(again) + 2
+    assert any(x.endswith("awake") for x in changes[2:])
+
+
+def test_the_timer_changes_nothing_where_movement_never_opens_the_kiosk_ui(tmp_path: Path) -> None:
+    """MOTION_SHOWS=screensaver at night: movement keeps the screen on, whatever is left in
+    CONTROLS_STAY, and lights the photos again right after it went off."""
+    settings = "HOLD_LOOK=5; NIGHT=1; MOTION_WAKE=always; MOTION_SHOWS=screensaver"
+    waits = ["none 5000:5:20 -", *_quiet(37), "none 9000:0:20 7", *_quiet(2)]
+    for folder, stay in (("a", "movement"), ("b", "timer")):
+        (tmp_path / folder).mkdir()
+        lines = _display(tmp_path / folder, f"{settings}; CONTROLS_STAY={stay}", waits)
+        assert lines == ["0 awake", "185 photos listed", "185 asleep", *lines[3:]]
+        assert "display: motion" in lines
 
 
 @pytest.mark.parametrize("use", ["touch - -", "wake - -"])

@@ -63,7 +63,7 @@ CPU_SLEEP_GOV=${CPU_SLEEP_GOV:-powersave}
 # Wake when someone walks up (faceplate motion sensor): day (default), always, or off
 MOTION_WAKE=${MOTION_WAKE:-day}
 # MOTION_ENDS_SCREENSAVER=1: motion also ends the photo screensaver (off by default, see
-# motion_wake_allowed). Motion in the first MOTION_SCREENSAVER_GRACE seconds of it is ignored.
+# motion_wake_allowed).
 MOTION_ENDS_SCREENSAVER=${MOTION_ENDS_SCREENSAVER:-0}
 MOTION_SCREENSAVER_GRACE=${MOTION_SCREENSAVER_GRACE:-60}
 # IDLE_BRIGHTNESS: how bright the idle screen (the screensaver, or the dimmed screen with
@@ -124,6 +124,13 @@ SAVER=""
 case "$MOTION_SHOWS" in
     screensaver|screensaver_then_kiosk) if [ "$SCREENSAVER" = 1 ]; then SAVER=photos; else SAVER=dim; fi ;;
 esac
+# CONTROLS_STAY: what keeps the kiosk UI up. movement (default) = a touch or movement, where
+# movement may open it (movement_is_use); timer = a touch only. With timer it can close in front
+# of someone who is moving, so movement in the first MOTION_SCREENSAVER_GRACE seconds after that
+# opens nothing (just_closed). Where movement never opens the kiosk UI there is nothing to choose.
+CONTROLS_STAY=${CONTROLS_STAY:-movement}
+[ "$MOTION_SHOWS" = screensaver ] && CONTROLS_STAY=movement
+MOTION_SCREENSAVER_GRACE=$(whole "$MOTION_SCREENSAVER_GRACE" 60)
 STAGED=$SAVER; [ "$IDLE_BRIGHTNESS" != 100 ] && STAGED=1
 # Smart dimming: scale DAY_LEVEL/PHOTO_LEVEL down to MIN_LEVEL as the room gets darker (estimated
 # from the sun and ROOM_LIGHTS in HA, see ha-kiosk-ambient.py). Re-evaluated every AMBIENT_SECS.
@@ -384,8 +391,8 @@ brilliant_screen_on() {
 # Motion only wakes a dark or dimmed screen. The photo screensaver is itself the idle display, and
 # Brilliant's screen motion detection fires every few seconds near a lit panel, so letting motion
 # end the screensaver meant it never showed (v1.7.1). A touch still ends it.
-# MOTION_ENDS_SCREENSAVER=1 lets motion end it too, but only after MOTION_SCREENSAVER_GRACE seconds,
-# so the motion of whoever just walked away cannot end it at once (#28).
+# MOTION_ENDS_SCREENSAVER=1 lets motion end it too. The motion of whoever just walked away cannot
+# end it at once (#28): the kiosk UI stays until they are gone, or see just_closed.
 # Neither applies where MOTION_SHOWS has motion show the screensaver first ($SAVER), nor to an
 # idle screen that IDLE_BRIGHTNESS keeps dimmed: that one motion wakes like a dark one.
 PHOTOS_SINCE=0
@@ -394,10 +401,17 @@ motion_wake_allowed() {  # motion_wake_allowed <idle state>
     wake_ok=""
     if [ "$1" = photos ] && [ -z "$SAVER" ]; then
         [ "$MOTION_ENDS_SCREENSAVER" = 1 ] || return 1
-        [ $(( $(date +%s) - PHOTOS_SINCE )) -ge "$MOTION_SCREENSAVER_GRACE" ] || return 1
     fi
     case "$MOTION_WAKE" in always) ;; off|0) return 1 ;; *) is_night && return 1 ;; esac
     wake_ok=1
+}
+# CONTROLS_STAY=timer: did the kiosk UI close less than MOTION_SCREENSAVER_GRACE seconds ago?
+CLOSED_AT=""
+just_closed() {
+    [ -n "$CLOSED_AT" ] || return 1
+    jc=$(( ${PASS_T:-$(date +%s)} - CLOSED_AT ))            # (below 0: the clock was set back)
+    [ "$jc" -ge 0 ] && [ "$jc" -lt "$MOTION_SCREENSAVER_GRACE" ] && return 0
+    CLOSED_AT=""; return 1
 }
 # MOTION_SHOWS=screensaver_then_kiosk: is whoever lit the screensaver coming up to the panel? The
 # faceplate has no distance reading. Its motion score says how much someone moves, wherever they
@@ -453,7 +467,11 @@ new_readings() {
 # second later and compares it against a minute or more.
 saver_stage() {
     t=$(date +%s); PASS_T=$t; presence_signal; p=$got; step=2
-    if motion_wake_allowed "$SAVER" && { [ "$p" != "$pres_at" ] || [ "$now_motion" != "$motion_at" ] ||
+    early=""; just_closed && early=1
+    if [ -n "$early" ] && [ "$cur" != "$SAVER" ]; then
+        # A screen that is off or dimmed stays so, and these readings have had their turn.
+        [ "$p" = "$pres_at" ] || new_readings $p
+    elif motion_wake_allowed "$SAVER" && { [ "$p" != "$pres_at" ] || [ "$now_motion" != "$motion_at" ] ||
             { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
         seen_at=$t
         if [ "$cur" != "$SAVER" ]; then
@@ -474,7 +492,7 @@ saver_stage() {
         # short strong movement may be several readings back.
         if [ "$MOTION_SHOWS" = screensaver_then_kiosk ] && [ "$p" != "$pres_at" ]; then
             moved_at=$t; new_readings $p
-            if motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
+            if [ -z "$early" ] && motion_continues "$fresh" $p; then pres_at=$p; LIT=1; return 1; fi
         fi
     fi
     pres_at=$p
@@ -490,6 +508,7 @@ saver_stage() {
 # only the screensaver (by day; at night the time is NIGHT_WAKE_SECS whatever it shows), nor where
 # it leaves the photo screensaver alone, which would then never get its turn in a busy room.
 movement_is_use() {
+    [ "$CONTROLS_STAY" != timer ] || return 1
     if [ -n "$SAVER" ]; then [ "$MOTION_SHOWS" = screensaver_then_kiosk ] || is_night || return 1
     elif [ "$MOTION_ENDS_SCREENSAVER" != 1 ] && [ "$(idle_state)" = photos ]; then return 1; fi
     motion_wake_allowed ""
@@ -541,6 +560,7 @@ while true; do
     case "$cur:$SCREENSAVER:$SAVER" in photos:*|dimmed:1:*|*:photos) build_photos ;; esac
     set_state "$cur"
     PHOTOS_SINCE=$(date +%s)
+    CLOSED_AT=""; [ "$CONTROLS_STAY" = timer ] && CLOSED_AT=$PHOTOS_SINCE
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     # wake_at is not read again here: a request made while the screen was going idle still
     # wakes it on the first pass below.
@@ -559,7 +579,7 @@ while true; do
         fi
         now_on=0; brilliant_screen_on && now_on=1
         motion_signal; now_motion=$got
-        if [ -z "$SAVER" ] && motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||
+        if [ -z "$SAVER" ] && motion_wake_allowed "$cur" && ! just_closed && { [ "$now_motion" != "$motion_at" ] ||
                 { [ "$cur" != photos ] && [ $was_on = 0 ] && [ $now_on = 1 ]; }; }; then
             echo "display: motion"; break
         fi

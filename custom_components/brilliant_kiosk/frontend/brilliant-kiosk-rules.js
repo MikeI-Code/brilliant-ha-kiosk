@@ -52,6 +52,18 @@ export function hexColor(text) {
 /** Whether the panel can tell strong from slight movement. */
 export const measuresStrength = (v) =>
   v.motion_strength !== undefined ? v.motion_strength === "on" : v.panel_generation !== "i.MX6";
+/* Movement never opens the controls, so it does not keep them open either. */
+const neverOpens = (v) =>
+  noMotion(v) ||
+  (v.motion_shows === "screensaver" && "Movement only brings up the photos, never the controls.") ||
+  ((v.motion_shows === "kiosk" || !v.motion_shows) &&
+    v.screensaver === "on" &&
+    off(v, "motion_ends_screensaver") &&
+    !(Number(v.idle_brightness) < 100) &&
+    !(v.night_mode === "on" && v.motion_wake_mode === "always") &&
+    "Movement leaves photos that are showing alone, so it never opens the controls.");
+/** Whether movement at night keeps the controls open, as a touch does. */
+const nightMovement = (v) => v.motion_wake_mode === "always" && v.controls_stay !== "timer";
 const notStaged = (v) =>
   noMotion(v) ||
   (v.motion_shows !== "screensaver_then_kiosk" && "Only for the choice that shows the photos first and then the controls.");
@@ -155,6 +167,17 @@ export const SECTIONS = [
         hint: "Off: photos that are showing stay until you touch the screen.",
         under: 2,
         only: (v) => v.motion_shows === "kiosk",
+      },
+      {
+        key: "controls_stay", unused: neverOpens,
+        label: "Keep the controls open",
+        under: 1,
+        only: (v) => v.motion_shows !== "screensaver",
+        options: { movement: "While there's movement", timer: "For a set time after the last touch" },
+        hint: (v) =>
+          v.controls_stay === "timer"
+            ? "They close even if someone is still moving. Movement is then ignored for a minute, so they don't open again at once."
+            : "They close once nobody has touched the screen or moved for the set time. Any movement counts, however slight.",
       },
       {
         key: "motion_clear_secs",
@@ -419,7 +442,8 @@ export const SECTIONS = [
     items: [
       { key: "night_mode", hint: "Turns the screen off at night. A touch wakes it." },
       { key: "night_source", unused: noNight, kind: "night", label: "When is it night?", under: 1 },
-      { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch or movement at night, stay on for", under: 1 },
+      { key: "night_wake_secs", unused: noNight, kind: "duration", label: "After a touch at night, stay on for", under: 1,
+        name: (v) => (nightMovement(v) ? "After a touch or movement at night, stay on for" : "After a touch at night, stay on for") },
       { key: "night_tint", unused: noNight, under: 1 },
       { key: "night_tint_strength", unused: (v) => noNight(v) || (off(v, "night_tint") && "Night red tint is off."), under: 2 },
     ],
@@ -443,7 +467,7 @@ export const SECTIONS = [
 /* What the chosen way of waking does, with the numbers set around it. */
 export function motionStory(v) {
   const night = v.motion_wake_mode === "always" && v.night_mode === "on";
-  const moving = v.motion_shows !== "screensaver";
+  const moving = v.controls_stay !== "timer";
   const back =
     `They ${moving ? "stay while there is movement and " : ""}close ${mmss(Number(v.idle_dim_secs) || 300)} after ` +
     `the last touch${moving ? " or movement" : ""}` +

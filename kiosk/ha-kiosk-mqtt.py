@@ -313,6 +313,11 @@ SETTINGS = (
             says=("What movement brings up. kiosk: the controls at once. screensaver: the photos, until you "
                   "touch the screen. screensaver_then_kiosk: the photos, then the controls once a movement is "
                   "strong for long enough.")),
+    _select("controls_stay", "CONTROLS_STAY", "Controls stay open", "mdi:timer-lock-open-outline",
+            ("movement", "timer"), "movement", (DISPLAY_UNIT,),
+            says=("What keeps the controls open. movement: they close once nobody has touched the screen or "
+                  "moved for the set time. timer: they close that long after the last touch, even if someone is "
+                  "moving. Matters only where movement can open the controls.")),
     # No restart: that shows the kiosk UI for IDLE_DIM_SECS first, so a new value could not be
     # tried by walking up for minutes. The display service reads it whenever it judges a movement.
     _number("motion_stay_score", "MOTION_STAY_SCORE", "Kiosk motion strength", "mdi:motion-sensor",
