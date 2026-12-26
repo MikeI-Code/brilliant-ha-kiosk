@@ -151,10 +151,12 @@ export function levelOf(state) {
 
 /** Whether a strip still shows what was asked of it (level, and at: when) and not the light's own level.
     Home Assistant can go on saying "on" for many seconds after a light went off: going by it before it
-    has the news filled the strip again. */
+    has the news filled the strip again. A light that was only to come on (`lit`) has answered once it is on,
+    at whatever level: Adaptive Lighting, say, gives it one of its own. The strip then shows that one. */
 export function stillAsked(asked, level, now) {
   if (!asked) return false;
-  if (!level === !asked.level && Math.abs(level - asked.level) <= NEAR) asked.met = true;
+  if (asked.lit && level) Object.assign(asked, { level, met: true });
+  else if (!level === !asked.level && Math.abs(level - asked.level) <= NEAR) asked.met = true;
   const age = now - asked.at;
   return age <= HOLD || (!asked.met && age <= LIMIT);
 }
@@ -887,12 +889,12 @@ export class BrilliantKioskManager extends Base {
       el.classList.toggle("waiting", waiting);
       el.setAttribute("aria-busy", String(waiting));
     };
-    const set = (level) => {
+    const set = (level, tapped = false) => {
       const id = lightOf();
       if (!id) return;
       const dims = this.dims(id);
       if (!dims && level > 0) level = 100; // a light that is only on or off
-      asked = { level, at: Date.now() };
+      asked = { level, at: Date.now(), lit: level > 0 && (tapped || !levelOf(this.state(id))) };
       for (const ms of [HOLD, LIMIT]) setTimeout(draw, ms + 50);
       draw();
       const call =
@@ -910,7 +912,7 @@ export class BrilliantKioskManager extends Base {
       return asked ? asked.level : level;
     };
     // By what was asked last: a second tap before the light has answered is the other way round.
-    const toggle = () => set(shown() ? 0 : 100);
+    const toggle = () => set(shown() ? 0 : 100, true);
     const at = (e) => {
       const box = el.getBoundingClientRect();
       return Math.max(0, Math.min(100, Math.round(((box.bottom - e.clientY) / box.height) * 100)));

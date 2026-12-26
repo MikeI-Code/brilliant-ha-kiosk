@@ -1516,6 +1516,37 @@ def test_a_strip_that_gives_up_on_its_light_waits_no_more(tmp_path: Path, end: s
     assert got == [True, False]
 
 
+@pytest.mark.parametrize("ask", ["tap()", "drag(20)"])
+def test_a_light_that_comes_on_at_a_level_of_its_own_has_answered(tmp_path: Path, ask: str) -> None:
+    """Adaptive Lighting turned a light on at 46 % that was asked for 100: the strip waited 20 s."""
+    got = _strip(
+        tmp_path,
+        f"""says("off");
+        const seen = [{ask}, waits()];
+        at(600); says("on", 117);
+        seen.push(waits(), shows());
+        // Dimmed from there it waits for the level it was dimmed to.
+        drag(70); at(5000);
+        seen.push(waits(), shows());
+        says("on", 77);
+        return [...seen, waits(), shows()];""",
+    )
+    assert got == [100 if ask == "tap()" else 80, True, False, 46, True, 30, False, 30]
+
+
+def test_a_strip_tapped_off_and_on_again_does_not_blink(tmp_path: Path) -> None:
+    got = _strip(
+        tmp_path,
+        """says("on", 117);
+        const seen = [tap(), tap()];
+        at(500); says("off"); // the first tap's
+        seen.push(shows());
+        at(1000); says("on", 117);
+        return [...seen, shows(), waits()];""",
+    )
+    assert got == [0, 46, 46, 46, False]
+
+
 def test_a_strip_shows_what_was_switched_elsewhere_once_the_light_had_followed(
     tmp_path: Path,
 ) -> None:
