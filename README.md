@@ -21,6 +21,12 @@ it keeps working as a light switch.**
   <img src="docs/images/dim.png" width="19%" alt="Two-finger dimming with a live percentage readout">
 </p>
 <p align="center"><sub>Second row: Security (camera pictures blanked for this screenshot), Capture, the screensaver with local weather, and two-finger dimming.</sub></p>
+<p align="center">
+  <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch strips and camera picture">
+  <img src="docs/images/ha-settings.png" width="33.8%" alt="Settings page of one panel in Home Assistant, with the Night Mode section open">
+  <img src="docs/images/ha-appearance.png" width="29.7%" alt="Appearance page in Home Assistant: theme and colors beside a preview of the panel's Home screen">
+</p>
+<p align="center"><sub>In Home Assistant (optional pages): all panels, the settings of one, and its appearance beside a preview.</sub></p>
 
 Brilliant panels are great hardware: a 720×1280 touchscreen, a dimmer, Wi-Fi, a speaker and
 microphones in a light-switch box. This project replaces the stock touchscreen app with a
@@ -91,6 +97,7 @@ That's why this project only replaces the screen and never removes Brilliant's b
 | 🏢 **Multi-unit ready (lite groups)** | For duplexes and rentals: group panels by unit with shared settings, keep the intercom inside the unit, limit each panel to its own doors and locks (or view only), and lock the mic or camera where needed. ([How it works and what it doesn't isolate](docs/MANUAL.md#213-multi-unit-and-rental-properties-lite-groups)) |
 | 🔒 **Private by design** | Your HA token, passwords and layout live in a git-ignored `.private/` folder. The local bridge listens on localhost only. |
 | 🧩 **Manage panels from Home Assistant** | The **Brilliant Kiosk** integration installs, updates and rolls back the kiosk, shows each panel's health, and changes its settings, and can set up Ring live video (ring-mqtt), all from Home Assistant. Install it from the Marketplace: [MikeI-Code/ha-brilliant-kiosk](https://github.com/MikeI-Code/ha-brilliant-kiosk). |
+| 🖼️ **Brilliant Panels pages** | Optional pages in Home Assistant's sidebar: every panel drawn as on the wall with working lights and touch strips, all settings of each panel, and themes with a preview. ([How to add them](docs/MANUAL.md#brilliant-panels-pages)) |
 
 
 ---
@@ -215,7 +222,7 @@ To go back to the stock Brilliant interface at any time: `scripts/uninstall.sh p
 
 ```mermaid
 flowchart LR
-  subgraph Panel["Brilliant panel (i.MX6, Linux)"]
+  subgraph Panel["Brilliant panel (i.MX6 or i350, Linux)"]
     UI["Native UI<br/>Qt Quick (qmlscene)"]
     DISP["ha-kiosk-display<br/>backlight · night · screensaver<br/>motion wake · smart dim · CPU"]
     BR["ha-kiosk-bridge<br/>127.0.0.1:8765"]
@@ -303,6 +310,13 @@ docs/          Manual, hardware and service notes, screenshots
 Tested on Brilliant Control panels (single-gang, no physical slider) running Brilliant OS
 **v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**. Other Brilliant
 models and firmware versions may differ; see the manual's troubleshooting section.
+
+The newer i350 panels (hostname `brilliant-i350`) are supported on the **nightly** channel
+only, tested on seven of them with two and three gangs and Brilliant OS v26.12.02.1. The
+[manual's requirements](docs/MANUAL.md#1-requirements) list what has not been tried there. Stable releases up to v1.7.3 do not run on an i350: installing one
+stops Brilliant's own services, and with them the wall switch, until the install is rolled back.
+So install an i350 from the `nightly` checkout, not from Home Assistant's install dialog, which
+installs the latest stable release.
 
 ## Credits
 

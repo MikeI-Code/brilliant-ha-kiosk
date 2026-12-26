@@ -37,7 +37,7 @@ cost (section 7).
 
 | Hardware | Node | Used by the kiosk | Notes |
 |---|---|---|---|
-| Camera | OV9732, `/dev/video0` | Capture tab: snapshots and video clips (`CAPTURE_VIDEO=1`) | Lights the red privacy LED while on, so it is never used for light metering. `ALLOW_CAMERA=0` locks it |
+| Camera | OV9732, `/dev/video0` | Capture tab: snapshots and video clips (`CAPTURE_VIDEO=1`); the opt-in live view for Home Assistant (`CAPTURE_LIVE_VIEW=1`) | Lights the red privacy LED while on, so it is never used for light metering. `ALLOW_CAMERA=0` locks it. The live view runs only while someone watches: about 0.3 of a core at 10 fps on the i350 in a dark room, 0.3 to 0.45 expected in a lit one (not measured) |
 | Microphones | ALSA card 2, shared through `dsnoop` | Assist voice satellite (Wyoming, `KIOSK_VOICE=1`), intercom (`INTERCOM_MIC=1`), Capture | Shared with Brilliant's Alexa `voice` service, which keeps running. `ALLOW_MIC=0` locks them |
 | Speaker | ALSA card 1, `dmix_filtered` | Assist replies, intercom, chimes | Shared with Brilliant |
 | Video decoder | i.MX6 VPU (CODA960), `/dev/mxc_vpu` | Live camera video | **H.264 only.** No H.265/HEVC in hardware, in GStreamer or in the panel's `ffmpeg` (section 3) |
