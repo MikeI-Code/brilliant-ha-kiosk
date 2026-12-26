@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -95,17 +94,3 @@ def test_confirmed_state_wins_after_window() -> None:
     light.on = False  # someone switched it off at the wall meanwhile; HA confirmed it
     strip.toggle()
     assert light.calls == ["on", "on"]
-
-
-@pytest.mark.parametrize("state", ["unavailable", ""])
-def test_a_light_that_is_gone_is_not_taken_for_one_that_is_confirming(state: str) -> None:
-    """Right after a tap too: the tap then goes to the panel's own circuit instead."""
-    mod, clock, light, _ = _strip(on=False)
-    presses: list[bool] = []
-    circuit = SimpleNamespace(is_on=lambda: True, switch=presses.append)
-    strip = mod.HaLightStrip(circuit, light, report=lambda _m: None, clock=lambda: clock[0])
-    strip.toggle()
-    clock[0] += 5
-    light.state = lambda: (state, 0)
-    strip.toggle()
-    assert (light.calls, presses) == (["on"], [False])

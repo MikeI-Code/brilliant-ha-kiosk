@@ -1255,8 +1255,12 @@ itself. A fourth slider is offered there only with four entries in `SLIDER_SLOTS
   gang than its slider, add `SLIDER_GANG_<n>`.
 * **A Home Assistant light** (`light.living_room`): tap turns it on or off, slide sets brightness.
   For smart bulbs, first set that switch to always-on in Brilliant's app. If the bulbs are powered
-  through one of this panel's wired loads, name it in `SLIDER_FEED_<n>` and the slider switches it
-  on when needed; otherwise the wired load is never touched.
+  through one of this panel's wired loads, you can name it in `SLIDER_FEED_<n>`. The slider then
+  switches that load on when the bulbs need power. **It also cuts their power as a backup:** if a
+  tap finds that Home Assistant or the bulbs can't be reached, it switches the load off. The bulbs
+  then stay disconnected, and no app or automation can turn them on, until the next tap switches
+  the load on again. Leave `SLIDER_FEED_<n>` empty if you don't want that: the wired load is then
+  never touched.
 
 Before enabling it, confirm in stock mode which circuit each slider operates. The service checks
 every name against the panel before it accepts any touches, and stops (without restarting) if a

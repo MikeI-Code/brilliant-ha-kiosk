@@ -448,7 +448,8 @@ EXPLANATIONS = {
     "slider_gang_#": ("Which of this panel's wired switches the slider works, counted from 1. Used only when the "
                        "slider controls a wired light."),
     "slider_feed_#": ("The wired light that powers the smart bulbs this slider controls; it is switched on when they"
-                       " need power. Leave empty if the bulbs always have power."),
+                       " need power. A tap also cuts their power when Home Assistant or the bulbs can't be reached, and "
+                       "the next tap restores it. Empty = the slider never touches their power."),
     "load_name_#": ("The name of this wired light in Home Assistant. Empty = the standard name."),
     "speaker_volume": ("How loud the panel's own speaker is."),
     "firmware_updates_disabled": ("On: Brilliant cannot update this panel, so an update cannot remove the kiosk; it gets no "
