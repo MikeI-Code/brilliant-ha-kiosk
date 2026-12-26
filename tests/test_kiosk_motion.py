@@ -11,6 +11,7 @@ import ast
 import importlib.machinery
 import importlib.util
 import itertools
+import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -364,6 +365,10 @@ def _watch(
     # The bridge's own reference only: bridge.time is the time module of every thread.
     own = {"time": bridge.time.time, "monotonic": bridge.time.monotonic, **(clocks or {})}
     monkeypatch.setattr(bridge, "time", SimpleNamespace(sleep=sleep, **own))
+    monkeypatch.setattr(bridge, "MOVED", SimpleNamespace(wait=sleep, clear=lambda: None))
+    monkeypatch.setattr(bridge, "DISPLAY_DIR", str(tmp_path / "display"))
+    monkeypatch.setattr(bridge, "PROC", str(tmp_path / "proc"))
+    monkeypatch.setattr(bridge.common, "read_settings", lambda: {})
     with pytest.raises(_StopWatching):
         bridge.watch_motion()
     return _PanelBus.sets, motion_file
@@ -748,3 +753,289 @@ def test_the_signal_files_are_replaced_whole(
     monkeypatch.undo()
     assert written == ["motion.tmp", "presence.tmp", "presence.tmp", "presence.tmp"]
     assert sorted(file.name for file in (tmp_path / "shadow").iterdir()) == ["motion", "presence"]
+
+
+# ---------- a movement reaches the screen at once ----------
+def _bridge_module(monkeypatch: pytest.MonkeyPatch, bus: Any = _PanelBus) -> Any:
+    stub = ModuleType("brilliant_bus")
+    stub.Bus = bus  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "brilliant_bus", stub)
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    loader = importlib.machinery.SourceFileLoader(
+        "ha_kiosk_bridge_at_once", str(ROOT / "kiosk" / "ha-kiosk-bridge.py")
+    )
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec
+    bridge = importlib.util.module_from_spec(spec)
+    loader.exec_module(bridge)
+    return bridge
+
+
+@pytest.mark.parametrize(
+    ("state", "nudged"), [("asleep", [71]), ("photos", [71]), ("dim", [71]), ("awake", [])]
+)
+def test_movement_ends_the_display_managers_wait_for_a_touch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str, nudged: list[int]
+) -> None:
+    """Only while the screen is idle: with the kiosk UI up the waits count how long it has gone
+    unused."""
+    bridge = _bridge_module(monkeypatch)
+    (tmp_path / "state").write_text(f"{state}\n")
+    (tmp_path / "waiting").write_text("71\n")
+    (tmp_path / "proc" / "71").mkdir(parents=True)
+    comm = tmp_path / "proc" / "71" / "comm"
+    comm.write_text("timeout\n")
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(bridge, "DISPLAY_DIR", str(tmp_path))
+    monkeypatch.setattr(bridge, "PROC", str(tmp_path / "proc"))
+    monkeypatch.setattr(bridge.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    bridge.nudge_display()
+    assert sent == [(pid, bridge.signal.SIGALRM) for pid in nudged]
+    # That wait is over and its number is another program's now: the next one is waited for.
+    comm.write_text("python3\n")
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 3:
+            comm.write_text("timeout\n")
+
+    monkeypatch.setattr(bridge, "time", SimpleNamespace(sleep=sleep))
+    bridge.nudge_display()
+    assert len(sent) == 2 * len(nudged)
+    assert len(waits) == 3 * len(nudged)
+    # and not for ever
+    comm.unlink()
+    bridge.nudge_display()
+    assert len(sent) == 2 * len(nudged)
+    assert sum(waits) < 1
+
+
+def test_a_nudge_without_a_display_manager_does_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bridge = _bridge_module(monkeypatch)
+    monkeypatch.setattr(bridge, "DISPLAY_DIR", str(tmp_path))
+    monkeypatch.setattr(bridge.os, "kill", lambda *_: pytest.fail("nobody to nudge"))
+    bridge.nudge_display()  # no state file
+    (tmp_path / "state").write_text("asleep")
+    bridge.nudge_display()  # not waiting
+    (tmp_path / "waiting").write_text("")
+    bridge.nudge_display()  # just being written
+
+
+def test_the_display_manager_is_nudged_once_per_movement_with_both_signals_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """It looks as soon as it is nudged, so what it reads has to be there by then."""
+    display, shadow = tmp_path / "display", tmp_path / "shadow"
+    display.mkdir()
+    (display / "state").write_text("asleep")
+    (display / "waiting").write_text("71")
+    (tmp_path / "proc" / "71").mkdir(parents=True)
+    (tmp_path / "proc" / "71" / "comm").write_text("timeout")
+    found: list[tuple[bool, str]] = []
+    monkeypatch.setattr(
+        os,
+        "kill",
+        lambda *_: found.append(((shadow / "motion").exists(), (shadow / "presence").read_text())),
+    )
+    readings: list[tuple[bool, str] | None] = [(False, "3"), (True, "77"), (True, "90")]
+    _signals(monkeypatch, tmp_path, HELD_ON, [*readings, (False, "9"), (True, "50")])
+    assert found == [(True, "5000500 0 77"), (True, "5003000 0 50")]
+
+
+def test_the_bus_says_when_a_movement_begins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every "1" has the faceplate read at once; other changes do not. When the connection ends,
+    the watcher is told to look for itself again, and another one is made later."""
+    heard: list[tuple[str, bool, bool]] = []
+    closed: list[str] = []
+
+    class Told:
+        def __init__(self, name: str) -> None:
+            assert name == "ha_kiosk_motion"  # a connection of its own
+
+        def changes(self, peripheral: str) -> Any:
+            assert peripheral == "faceplate_peripheral"
+            for change in ({"lux": "3"}, {"movement_detected": "0"}, {"movement_detected": "1"}):
+                yield change
+                heard.append((str(change), bridge.told.is_set(), bridge.MOVED.is_set()))
+            raise EOFError("message bus closed the connection")
+
+        def close(self) -> None:
+            closed.append("closed")
+
+    bridge = _bridge_module(monkeypatch, Told)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        assert not bridge.told.is_set()
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise _StopWatching
+
+    monkeypatch.setattr(bridge, "time", SimpleNamespace(sleep=sleep))
+    with pytest.raises(_StopWatching):
+        bridge.movement_notices()
+    assert [moved for _, _, moved in heard[:3]] == [False, False, True]
+    assert all(told for _, told, _ in heard)
+    assert closed == ["closed"] * 2
+    assert waits == [bridge.MOTION_TOLD_RETRY_SECS] * 2
+
+
+# ---------- how strong a movement must be to count (MOTION_WAKE_SCORE) ----------
+HIGH = "pir_motion_detection_high_threshold"
+LOW = "pir_motion_detection_low_threshold"
+
+
+@pytest.mark.parametrize(
+    ("setting", "score"),
+    [
+        ({}, None),
+        ({"MOTION_WAKE_SCORE": ""}, None),
+        ({"MOTION_WAKE_SCORE": "low"}, None),
+        ({"MOTION_WAKE_SCORE": "-20"}, None),
+        ({"MOTION_WAKE_SCORE": "\u00b2"}, None),
+        ({"MOTION_WAKE_SCORE": "20"}, 20),
+        ({"MOTION_WAKE_SCORE": "3"}, 15),  # nobody there reads up to 12
+        ({"MOTION_WAKE_SCORE": "99"}, 60),
+    ],
+)
+def test_the_wake_score_as_the_faceplate_takes_it(
+    monkeypatch: pytest.MonkeyPatch, setting: dict[str, str], score: int | None
+) -> None:
+    assert _bridge_module(monkeypatch).wake_score(setting) == score
+
+
+class _Threshold:
+    """A faceplate with its motion thresholds, and the bridge's WakeScore looking after them."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, setting: str = "") -> None:
+        self.settings = {"MOTION_WAKE_SCORE": setting} if setting else {}
+        self.faceplate = {HIGH: "45", LOW: "18"}  # as Brilliant calibrated one panel
+        self.writes: list[tuple[str, str]] = []
+        self.lines: list[str] = []
+        self.error: Exception | None = None
+        self.kept = tmp_path / "motion-level"
+        self.bridge = _bridge_module(monkeypatch)
+        monkeypatch.setattr(self.bridge, "WAKE_SCORE_KEPT", str(self.kept))
+        self.start()
+
+    def start(self) -> None:
+        self.keeper = self.bridge.WakeScore(
+            self.write, lambda: self.settings, lambda line, **_: self.lines.append(line)
+        )
+
+    def write(self, values: dict[str, str]) -> None:
+        self.writes.append((values[HIGH], values[LOW]))
+        if self.error:
+            raise self.error
+        self.faceplate.update(values)
+
+    def look(self, now: float) -> tuple[str, str]:
+        self.keeper.check(self.faceplate, now)
+        return self.faceplate[HIGH], self.faceplate[LOW]
+
+
+def test_the_panels_own_thresholds_are_left_alone_without_the_setting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path)
+    assert {panel.look(now) for now in range(0, 60, 2)} == {("45", "18")}
+    assert panel.writes == []
+    assert not panel.kept.exists()
+
+
+def test_the_threshold_follows_the_setting_and_the_panels_own_comes_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path, "30")
+    assert [panel.look(now) for now in (0, 1, 2, 4)] == [("30", "18")] * 4
+    panel.settings = {"MOTION_WAKE_SCORE": "15"}
+    assert panel.look(5) == ("30", "18")  # looks every 2 s
+    assert panel.look(6) == ("15", "15")  # never ending above where it begins
+    panel.start()  # the bridge was killed: what the panel had is still known
+    panel.settings = {"MOTION_WAKE_SCORE": "50"}
+    assert panel.look(8) == ("50", "18")
+    panel.settings = {}
+    assert panel.look(10) == ("45", "18")
+    panel.look(12)
+    assert not panel.kept.exists()
+    assert len(panel.writes) == 4
+
+
+def test_a_threshold_that_does_not_stay_is_written_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path, "20")
+    for now in range(0, 121, 2):
+        panel.look(now)
+        panel.faceplate[HIGH] = "45"
+    assert len(panel.writes) == 3  # at 0, at 2, and once a minute from then on
+    assert len(panel.lines) == 1
+
+
+def test_a_refused_threshold_is_said_once_and_tried_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path, "20")
+    panel.error = ValueError("not settable")
+    assert [panel.look(now)[0] for now in (0, 2, 59, 60, 61)] == ["45"] * 5
+    assert (len(panel.writes), len(panel.lines)) == (2, 1)
+    panel.error = None
+    assert panel.look(121)[0] == "20"
+
+
+def test_nothing_is_changed_that_could_not_be_given_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path, "20")
+    monkeypatch.setattr(panel.bridge, "write_signal", lambda *_: False)  # the disk is full
+    assert panel.look(0) == ("45", "18")
+    assert panel.writes == []
+
+
+def test_a_faceplate_without_thresholds_is_not_written_to(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    panel = _Threshold(monkeypatch, tmp_path, "20")
+    assert panel.keeper.check({"movement_detected": "0"}, 0) is False
+    assert panel.writes == []
+
+
+@pytest.mark.parametrize(
+    ("kept", "bus_works", "given_back", "still_kept"),
+    [
+        ("45 18", True, [("45", "18")], False),
+        ("45 18", False, [("45", "18")], True),  # then at the next start
+        ("", True, [], False),
+    ],
+)
+def test_the_panels_own_thresholds_go_back_when_the_kiosk_stops(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kept: str,
+    bus_works: bool,
+    given_back: list[tuple[str, str]],
+    still_kept: bool,
+) -> None:
+    written: list[tuple[str, str]] = []
+
+    class Stopping:
+        def __init__(self, name: str) -> None:
+            self.s = SimpleNamespace(settimeout=lambda secs: None)
+
+        def set(self, peripheral: str, values: dict[str, str]) -> None:
+            written.append((values[HIGH], values[LOW]))
+            if not bus_works:
+                raise EOFError("the bus is stopping too")
+
+    bridge = _bridge_module(monkeypatch, Stopping)
+    file = tmp_path / "motion-level"
+    if kept:
+        file.write_text(kept)
+    monkeypatch.setattr(bridge, "WAKE_SCORE_KEPT", str(file))
+    left: list[int] = []
+    monkeypatch.setattr(bridge.os, "_exit", left.append)
+    bridge.stop()
+    assert (written, left, file.exists()) == (given_back, [0], still_kept)

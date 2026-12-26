@@ -270,6 +270,7 @@ set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
         shown=photos; [ "$SCREENSAVER" = 1 ] || shown=dim
         : > "$STATE_DIR/dimmed"
     else rm -f "$STATE_DIR/dimmed"; fi
+    [ "$1" = asleep ] || set_gov "$CPU_AWAKE_GOV"    # first: what follows is slow at the idle speed
     case "$shown" in
         awake)  lvl=$(levels | cut -d' ' -f1); gov=$CPU_AWAKE_GOV ;;
         photos) lvl=$(levels | cut -d' ' -f2); gov=$CPU_IDLE_GOV ;;
@@ -279,6 +280,10 @@ set_state() {  # set_state <awake|dim|photos|dimmed|asleep>
     [ -n "$STAGED" ] && case "$shown" in photos|dim) lvl=$(idle_level "$shown" "$lvl") ;; esac
     set_gov "$gov"
     if [ "$shown" = asleep ]; then set_gpu 4; else set_gpu 32; fi
+    # $STATE_DIR/cover: when motion lights this dark screen, the photos come first. So the native
+    # UI puts them up while it is dark, and the Home screen is never seen lighting up before them.
+    if [ "$1" = asleep ] && [ "$SAVER" = photos ]; then echo 1 > "$STATE_DIR/cover"
+    elif [ "$1" = asleep ] || [ "$1" = awake ]; then rm -f "$STATE_DIR/cover"; fi
     # State file first when going dark (so touches are swallowed), last when waking.
     [ "$1" != awake ] && echo "$shown" > "$STATE_DIR/state"
     if [ "$lvl" -eq 0 ]; then
@@ -343,10 +348,15 @@ touch_said=
 touched_within() {
     tw_left=$1
     while :; do
-        timeout "$tw_left" dd if="$TOUCH" of=/dev/null bs=96 count=1 2>/dev/null
+        # In the background only for its number, which the bridge needs to end the wait early.
+        timeout "$tw_left" dd if="$TOUCH" of=/dev/null bs=96 count=1 2>/dev/null &
+        echo $! > "$STATE_DIR/waiting"
+        wait $!
         case $? in
             0) touch_said=; return 0 ;;
-            124|137|143) touch_said=; return 1 ;;       # the time is up (coreutils, busybox)
+            # The time is up (coreutils, busybox), or the bridge ended the wait because it saw
+            # movement (nudge_display in ha-kiosk-bridge.py; 142: before timeout was quite ready).
+            124|137|142|143) touch_said=; return 1 ;;
         esac
         [ -n "$touch_said" ] || echo "display: cannot read the touchscreen ($TOUCH): looking for it again"
         touch_said=1
@@ -448,8 +458,8 @@ new_readings() {
 }
 # One pass of the idle loop with MOTION_SHOWS=screensaver*. Movement lights the screensaver
 # ($SAVER) from the idle display ($rest); MOTION_CLEAR_SECS after the last movement the idle
-# display is back. Returns 1 when the kiosk UI is due (screensaver_then_kiosk, or a tap while
-# the screensaver was being lit); a touch or a wake request opens that as always.
+# display is back. Returns 1 when the kiosk UI is due (screensaver_then_kiosk); a touch or a
+# wake request opens that as always.
 # With screensaver_then_kiosk the next look comes after 1 s instead of 2 ($step) while the
 # faceplate reports movement (a new reading in the last 3 s: the bridge takes a little over a
 # second for each), so that the kiosk UI opens within a second of the strong readings.
@@ -463,16 +473,6 @@ saver_stage() {
         seen_at=$t
         if [ "$cur" != "$SAVER" ]; then
             echo "display: motion"
-            # From a dark screen the UI is told first and given half a second (it reads the state every
-            # 300 ms) to cover the Home screen, which would otherwise light up before the photos.
-            # That time is spent waiting for a touch: a tap in it opens the kiosk UI like any
-            # other, where a plain pause would have lost it.
-            if [ "$cur" = asleep ] && [ "$SAVER" = photos ]; then
-                set_gov "$CPU_IDLE_GOV"; echo photos > "$STATE_DIR/state"
-                touched_within 0.5 && return 1
-                PASS_T=""               # a moment on: the time is asked for again from here
-                presence_signal; p=$got
-            fi
             cur=$SAVER; set_state "$cur"
         fi
         # The readings are judged on the pass that lit the screensaver too: by the next one a

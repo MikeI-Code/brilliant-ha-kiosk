@@ -2,7 +2,8 @@
 // Weather comes from the layout's weather entity; SCREENSAVER_WEATHER=0 in kiosk.env hides it.
 // Playlist: /run/ha-kiosk-display/photos.txt (written by ha-kiosk-display.sh).
 // STOCK_ART=color: the color or gradient of SCREENSAVER_COLOR instead of photos.
-// Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
+// Shown while the display state is "photos", and behind a dark screen that movement lights with
+// the photos; the waking tap is swallowed by main.qml.
 import QtQuick 2.15
 import "."
 
@@ -10,6 +11,8 @@ Rectangle {
     id: ss
     color: "black"
     property bool active: false
+    // The screen is off. The first photo waits here for a movement to light it (main.qml).
+    property bool dark: false
     property int photoSecs: 15
     property var photos: []
     property int pos: 0
@@ -105,6 +108,13 @@ Rectangle {
         else { imgA.source = ""; imgB.source = ""; }   // free the decoded images
     }
 
+    // Each time the screen goes dark the next photo gets ready.
+    onDarkChanged: {
+        if (!active) return;
+        if (!dark) { if (plain) readColor(Ha.settings()); }
+        else if ((frontIsA ? imgA : imgB).status === Image.Ready) advance();
+    }
+
     Image {
         id: imgA
         anchors.fill: parent
@@ -162,9 +172,9 @@ Rectangle {
                       ? "  ·  " + Math.round(ss.today.temperature) + "° / " + Math.round(ss.today.templow) + "°" : "") : "" }
     }
 
-    Timer { interval: ss.photoSecs * 1000; running: ss.active; repeat: true; onTriggered: ss.advance() }
+    Timer { interval: ss.photoSecs * 1000; running: ss.active && !ss.dark; repeat: true; onTriggered: ss.advance() }
     Timer { interval: 1000; running: ss.active; repeat: true; triggeredOnStart: true; onTriggered: ss.now = new Date() }
     Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
     // A color being chosen in Home Assistant is seen on the panel meanwhile.
-    Timer { interval: 3000; running: ss.active && ss.plain; repeat: true; onTriggered: ss.readColor(Ha.settings()) }
+    Timer { interval: 3000; running: ss.active && ss.plain && !ss.dark; repeat: true; onTriggered: ss.readColor(Ha.settings()) }
 }

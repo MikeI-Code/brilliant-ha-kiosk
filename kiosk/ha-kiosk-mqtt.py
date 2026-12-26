@@ -421,6 +421,12 @@ SETTINGS = (
             1, 10, 1, "s", (DISPLAY_UNIT,),
             says=("How long a movement must stay strong before the controls open. Higher ignores people who "
                   "only pass by. Used only when Motion shows is screensaver_then_kiosk.")),
+    # Nothing to restart: the bridge reads it every 2 s and tells the motion sensor.
+    _number("motion_wake_score", "MOTION_WAKE_SCORE", "Motion wake strength", "mdi:motion-sensor",
+            15, 60, 25, "", (),
+            says=("How strong a movement must be to count at all, 15 to 60. Lower wakes the screen on smaller "
+                  "movements and from farther away; too low, and it may wake with nobody there. Also used by "
+                  "the Motion sensor.")),
     # The same setting as the "Motion wake" switch, with its third choice.
     _select("motion_wake_mode", "MOTION_WAKE", "Motion wake mode", "mdi:motion-sensor",
             ("day", "always", "off"), "day", (DISPLAY_UNIT,),
@@ -801,6 +807,7 @@ class KioskMqtt:
         self.base = f"{env.get('MQTT_BASE', 'brilliant_kiosk')}/{self.node}"
         self.disc = env.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
         self.last = {}
+        self.own_wake_score = None      # the panel's own motion threshold (_poll_motion)
         self.motion_until = 0.0
         self.peripherals = set()
         self.gangboxes = [0]
@@ -1559,6 +1566,8 @@ class KioskMqtt:
         has just read them, so the files are read once a look)."""
         cfg = self._settings() if cfg is None else cfg
         base = read_env(KIOSK_ENV) if base is None else base
+        if not cfg.get("MOTION_WAKE_SCORE") and self.own_wake_score:
+            cfg = {**cfg, "MOTION_WAKE_SCORE": self.own_wake_score}     # Brilliant calibrates each panel
         for s in self.offered.values():
             state = setting_state(s, cfg, base)
             if state is not None:
@@ -1855,6 +1864,7 @@ class KioskMqtt:
             faceplate = self.control.variables("faceplate_peripheral")
             moved = faceplate.get("movement_detected")
             self.motion_strength = faceplate.get("enable_pir_motion_score") == "1"
+            self.own_wake_score = faceplate.get("pir_motion_detection_high_threshold")
             self._publish_panel()
         except Exception as e:  # noqa: BLE001 - a bus hiccup must not stop the poll loop
             moved = None

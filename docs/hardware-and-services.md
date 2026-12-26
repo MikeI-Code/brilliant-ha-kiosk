@@ -150,7 +150,7 @@ same port, *unverified*). Variables seen in the panel's variable store
 
 | Variable (`faceplate_peripheral`) | Notes |
 |---|---|
-| `movement_detected`, `pir_motion_score` | Motion; thresholds `pir_motion_detection_low/high_threshold` |
+| `movement_detected`, `pir_motion_score` | Motion; thresholds `pir_motion_detection_low_threshold` (14) and `pir_motion_detection_high_threshold` (25), both settable. Brilliant calibrates them for each panel: 45 and 18, and 22 and 22, were seen too. Tried on an i350 and an i.MX6: with both below the score of an empty room `movement_detected` turned 1, back at 14 and 25 it turned 0, and Brilliant did not undo a change of the high one (watched for 42 s). `MOTION_WAKE_SCORE` sets the high one |
 | `enable_pir_motion_score`, `enable_screen_motion_detection`, `enable_light_motion_detection` | Which detectors are on |
 | `lux`, `enable_lux` | Ambient light. `enable_lux` is 0; turning it on (section 6) makes the faceplate report `glux` = **0** even in a lit room, so there is no usable light sensor |
 | `coldest/hottest_internal_temperature` | Faceplate temperatures (~34–36 °C). The kiosk publishes the hottest one over MQTT |
@@ -366,7 +366,9 @@ Besides the panel's own id, the bridge reads `ring_virtual_device`, `schlage` an
 `configuration_virtual_device` with `get_device`. `set_variables_request` returns
 `modified_variables` (`variable_name`, `variable.value`) and is used for the wired load on this
 panel and, cross-device, for Schlage locks and the Ring alarm. The kiosk does not use `get_all()`
-or `subscribe` (it polls; `watch` re-reads every second).
+(`watch` re-reads every second). `ha-kiosk-bridge` uses `subscribe` for one thing, movement (`Bus.changes`, on a connection
+of its own): the bus then sends `handle_notification` requests (one-way, no answer is due) with only the variables that
+changed. On both generations one arrived about 10 ms after the change. Everything else it polls.
 
 **Peripheral types** seen in `peripheral_type` (from the Thrift enum, used by the bridge): 1 lock,
 2 doorbell, 59 camera, 89 security system.

@@ -234,6 +234,7 @@ UNSET = {
     "screensaver_weather": "ON",
     "motion_clear_secs": "60",
     "motion_strong_secs": "1",
+    "motion_wake_score": "25",
     "motion_wake_mode": "day",
     "faceplate_color": "white",
     "stock_art": "fallback",
@@ -292,6 +293,7 @@ RUNS = {
     "screensaver_weather": [],
     "motion_clear_secs": [DISPLAY],
     "motion_strong_secs": [DISPLAY],
+    "motion_wake_score": [],  # the bridge reads it every 2 s
     "motion_wake_mode": [DISPLAY],
     "faceplate_color": [],  # nothing on the panel reads it: the page in Home Assistant draws by it
     "stock_art": [DISPLAY],
@@ -2316,3 +2318,13 @@ def test_a_first_generation_panel_has_no_photos_then_controls(panel: Any) -> Non
     assert _state(panel, "motion_shows") == "kiosk"
     _send(panel, "motion_shows", "screensaver_then_kiosk")
     assert _change(panel) == ("refused", "motion_shows", "not_an_option")
+
+
+def test_the_wake_strength_shows_the_panels_own_level_until_one_is_set(panel: Any) -> None:
+    """Brilliant calibrates each panel: 45 on one, 22 on another."""
+    assert _state(panel, "motion_wake_score") == "25"  # not read yet
+    panel.own_wake_score = "45"
+    assert _state(panel, "motion_wake_score") == "45"
+    _send(panel, "motion_wake_score", "20")
+    assert _overrides(panel)["MOTION_WAKE_SCORE"] == "20"
+    assert _state(panel, "motion_wake_score") == "20"

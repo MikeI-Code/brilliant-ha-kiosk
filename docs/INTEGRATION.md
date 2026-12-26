@@ -389,7 +389,7 @@ installed tool so a newer bundle can add keys):
 ```
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
-HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
+HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART SCREENSAVER_COLOR FACEPLATE_COLOR TZ TZ_LOCAL MOTION_WAKE MOTION_WAKE_SCORE MOTION_CLEAR_SECS
 IDLE_BRIGHTNESS MOTION_SHOWS MOTION_KEEPS_OPEN MOTION_STAY_SCORE MOTION_STRONG_SECS MOTION_STAY_SECS MOTION_HOLD_SECS
 NIGHT_SOURCE NIGHT_ENTITY NIGHT_TINT NIGHT_TINT_STRENGTH
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
@@ -641,7 +641,7 @@ and a retained command is ignored (it used to be applied at every reconnect):
 the tool's value rules (`safe_override`); unsafe lines already in the file are dropped on rewrite.
 It is sourced by `ha-kiosk-display.sh` after `kiosk.env`, so it wins. The display script re-reads
 configuration only when restarted, and its waits are up to `IDLE_DIM_SECS` long, so an override
-takes effect at the restart, not before. The one exception is `MOTION_STAY_SCORE`: a restart
+takes effect at the restart, not before. The exceptions are `MOTION_WAKE_SCORE` and `MOTION_STAY_SCORE`: a restart
 shows the kiosk UI for `IDLE_DIM_SECS` first, so the display script reads that key from
 `overrides.env` each time it judges the motion score (`stay_score`), and the bridge writes it
 without restarting. `NIGHT_TINT_STRENGTH` is written without a restart too: only the native UI
@@ -660,6 +660,7 @@ ones above, which were hand-written until they became its first lines, and these
 | `screensaver`, `night_mode`, `motion_ends_screensaver`, `motion_keeps_open`, `smart_dim`, `night_tint` | switch | `SCREENSAVER`, `NIGHT_MODE`, `MOTION_ENDS_SCREENSAVER`, `MOTION_KEEPS_OPEN`, `SMART_DIM`, `NIGHT_TINT` | `ON`/`OFF` | restart `ha-kiosk-display` |
 | `motion_wake` | switch | `MOTION_WAKE` (the on/off side of `motion_wake_mode`) | `ON` (keeps `always`, else writes `day`)/`OFF` (writes `off`) | restart `ha-kiosk-display` |
 | `day_level`, `idle_brightness` | number | `DAY_LEVEL`, `IDLE_BRIGHTNESS` | 1-15, 0-100 | restart `ha-kiosk-display` |
+| `motion_wake_score` | number | `MOTION_WAKE_SCORE` | 15-60 | nothing (`ha-kiosk-bridge` reads both files every 2 s and writes the faceplate's `pir_motion_detection_high_threshold`; unset, the state is the panel's own level) |
 | `motion_stay_score`, `night_tint_strength` | number | `MOTION_STAY_SCORE`, `NIGHT_TINT_STRENGTH` | 15-100, 10-100 | nothing (read from the files while running) |
 | `motion_shows`, `night_source`, `text_scale`, `tab_labels` | select | `MOTION_SHOWS`, `NIGHT_SOURCE`, `TEXT_SCALE`, `TAB_LABELS` | the options above | restart `ha-kiosk-display` |
 | `theme` | select | `UI_THEME` | `default`/`black`/`monochrome`/`midnight`/`forest`/`dusk`/`light`/`almond`/`custom` | nothing (the UI reads both files every 5 s) |

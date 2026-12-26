@@ -447,7 +447,7 @@ def test_the_display_manager_waits_for_a_touch_with_a_read_that_fits_any_event(
     stub.chmod(0o755)
     (tmp_path / "sleep").write_text(f'#!/bin/sh\necho "$1" >> "{tmp_path}/slept"\n')
     (tmp_path / "sleep").chmod(0o755)
-    script = f'touch_said=; {function}\nfind_touch() {{ echo "$2"; }}\nTOUCH="$1"'
+    script = f'STATE_DIR="{tmp_path}"; touch_said=; {function}\nfind_touch() {{ echo "$2"; }}\nTOUCH="$1"'
     script += '; touched_within "$3" && echo touched || echo "not touched"'
 
     def wait_for_touch(touch: Path, secs: float = 2, found: Path | None = None) -> list[str]:

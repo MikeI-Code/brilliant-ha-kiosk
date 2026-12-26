@@ -18,6 +18,7 @@ The bus protocol is described in docs/hardware-and-services.md (section 6).
 import json
 import os
 import re
+import signal
 import sys
 import threading
 import time
@@ -867,6 +868,184 @@ def presence_line(stamp, held, scores):
     return " ".join([str(stamp), str(int(held)), *(scores or ["-"])])
 
 
+# How much movement counts: the faceplate reports it from the first of these motion scores on and
+# until it is below the second (0-12 is a room with nobody in it). MOTION_WAKE_SCORE sets the first.
+# Brilliant calibrates them for each panel (25 and 14 on most, 45 and 18 and also 22 and 22 seen),
+# so the panel's own two are kept in WAKE_SCORE_KEPT and given back. Tried on both generations:
+# movement_detected followed a change, and nothing undid it.
+WAKE_SCORE, END_SCORE = "pir_motion_detection_high_threshold", "pir_motion_detection_low_threshold"
+WAKE_SCORE_LEAST, WAKE_SCORE_MOST = 15, 60
+WAKE_SCORE_LOOK_SECS = 2
+WAKE_SCORE_KEPT = "/var/lib/ha-kiosk/motion-level"
+
+
+def wake_score(env):
+    """MOTION_WAKE_SCORE in ``env`` as a whole number in its range, or None: the panel's own."""
+    text = env.get("MOTION_WAKE_SCORE", "")
+    if not (text.isascii() and text.isdigit() and len(text) <= 5):
+        return None
+    return min(WAKE_SCORE_MOST, max(WAKE_SCORE_LEAST, int(text)))
+
+
+def own_scores():
+    """The panel's own two thresholds as {variable: value}, while the kiosk has set others."""
+    try:
+        with open(WAKE_SCORE_KEPT, encoding="utf-8") as f:
+            high, low = f.read().split()
+        return {WAKE_SCORE: str(int(high)), END_SCORE: str(int(low))}
+    except (OSError, ValueError):
+        return None
+
+
+def forget_own_scores():
+    try:
+        os.remove(WAKE_SCORE_KEPT)
+    except OSError:
+        pass
+
+
+class WakeScore:
+    """Keeps the faceplate's motion threshold at MOTION_WAKE_SCORE, while that is set.
+
+    The settings are read again every WAKE_SCORE_LOOK_SECS, so that a change in Home Assistant
+    can be tried at once, without a restart (which would light the screen first).
+    """
+
+    def __init__(self, write, settings, log=print):
+        self.write = write               # write({variable: value}) to faceplate_peripheral
+        self.settings = settings         # settings() -> {name: value}
+        self.log = log
+        self.look_at = 0.0
+        self.wrote = None                # what was last written
+        self.failure = None
+
+    def check(self, faceplate, now):
+        """Call with every reading of the faceplate. Returns True when it wrote the thresholds."""
+        if now < self.look_at:
+            return False
+        self.look_at = now + WAKE_SCORE_LOOK_SECS
+        if not all((faceplate.get(name) or "").isdigit() for name in (WAKE_SCORE, END_SCORE)):
+            return False
+        score, own = wake_score(self.settings()), own_scores()
+        if score is None:
+            if own is None:
+                return False
+            want = own                   # the setting is gone
+        else:
+            if own is None:
+                own = {name: faceplate[name] for name in (WAKE_SCORE, END_SCORE)}
+                if not write_signal(WAKE_SCORE_KEPT, f"{own[WAKE_SCORE]} {own[END_SCORE]}"):
+                    self.look_at = now + MOTION_RETRY_SECS
+                    return False         # nothing is changed that could not be given back
+            # A movement may not end at a higher score than it begins with.
+            want = {WAKE_SCORE: str(score), END_SCORE: str(min(score, int(own[END_SCORE])))}
+        if all(faceplate[name] == value for name, value in want.items()):
+            if score is None:
+                forget_own_scores()
+            return False
+        if want == self.wrote:           # it did not stay: not again with every look
+            self.look_at = now + MOTION_RETRY_SECS
+        try:
+            self.write(want)
+        except Exception as e:  # noqa: BLE001 - a refused write must not end the motion watcher
+            self.look_at = now + MOTION_RETRY_SECS
+            if str(e) != self.failure:
+                self.failure = str(e)
+                self.log(f"bridge: could not set how much movement counts: {e}", flush=True)
+            return False
+        self.failure = None
+        if want != self.wrote:
+            self.log(f"bridge: movement counts from a score of {want[WAKE_SCORE]}", flush=True)
+        self.wrote = want
+        return True
+
+
+def stop(*_):
+    """SIGTERM: the kiosk is being restarted, turned off or removed. The panel's own thresholds go
+    back, on a connection of its own (the other may be in use). The next start sets them again."""
+    try:
+        own = own_scores()
+        if own is not None:
+            bus = Bus(name="ha_kiosk_stop")
+            bus.s.settimeout(2)
+            bus.set("faceplate_peripheral", own)
+            forget_own_scores()
+    except Exception as e:  # noqa: BLE001 - the bus may be stopping too: then at the next start
+        print(f"bridge: could not give the motion threshold back: {e}", flush=True)
+    os._exit(0)
+
+
+DISPLAY_DIR = "/run/ha-kiosk-display"
+PROC = "/proc"
+NUDGE_TRIES, NUDGE_RETRY_SECS = 15, 0.04
+# How often the faceplate is read while nothing moves: seldom while the bus says itself when a
+# movement begins (movement_notices), else as often as the faceplate service asks the sensor.
+MOTION_LOOK_SECS = 0.5
+MOTION_TOLD_LOOK_SECS = 2
+MOTION_TOLD_RETRY_SECS = 30
+MOVED = threading.Event()        # a movement has begun: read the faceplate now
+told = threading.Event()         # the bus is telling
+
+
+def movement_notices():
+    """Sets MOVED the moment the bus says that a movement has begun. watch_motion does the rest,
+    and goes on by itself, reading more often, whenever this has no connection."""
+    said = None
+    while True:
+        bus = None
+        try:
+            bus = Bus(name="ha_kiosk_motion")
+            changes = bus.changes("faceplate_peripheral")
+            told.set()
+            for change in changes:
+                said = None
+                if change.get("movement_detected") == "1":
+                    MOVED.set()
+        except Exception as e:  # noqa: BLE001 - whatever it is, watch_motion reads for itself meanwhile
+            if str(e) != said:
+                said = str(e)
+                print(f"bridge: no word of movement from the bus, asking for it: {e}", flush=True)
+        told.clear()
+        try:
+            bus and bus.close()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(MOTION_TOLD_RETRY_SECS)
+
+
+def screen_idle():
+    """True unless the kiosk UI is up."""
+    try:
+        with open(os.path.join(DISPLAY_DIR, "state"), encoding="utf-8") as f:
+            return f.read().strip() != "awake"
+    except OSError:
+        return False
+
+
+def nudge_display():
+    """Let ha-kiosk-display.sh look at MOTION_FILE now, not when its wait of a second or two is over.
+
+    It waits in `timeout <secs> dd` for a touch (touched_within) and leaves the number of that
+    process in "waiting". SIGALRM is what timeout gets when the time is up, so to the script this
+    is a wait that ran out. Only while the screen is idle: with the kiosk UI up those waits count
+    how long it has gone unused. If this fails, the screen lights when the wait is over.
+    """
+    for _ in range(NUDGE_TRIES):
+        if not screen_idle():
+            return
+        try:
+            with open(os.path.join(DISPLAY_DIR, "waiting"), encoding="utf-8") as f:
+                pid = int(f.read())
+            with open(os.path.join(PROC, str(pid), "comm"), encoding="utf-8") as f:
+                if f.read().strip() == "timeout":    # not whatever has that number by now
+                    os.kill(pid, signal.SIGALRM)
+                    return
+        except (OSError, ValueError):
+            pass
+        # Between two waits: it may have looked at MOTION_FILE just before that was written.
+        time.sleep(NUDGE_RETRY_SECS)
+
+
 def watch_motion():
     """Wake the screen when the faceplate's motion detector fires (issue #28).
 
@@ -877,7 +1056,8 @@ def watch_motion():
     Next to it, "presence" is rewritten with every reading that reports movement (presence_line),
     for IDLE_BRIGHTNESS and MOTION_SHOWS: they have to know that someone is still moving, and
     how strongly.
-    It also holds the faceplate's motion score on (MotionDetection).
+    It also holds the faceplate's motion score on (MotionDetection) and sets how much movement
+    counts (WakeScore).
     """
     seen = False
     since = 0.0                          # when this unbroken run of movement began (monotonic)
@@ -885,6 +1065,7 @@ def watch_motion():
     presence_failed = False              # said so in the log; not again with every reading
     detection = MotionDetection(lambda values: control.set("faceplate_peripheral", values),
                                 lambda: control.variables("hardware_peripheral"))
+    threshold = WakeScore(lambda values: control.set("faceplate_peripheral", values), common.read_settings)
     while True:
         try:
             faceplate = control.variables("faceplate_peripheral")
@@ -892,11 +1073,13 @@ def watch_motion():
             # The monotonic clock: a wall clock set back (time sync) would put off the renewal,
             # or the retry after a refused write, by as much as it was set back.
             detection.check(faceplate, time.monotonic())
+            threshold.check(faceplate, time.monotonic())
         except Exception as e:  # noqa: BLE001 - a bus hiccup must not end the watcher
             print(f"bridge: faceplate motion: {e}", flush=True)
             moved = False
             time.sleep(5)
-        if moved and not seen:
+        started = moved and not seen
+        if started:
             since, scores = time.monotonic(), []
             write_signal(MOTION_FILE, str(int(time.time() * 1000)))
         if moved:
@@ -910,10 +1093,14 @@ def watch_motion():
             except Exception as e:  # noqa: BLE001 - an odd reading must not end motion wake
                 scores = []
                 print(f"bridge: presence signal: {e}", flush=True)
+        if started:                      # both signals are there to be read
+            nudge_display()
         seen = moved
-        # Once a second while it moves (MOTION_STRONG_SECS counts those readings); sooner while
-        # it does not, so that a dark screen wakes sooner.
-        time.sleep(1 if moved else 0.5)
+        # Once a second while it moves (MOTION_STRONG_SECS counts those readings).
+        if moved:
+            time.sleep(1)
+        elif MOVED.wait(MOTION_TOLD_LOOK_SECS if told.is_set() else MOTION_LOOK_SECS):
+            MOVED.clear()
 
 
 # ---------- night from a Home Assistant entity (NIGHT_SOURCE=entity) ----------
@@ -1032,6 +1219,8 @@ def main():
         except Exception as e:
             print(f"bridge: waiting for message bus ({e})", flush=True)
             time.sleep(5)
+    signal.signal(signal.SIGTERM, stop)
+    threading.Thread(target=movement_notices, daemon=True).start()
     threading.Thread(target=watch_motion, daemon=True).start()
     threading.Thread(target=watch_night, daemon=True).start()
     try:

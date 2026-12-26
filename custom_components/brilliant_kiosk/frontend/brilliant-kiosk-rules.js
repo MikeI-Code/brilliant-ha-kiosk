@@ -126,6 +126,15 @@ export const SECTIONS = [
         options: { day: "During the day", always: "Day and night", off: "Never, only a touch" },
       },
       {
+        key: "motion_wake_score", unused: noMotion,
+        label: "How strong a movement must be to wake the screen",
+        ends: ["Slight", "Strong"],
+        under: 1,
+        hint:
+          "Lower wakes the screen on smaller movements, and usually sooner as you walk up. If it lights up with nobody " +
+          "there, raise it. The panel's Motion sensor in Home Assistant goes by it too.",
+      },
+      {
         key: "motion_shows", unused: noMotion,
         kind: "motion", // with motion_ends_screensaver, which has no row of its own
         label: "What movement brings up",

@@ -184,9 +184,14 @@ Window {
     // After waking from night/dim, go back to Home.
     onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
     property string _prevDisplay: "awake"
+    // The photos are up behind a dark screen: ha-kiosk-display.sh lights them when someone moves.
+    // A tap opens the controls instead, so it takes them away before the screen lights.
+    property bool covered: false
+    property bool tapped: false
     onDisplayStateChanged: {
         if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }
         else if (displayState === "awake" && _prevDisplay !== "awake") wakeFx.restart();
+        if (displayState !== "asleep") { covered = false; tapped = false; }
         _prevDisplay = displayState;
     }
 
@@ -384,6 +389,7 @@ Window {
             onTriggered: {
                 var s = Ha.readFile("/run/ha-kiosk-display/state").trim();
                 if (s !== "" && s !== win.displayState) win.displayState = s;
+                if (s === "asleep") win.covered = !win.tapped && Ha.readFile("/run/ha-kiosk-display/cover") !== "";
                 // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (checked ~every 2 s,
                 // and only acted on when it changes, so it can't keep pulling a swipe back).
                 if (++tick % 7) return;
@@ -574,15 +580,17 @@ Window {
         // Daytime idle: photo slideshow (display state "photos", see ha-kiosk-display.sh).
         Screensaver {
             anchors.fill: parent; z: 90
-            active: win.displayState === "photos"
+            active: win.displayState === "photos" || win.covered
+            dark: win.displayState === "asleep"
             visible: active
             weatherEntity: win.layout.weather || ""
         }
         Item {
             anchors.fill: parent; z: 100
             visible: win.displayState === "asleep" || win.displayState === "photos"
-            MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }
-            MouseArea { anchors.fill: parent }
+            function uncover() { if (win.covered) { win.tapped = true; win.covered = false; } }
+            MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true; onPressed: parent.uncover() }
+            MouseArea { anchors.fill: parent; onPressed: parent.uncover() }
         }
         Timer { id: wakeFx; interval: 350; onTriggered: Panel.woke() }   // after the screen is lit
 

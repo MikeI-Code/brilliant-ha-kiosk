@@ -159,12 +159,15 @@ def test_the_touch_that_wakes_a_screen_presses_nothing_under_it() -> None:
         'visible: win.displayState === "asleep" || win.displayState === "photos"'
     )
     shield = _block(MAIN_QML[MAIN_QML.rindex("Item {", 0, begin) :], "Item {")
-    assert "MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }" in shield
-    assert "MouseArea { anchors.fill: parent }" in shield
+    # a tap on a dark screen takes away the photos waiting behind it: it opens the controls
+    uncover = "onPressed: parent.uncover() }"
+    assert "MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true; " + uncover in shield
+    assert "MouseArea { anchors.fill: parent; " + uncover in shield
     assert "anchors.fill: parent; z: 100" in shield
     saver = _block(MAIN_QML, "Screensaver {")
     assert "anchors.fill: parent; z: 90" in saver
-    assert 'active: win.displayState === "photos"' in saver
+    assert 'active: win.displayState === "photos" || win.covered\n' in saver
+    assert 'dark: win.displayState === "asleep"' in saver
     above = {int(z) for z in re.findall(r"\bz: (\d+)", MAIN_QML) if int(z) > 100}
     named = {
         int(z)

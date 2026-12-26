@@ -478,6 +478,7 @@ def test_the_doorbell_and_the_alarm_do_not_wait_for_mqtt(
     assert {target.__qualname__ for target in home.checks} == {
         "watch_motion",
         "watch_night",
+        "movement_notices",
         "RingWatch.run",
         "SecurityHealth.run",
     }
