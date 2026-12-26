@@ -116,7 +116,7 @@ async def _async_entry_updated(hass: HomeAssistant, entry: BrilliantKioskConfigE
     """Reload for a new address, login or host key; apply option changes.
 
     The config flow only stores what it changed: an entry with an update listener is reloaded by
-    that listener (Home Assistant has announced that it stops doing it for the flow).
+    that listener (Home Assistant warns in its log when the flow asks for a reload as well).
 
     The options flow only validates and stores; the SSH write to the panel happens here. A
     release channel change needs neither the panel write nor a reload.
