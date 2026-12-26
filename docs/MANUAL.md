@@ -914,10 +914,11 @@ logged, make a new secret and paste the two new addresses into the entry:
 New connections with the old addresses are refused at once, and a viewing that is running on
 the old secret is ended within a second.
 
-**Not promised.** That a person in the room looks at the screen. The red privacy LED: it lights
-for snapshots on the i.MX6 panels, but the i350's did not report on during the measurements and
-nobody has watched it. Brilliant's own "camera off" setting is not consulted. A capture service
-that is frozen as a whole (not crashed: a crash stops the camera) cannot count the time limit;
+**The red privacy LED** lights up while the camera is on. This was checked on 1st and 2nd generation
+panels. The kiosk has no setting that turns it off.
+
+**Not promised.** That a person in the room looks at the screen or at the LED. Brilliant's own
+"camera off" setting is not consulted. A capture service that is frozen as a whole (not crashed: a crash stops the camera) cannot count the time limit;
 no picture leaves the panel then and the bar stays up until the service is restarted. The delay
 of the picture away from home.
 

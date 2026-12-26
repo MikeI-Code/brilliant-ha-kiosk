@@ -98,7 +98,8 @@ view: seven camera runs of 6 to 10 s, 52.6 s in all, **in a dark room**):
   scene costs more in the encoder; expect 0.3 to 0.45 of a core at 10 fps (not measured).
   JPEG sizes are known for a dark room only (4.5 to 5.8 kB per frame).
 * Brilliant's `hardware_peripheral.camera_on` follows the stream (1 within 0.11 s of the start, 0
-  within 0.07 s of the end). `faceplate_peripheral.led_on` stayed 0; nobody watched the LED.
+  within 0.07 s of the end). `faceplate_peripheral.led_on` stayed 0, but the
+  red LED does light up while the camera is on (seen on both generations): do not go by `led_on`.
 
 **Audio on that i350**, measured in a quiet room during the first second after the microphones
 switch on (statistics only, nothing was kept; longer recordings have not been made): the raw
