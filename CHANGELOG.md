@@ -12,103 +12,125 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
 These changes will be part of the next stable release.
 
+### New features at a glance
+- **2nd generation panels work.** The kiosk now runs on Brilliant's newer panels (i350) as well as the older ones.
+- **See and control all your panels on one page** in Home Assistant, drawn as they look on your wall.
+- **Change almost any setting from Home Assistant**, and copy settings from one panel to others.
+- **Choose a theme** for your panels, or make your own, with a preview before you save it.
+- **See through a panel's camera** from Home Assistant. This is off until you turn it on.
+- **Better camera colors.** Pictures no longer turn yellow under warm lights, and dark rooms are easier to see.
+- **Control every light wired to a panel** from Home Assistant, not only the first one.
+- **Control Brilliant's switches without a screen** from Home Assistant.
+- **Dim several lights at once** with two fingers on the screen.
+- **Red tint at night**, which is easier on your eyes in the dark.
+- **Let Home Assistant decide when it is night**, so all your panels can follow one switch.
+- **A darker screen when nobody is around.** It can dim or turn off until someone walks up.
+- **Choose what appears when you walk up:** the controls, your photos, or photos first and then the controls.
+- **Use a color or gradient as the screensaver** instead of photos.
+- **Hide the Capture and Security tabs** if you don't use them.
+- **Turn off Brilliant's own firmware updates** (experimental).
+
 ### Added
-- **Support for the i350 panels** (MediaTek, 64-bit, hostname `brilliant-i350`), next to the i.MX6 ones. The kiosk
-  finds each panel's screen, touchscreen, backlight, camera and video decoder instead of assuming the i.MX6 layout;
-  an i.MX6 panel keeps the paths and pipelines it had. `*_LEVEL` settings stay 0–15 on both. In use on seven i350
-  panels with two and three gangs (Brilliant OS v26.12.02.1). Not tried there: speech through the voice satellite and
-  the intercom, and web mode (`KIOSK_MODE=web`).
-- **The rest of the panel's settings as Home Assistant entities** (with MQTT): screensaver and brightness times and
-  levels, motion wake mode, stock art, capture, live view, voice satellite, intercom, the slider strips, the light
-  sensor, the photo folder and more. Each change is checked on the panel and restarts only the service that reads it;
-  **Last settings change** says what became of it. `ALLOW_MIC` and `ALLOW_CAMERA` still win, and the connection
-  settings cannot be set this way. With nothing set, a panel behaves as before.
-- **A page for all panels in Home Assistant** (`homeassistant/brilliant-kiosk-manager.js`, optional): every panel
-  drawn as the switch on the wall, with its state, its lights and strips, and a camera picture that opens the live
-  view. From there, a **settings page** for each panel, with a copy to other panels, and an **Appearance page** with a
-  preview of the Home screen and **Save to…** for one or more panels.
-- **Themes for the panel's screens** (`UI_THEME`): Default, which looks as before, Black, Monochrome, Midnight,
-  Forest, Dusk, Light and Almond, or one of your own (`UI_STYLE`). Applies within seconds.
-- **Live view of the panel's own camera in Home Assistant** (native UI, off by default: `CAPTURE_LIVE_VIEW=1` with
-  `KIOSK_CAPTURE=1` and `CAPTURE_VIDEO=1`): MJPEG, or H.264 with the panel's microphone if wanted
-  (`CAPTURE_LIVE_H264`, `CAPTURE_LIVE_AUDIO`), for the hosts in `CAPTURE_ALLOW` only and with a secret in the address.
-  The camera is on only while someone watches, up to a time limit, and the panel shows a red bar with a **Stop**
-  button for as long as it is (unless `CAPTURE_LIVE_NOTICE=0`). Pictures of the room for dashboards are a setting of
-  their own (`CAPTURE_LIVE_STILL_SECS`). Plain HTTP on your network: see the manual, 2.11.
-- **The panel camera adapts its colors to the light** (automatic white balance), and lifts the dark tones where the
-  sensor's highest gain is not enough: live view, snapshots and clips. Under warm lamps they were yellow.
-- **A light in Home Assistant for every wired load of a panel**, not only the first (**Wired light 2**, …, or your
-  names from `LOAD_NAMES`), and local control for tiles of any of them (`LOAD_ENTITIES`). The existing "Wired light"
-  keeps its entity, topics and name. A load that Brilliant runs always-on still gets no light.
-- **A light in Home Assistant for each of Brilliant's switches without a screen.** The panels settle among themselves
-  which of them serves it. `MESH_LIGHTS=off` keeps a panel out of it.
-- **Gestures for a list of lights** (`GESTURE_LIGHTS`): the two-finger tap and dim act on wired loads and any Home
-  Assistant light, dimmed together.
-- **Night from a Home Assistant entity, and a red screen at night** (`NIGHT_SOURCE`, `NIGHT_ENTITY`, `NIGHT_TINT`).
-  While the entity cannot be read, a panel goes by its own two times.
-- **The idle screen can stay off or dimmed until someone moves** (`IDLE_BRIGHTNESS`), and motion can show the
-  screensaver before, or instead of, the kiosk UI (`MOTION_SHOWS`, `MOTION_STAY_SCORE`, `MOTION_STRONG_SECS`).
+- **Support for 2nd generation panels (i350).** It has been used on seven of them, with two and three light switches,
+  on Brilliant OS v26.12.02.1. Not tested on these panels yet: talking to the voice assistant, talking over the
+  intercom, and web mode (`KIOSK_MODE=web`). 1st generation panels (i.MX6) keep working as they did.
+- **More settings in Home Assistant.** You can now change most of a panel's settings there, such as brightness, the
+  screensaver, motion, the camera, the intercom and the touch strips. This needs MQTT.
+  - The panel checks each change before using it. If it can't use a value, it keeps the old one, and the **Last
+    settings change** sensor shows why.
+  - If you locked the microphone or camera in the panel's settings file (`ALLOW_MIC=0` or `ALLOW_CAMERA=0`), nobody
+    can turn it on from Home Assistant.
+  - The panel's logins, and the addresses it connects to, can't be changed with these controls.
+- **Brilliant Panels, a page in Home Assistant's sidebar** (optional). It shows every panel as it looks on the wall,
+  with working light buttons and touch strips. From there you can open a page with all of a panel's settings, and an
+  **Appearance** page to change its look. The manual explains how to add it (section 2.7).
+- **Themes.** Choose Default (the look you know), Black, Monochrome, Midnight, Forest, Dusk, Light or Almond, or make
+  your own. The panel changes within seconds. (`UI_THEME`, `UI_STYLE`)
+- **Live view of a panel's camera in Home Assistant.** It is off until you turn it on (`CAPTURE_LIVE_VIEW`).
+  - The camera runs only while someone is watching, and stops after a time limit.
+  - Meanwhile the panel shows a red bar with a **Stop** button. You can turn the bar off (`CAPTURE_LIVE_NOTICE=0`).
+  - Sound is optional and off by default. Only the devices you list can connect.
+  - The video is not encrypted on your home network. Please read section 2.11 of the manual before you turn it on.
+- **Better camera colors.** The camera adjusts to the light in the room, and brightens dark pictures. This applies to
+  the live view, snapshots and video clips.
+- **A light in Home Assistant for every light wired to a panel.** Before, only the first one appeared. You can give
+  them your own names (`LOAD_NAMES`). Your existing "Wired light" stays as it is.
+- **A light in Home Assistant for each Brilliant switch without a screen.** If you don't want these lights, set
+  `MESH_LIGHTS=off` on every panel.
+- **Two-finger gestures for the lights you choose.** Tap with two fingers to turn them on or off, or slide to dim them
+  together. They can be any lights in Home Assistant. (`GESTURE_LIGHTS`)
+- **Red tint at night.** The screen turns red during the night hours. (`NIGHT_TINT`)
+- **Let Home Assistant decide when it is night.** Choose a switch, and it is night while that switch is on. If the
+  panel can't read it, the panel uses its own start and end times. (`NIGHT_SOURCE`, `NIGHT_ENTITY`)
+- **A darker screen when nobody is around.** The screensaver can dim or turn off until someone moves or touches the
+  screen. (`IDLE_BRIGHTNESS`)
+- **Choose what appears when you walk up:** the controls, your photos, or photos first and then the controls.
+  (`MOTION_SHOWS`)
 - **Motion can end the photo screensaver** (#28). Set `MOTION_ENDS_SCREENSAVER=1` and walking up
   ends the screensaver as well as waking a dark screen. Motion in the first
   `MOTION_SCREENSAVER_GRACE` seconds (default 60) of the screensaver is ignored, so it still gets
   to show. Off by default: normally only a touch ends the screensaver. The panel's device in Home
   Assistant has a **Motion ends screensaver** switch for it.
-- **The screensaver can show a color or a gradient instead of photos** (`STOCK_ART=color`, `SCREENSAVER_COLOR`). It
-  takes the place of `STOCK_ART=off`: a panel set to that goes on showing your own photos, or black while it has none,
-  and is changed to `fallback` once it has some.
-- **The Capture and Security tabs can be taken off the screen** (`CAPTURE_HIDE_TAB`, `SECURITY_HIDE_TAB`) while the
-  live view, the alarm's status on Home and the doorbell pop-up stay.
-- **Disable firmware updates (experimental)** switch in Home Assistant for Brilliant's own updater. The choice outlives
-  the kiosk: uninstalling asks whether to turn updates on again (`--firmware-updates on|keep`).
-- **Panel generation** sensor (`i350` or `i.MX6`), with the panel's model, gangs and dashboard as attributes.
+- **A color or gradient as the screensaver** instead of photos (`STOCK_ART=color`, `SCREENSAVER_COLOR`). This replaces
+  the old "off" choice for Brilliant's stock photos. If you used "off", you will still see your own photos, or a black
+  screen if you have none.
+- **Hide the Capture or Security tab.** The live view, the alarm status on the Home screen and the doorbell pop-up keep
+  working. (`CAPTURE_HIDE_TAB`, `SECURITY_HIDE_TAB`)
+- **A switch that turns off Brilliant's firmware updates** (experimental). They stay off even if you remove the kiosk,
+  so the uninstaller asks whether to turn them on again.
+- **A sensor that shows which kind of panel you have**, with its model and number of light switches.
 
 ### Changed
-- **The older settings entities answer like the new ones.** Entities, names, topics and values are unchanged. A value
-  they cannot use is refused instead of dropped without a word, a command for the value the panel has already restarts
-  nothing, and a **retained** MQTT command is ignored, where it used to be applied at every reconnect. The wired
-  lights still take a retained command.
-- **Privacy and security settings with a slip in them lock instead of opening.** `ALLOW_MIC=locked` or
-  `SECURITY_ACCESS=veiw` used to count as open. The install now refuses such a value; a panel that has one already
-  keeps the microphone or camera locked, and shows the alarm and locks without controls.
-- **Dashboard buttons keep all their targets** (areas, devices, several entities) and ask for a second tap where the
-  card has a confirmation, unlocks a lock or moves a garage door or gate.
-- The two-finger tap switches all loads in `LOAD_ENTITIES`, where that new setting is used. With one load it is as before.
-- A tap beside the clock opens the weather page also with `WEATHER_FX=off`.
-- The **Motion** sensor also reports on a panel whose first load is always-on.
+- **Settings check what you send them.** If a value isn't allowed, the panel now tells you. Before, it ignored the value
+  without saying so. Sending the value a setting already has no longer restarts anything.
+- **Old MQTT commands no longer change your settings.** If a settings command was saved on the MQTT broker ("retained"),
+  the panel used to apply it again each time it reconnected. It now ignores it. Lights still accept saved commands.
+- **A typo in a privacy or security setting now locks it.** Before, a mistake such as `ALLOW_MIC=locked` left the
+  microphone on. Now the microphone or camera stays off, and the alarm and locks can be seen but not used, until you
+  fix the typo.
+- **Dashboard buttons control everything you set them to**, including whole rooms. They ask for a second tap before they
+  unlock a door or move a garage door or gate, and when you asked for a confirmation in Home Assistant.
+- **A two-finger tap switches all the lights** you listed in `LOAD_ENTITIES`. Nothing changes if you have one light.
+- **Tap beside the clock to open the weather page**, even if the animated sky is turned off.
+- **The motion sensor also works** on panels whose first light circuit is always on.
 
 ### Fixed
-- **Panels no longer drop their connection again and again after a restart of Home Assistant** ("Client unable to
-  keep up with pending messages"). A panel now follows entities with `subscribe_entities`: what its screens show
-  first, the rest in groups.
-- **Music page: hidden pages no longer fetch artwork** at each reconnect.
-- i.MX6 panels: scrolling and taps were slow (about 7 frames a second) where Brilliant's app had left the graphics
-  chip at 1/16 of its speed. The display service now sets the speed with the screen's state.
-- **Motion wake `always` could not be chosen from Home Assistant**, and the **Motion wake** switch replaced an
-  `always` from the settings file with `day`. **Motion wake mode** has all three choices, and the switch keeps `always`.
-- **An install no longer carries on when Brilliant's `message_bus` fails to restart** with the display drop-in. The
-  drop-in is removed again and the install stops with that error.
-- **A failed update gives the old settings back**, not only the old version, also when the installer hangs or the disk
-  is full. An uninstall after which Brilliant's screen does not start says so and keeps the tool.
-- **A home with more than one Ring alarm base station shows one alarm**: the one that reports a mode, not whichever
-  was read last.
-- **The doorbell pop-up, alarm and locks work without MQTT**: they waited for it to start.
-- **The pause after wrong alarm codes counts a code when it is sent**, not 20 s later.
-- **A retained MQTT command no longer starts a microphone or the camera** at every reconnect. Letting go of the
-  intercom's button always ends it, and the button is there with another `INTERCOM_PORT`.
-- A cancelled video clip is discarded; it was reported as an error.
-- A panel whose touchscreen cannot be read stays awake as set, looks for it again and says so in the log.
-- One damaged character in the settings from Home Assistant no longer makes all of them count for nothing.
-- Photos whose names differ only in characters a file name cannot have (Japanese names, for example) no longer
-  replace each other, and a photo replaced under the same name is fetched again. Photos already on a panel are kept.
-- A touch strip falls back to the wired circuit when its bulbs drop off the network.
-- Smart dimming works without the sun entity. No swap file is made where it would fill the panel's storage.
-- **SSH guard: a key given without a line end is installed too.** A panel that has the guard gets this when
-  **Install SSH guard** runs again.
-- **Integration: the `logs` action and the diagnostics download hide more secrets** (quoted values, `Basic` logins,
-  the login in an address, and settings that name rooms or entities).
-- **Integration: a new address, password or host key no longer depends on a reload that Home Assistant is about to
-  drop.**
-- Docs: port 8554 on a panel is Brilliant's audio intercom, not a camera server.
+**All panels**
+- Panels no longer keep losing their connection after Home Assistant restarts.
+- The Music page no longer loads album art while you can't see it.
+- You can now choose "always" for motion wake in Home Assistant, and the Motion wake switch no longer undoes it.
+- Touch strips still work when their smart bulbs lose their connection: they switch the wired light instead.
+- Smart dimming works without Home Assistant's sun entity.
+- If a panel can't read its touchscreen, the screen stays on and the panel keeps trying.
+- One bad character no longer makes a panel ignore all the settings you made in Home Assistant.
+- The panel no longer fills up its own storage with a swap file.
+
+**1st generation panels**
+- Scrolling and tapping are no longer slow. The graphics chip was sometimes left at a very low speed.
+
+**Photos and video**
+- Photos with similar names no longer replace each other. This mostly affected names in Japanese and other languages
+  that don't use Latin letters.
+- If you replace a photo with a new one of the same name, the panel now shows the new one.
+- Canceling a video clip no longer shows an error.
+
+**Alarm, doorbell and intercom**
+- The doorbell pop-up, alarm and locks work without MQTT.
+- If you have more than one Ring alarm base station, the panel shows the one that is in use.
+- The wait after several wrong alarm codes now starts at the right time.
+- A saved MQTT command no longer starts the microphone or camera each time a panel reconnects.
+- The intercom always stops when you let go of its button.
+
+**Installing and updating**
+- If an update fails, your old settings come back along with the old version.
+- If Brilliant's own software doesn't restart during an install, the install now stops and undoes that step.
+- If Brilliant's screen doesn't come back after you uninstall, the uninstaller tells you.
+- Setting up the SSH guard works with a key that has no line break at its end. If you already use the guard, run
+  **Install SSH guard** again to get this fix.
+- The Brilliant Kiosk integration hides more private details in its logs and diagnostics.
+- A new panel address, password or host key is now always saved and used by the integration.
+
+**Reported by users**
 - **Installs no longer fail with "UI never reported in" when the first switch is on/off only**
   ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)). Such a load has `on` but no
   `intensity` variable, and the bridge kept retrying to read it instead of starting its local
