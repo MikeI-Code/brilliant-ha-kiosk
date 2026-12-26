@@ -21,6 +21,7 @@ it keeps working as a light switch.**
   <img src="docs/images/dim.png" width="19%" alt="Two-finger dimming with a live percentage readout">
 </p>
 <p align="center"><sub>Second row: Security (camera pictures blanked for this screenshot), Capture, the screensaver with local weather, and two-finger dimming.</sub></p>
+<p align="center"><sub>Control and configure every aspect of your panels in Home Assistant.</sub></p>
 <p align="center">
   <img src="docs/images/ha-panels.jpg" width="32%" alt="Brilliant Panels page in Home Assistant: every panel drawn as on the wall, with its lights, touch strips and camera picture">
   <img src="docs/images/ha-settings.png" width="33.8%" alt="Settings page of one panel in Home Assistant, with the Night Mode section open">
@@ -85,7 +86,7 @@ That's why this project only replaces the screen and never removes Brilliant's b
 | 💡 **Local control of the wired light** | The panel dims its own load directly over Brilliant's message bus, in about 0.1 s, even if Home Assistant is down. |
 | ✌️ **Multi-touch gestures** | Two fingers up/down dim the room light, a two-finger tap toggles it, three fingers up/down set the room's speaker volume, plus your own custom gestures. |
 | 🎵 **One music screen for any player** | Works with whatever music integration Home Assistant has: Sonos, WiiM/LinkPlay, Music Assistant, Bluesound, Google Cast, Spotify and more. Room picker, album art, transport, volume, sources, grouping with a volume per speaker, and the player's favorites or library as tap-to-play tiles. Buttons the player doesn't support are hidden. |
-| 🌙 **Night mode, screensaver, motion wake** | Screen off overnight, a photo slideshow with a clock when idle (your photos from a folder or uploaded in Home Assistant), and it wakes when you walk up. |
+| 🌙 **Night mode, screensaver, motion wake** | Screen off overnight, red tint in the evening, a photo slideshow with a clock when idle (your photos from a folder or uploaded in Home Assistant), and it wakes when you walk up. |
 | 📡 **Shows up in Home Assistant** | Optional MQTT discovery: each panel becomes an HA device with its wired light, power, motion, display state, screensaver/night switches, and gestures as automation triggers. |
 | 🔆 **Smart dimming** | Brightness follows the room: from an HA light sensor if you have one, otherwise from the sun and the room's lights. |
 | 🎙️ **Home Assistant voice satellite** | Optional (`KIOSK_VOICE=1`): the panel's mic and speaker become an Assist satellite over the Wyoming protocol. Add it with HA's built-in Wyoming integration; push-to-talk or HA wake word, plus announcements. No extra packages on the panel. ([Voice](docs/MANUAL.md#29-voice-assistant-and-announcements-optional-off-by-default)) |
