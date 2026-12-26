@@ -571,6 +571,11 @@ COMMON_WORDS = {"admin", "brilliant", "brilliant_kiosk", "homeassistant", "kiosk
 HIDDEN = "**redacted**"
 PATTERNS = (
     (re.compile(r"(Bearer\s+|access_token\W+)[A-Za-z0-9._-]{20,}"), r"\1" + HIDDEN),
+    (re.compile(r"(?i)((?:token|api_?key|sig|password|secret)[=:]\s*)(?!yes\b|missing\b)[^\s\"'&,;]+"), r"\1" + HIDDEN),
+    (re.compile(r"(?<![\w-])[A-Za-z0-9_-]{32,}(?![\w-])"), HIDDEN),                           # any other key
+    # When a home is locked, armed or has visitors is nobody's business.
+    (re.compile(r"\b(lock: |alarm: |ring: (?:alarm|doorbell pressed)|security: disarm accepted).*"), r"\1 " + HIDDEN),
+    (re.compile(r"(no HA camera found for ).*"), r"\1" + HIDDEN),
     (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*"), HIDDEN),                              # a Home Assistant token
     (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"), HIDDEN),                                   # IPv4
     (re.compile(r"(?<![\w:.])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]*:){7})[0-9A-Fa-f:]{3,}(?![\w:.])"), HIDDEN),  # IPv6

@@ -54,8 +54,12 @@ BUS = {
     "wifi_peripheral": {"type": 4, "variables": {"ssid": "HomeNet"}},
 }
 JOURNAL = {
-    "ha-kiosk": "loaded light.toms_bedroom in the nursery\ncalled light.turn_on",
-    "ha-kiosk-bridge": f"mqtt broker.lan as mqttlogin / hunter2, token {TOKEN}\n10.1.2.3 fe80::1:2 at 12:30:45",
+    "ha-kiosk": "loaded light.toms_bedroom in the nursery\ncalled light.turn_on\n"
+    "ha: base=http://10.1.2.3:8123 token=yes\n"
+    "Error transferring http://10.1.2.3/api/media_player_proxy/media_player.den?token=27165070a777&cache=1",
+    "ha-kiosk-bridge": f"mqtt broker.lan as mqttlogin / hunter2, token {TOKEN}\n10.1.2.3 fe80::1:2 at 12:30:45\n"
+    "lock: garage unlocked\nring: alarm armed_away\nring: doorbell pressed: Side Gate\n"
+    "alarm: disarm requested from the panel\nring: no answer",
     "ha-kiosk-display": "awake",
     "ha-kiosk-sliders": "strip 4: Grandma Sconces -> 40",
 }
@@ -76,6 +80,11 @@ PRIVATE = (
     "123456",
     "homenet",
     "myhome.example",
+    "27165070a777",
+    "garage",
+    "armed_away",
+    "side gate",
+    "disarm requested",
 )
 
 
@@ -147,6 +156,8 @@ def test_the_report_has_loads_and_every_log_and_nothing_private(tool: types.Modu
     assert "called light.turn_on" in logs  # an action, not a name
     assert "at 12:30:45" in logs  # a time, not an address
     assert "-> 40" in logs
+    assert "token=yes" in logs  # says a token is set, not which
+    assert "ring: no answer" in logs
     assert "ha-kiosk-sliders" in report["services"]
     assert report["last_failure"] is None
 

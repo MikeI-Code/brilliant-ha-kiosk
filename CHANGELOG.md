@@ -33,7 +33,8 @@ These changes will be part of the next stable release.
 - **Bug reports with everything in them.** **Download diagnostics** on a panel's device in Home
   Assistant now also has the panel's logs (with the slider service), its wired loads, and what the
   last failed install saw, which is saved before the panel goes back to the previous version or to
-  Brilliant's own screen. Passwords, tokens, addresses and entity names are removed, and nothing is
+  Brilliant's own screen. Passwords, tokens, addresses, entity names and lock, alarm and doorbell
+  events are removed, and nothing is
   sent anywhere: you check the file and attach it to the new bug report form on GitHub. From the
   command line, `scripts/report.sh panel1` saves the same. Needs the next integration release for
   the Home Assistant part.

@@ -604,13 +604,14 @@ async def test_diagnostics_include_the_panels_own_report_scrubbed(
             f"{HOST} ws://ha.myhome.example:8123/api/websocket",
             "light.toms_bedroom: light.turn_on at 12:30:45",
             "token=abcdef123456",
+            "lock: garage unlocked",
         ],
         "last_failure": {"version": "v1.5.0", "reason": "UI never reported in", "time": 5},
     }
     entry = await loaded(hass, panel, releases)
     diag = (await get_diagnostics_for_config_entry(hass, hass_client, entry))["panel"]
     text = json.dumps(diag)
-    for private in (HOST, NODE, "myhome", "toms_bedroom", "abcdef123456"):
+    for private in (HOST, NODE, "myhome", "toms_bedroom", "abcdef123456", "garage"):
         assert private not in text, private
     assert diag["loads"]["gangbox_peripheral_0"] == {"type": 45, "variables": {"on": "1"}}
     assert diag["logs"][0].endswith("/api/websocket")
