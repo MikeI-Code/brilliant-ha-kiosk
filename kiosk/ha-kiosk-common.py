@@ -8,14 +8,14 @@ Small things every reader and publisher needs to agree on:
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
-* ``wake_screen``: wakes the display through the touchscreen, found by its name.
+* ``wake_screen``: wakes the display, as a touch would.
 
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
 ``importlib.util.spec_from_file_location("ha_kiosk_common", <dir of this script>/ha-kiosk-common.py)``.
 """
 import os
 import re
-import struct
+import subprocess
 import tempfile
 import threading
 
@@ -88,8 +88,7 @@ def touchscreen():
 
     ``synaptics_dsx`` on i.MX6 panels, ``Goodix Capacitive TouchScreen`` on the i350, where event0
     is the power key. The slider strips (``brilliant_captouch``) are another device. event0 when
-    nothing matches. find_touchscreen in ha-kiosk-display.sh follows the same rules: the display
-    service must listen on the device ``wake_screen`` writes to.
+    nothing matches. find_touchscreen in ha-kiosk-display.sh follows the same rules.
     """
     configured = read_settings().get("TOUCH_DEVICE", "")
     if configured:
@@ -110,9 +109,16 @@ def touchscreen():
 
 
 def wake_screen():
-    """Same as a touch: one harmless sync event on the touchscreen (the display manager wakes)."""
-    with open(touchscreen(), "r+b", buffering=0) as f:      # never creates a file
-        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+    """Same as a touch: signals ha-kiosk-display.sh, which wakes at once. OSError if it can't.
+
+    Not an empty sync event on the touchscreen: the kernel drops those, so no reader ever sees one.
+    Only the service's main process gets the signal: it would end the others.
+    """
+    try:
+        subprocess.run(["systemctl", "kill", "--kill-who=main", "--signal=USR1", "ha-kiosk-display.service"],
+                       check=True, capture_output=True, timeout=5)
+    except subprocess.SubprocessError as e:
+        raise OSError(f"the display service could not be signalled: {e}") from e
 
 
 # ---------- retained discovery configs ----------

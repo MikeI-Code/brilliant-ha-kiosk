@@ -6,6 +6,11 @@
 # Writes the current state to /run/ha-kiosk-display/state so the kiosk can swallow the waking touch
 # and show the screensaver. Settings come from /etc/ha-kiosk/kiosk.env.
 
+# SIGUSR1 = wake the screen, like a touch (wake_screen in ha-kiosk-common.py: doorbell pop-up, Wake
+# button). First thing here, because without the trap the signal would end this service.
+WAKE=0
+trap 'WAKE=1' USR1
+
 [ -f /etc/ha-kiosk/kiosk.env ] && . /etc/ha-kiosk/kiosk.env
 # Runtime overrides from Home Assistant (MQTT switches), written by ha-kiosk-bridge
 [ -f /var/lib/ha-kiosk/overrides.env ] && . /var/lib/ha-kiosk/overrides.env
@@ -48,7 +53,7 @@ export TZ=${TZ_LOCAL:-EST5EDT,M3.2.0,M11.1.0}
 
 BL=/sys/class/backlight/backlight_lcd
 # The touchscreen, found by its name (event0 is the power key on the i350). Same rules as
-# touchscreen() in ha-kiosk-common.py, which writes the wake event this service waits for.
+# touchscreen() in ha-kiosk-common.py.
 find_touchscreen() {
     for n in /sys/class/input/event*/device/name; do
         case "$(tr 'A-Z' 'a-z' 2>/dev/null < "$n")" in
@@ -146,8 +151,18 @@ is_night() {
     else [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]; fi
 }
 
-# Returns 0 if the touchscreen produced an event within $1 seconds.
-touched_within() { timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1; }
+# Returns 0 if the touchscreen produced an event within $1 seconds. A wake request ends the wait early
+# (not 0; see wake_requested). In the background, because the shell only handles a signal during "wait".
+touched_within() {
+    [ "$WAKE" = 0 ] || return 1
+    timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1 &
+    wait $!; touched=$?
+    if [ "$WAKE" = 1 ]; then kill $! 2>/dev/null; wait $! 2>/dev/null; fi
+    return "$touched"
+}
+
+# True once after a wake request. One that came while the screen was changing state is kept until here.
+wake_requested() { [ "$WAKE" = 1 ] && WAKE=0; }
 
 idle_state() {
     if is_night; then echo asleep
@@ -187,7 +202,7 @@ if [ "$SMART_DIM" = 1 ]; then ambient_loop & AMB_PID=$!; fi
 while true; do
     set_state awake
     if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
-    while touched_within "$hold"; do :; done        # stay awake while being used
+    while touched_within "$hold" || wake_requested; do :; done        # stay awake while being used
     cur=$(idle_state)
     [ "$cur" = photos ] && build_photos             # pick up newly synced photos
     set_state "$cur"
@@ -195,7 +210,7 @@ while true; do
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     was_on=0; brilliant_screen_on && was_on=1
     motion_at=$(motion_signal); n=0
-    while ! touched_within 2; do
+    while ! touched_within 2 && ! wake_requested; do
         now_on=0; brilliant_screen_on && now_on=1
         now_motion=$(motion_signal)
         if motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||
