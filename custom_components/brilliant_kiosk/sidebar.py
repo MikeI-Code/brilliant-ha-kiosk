@@ -1,12 +1,15 @@
 """The Brilliant Panels page in Home Assistant's sidebar: one page for all panels.
 
-The page and what it needs are in ``frontend/``. It is there while at least one panel is configured
-and enabled, also while that panel does not answer, unless it was hidden in the options of a panel.
-That choice is about the one page, so it is kept here and not in the options of the panels.
+The page and what it needs are in ``frontend/``. It is there as soon as Home Assistant knows of a
+Brilliant panel, also before one is added: then it shows the way to the first one. Home Assistant
+does not start an integration that nothing was added to, but it does start the config flow for what
+it discovers, so the flow asks for the page too. It can be hidden in the options of a panel. That
+choice is about the one page, so it is kept here and not in the options of the panels.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass
@@ -14,13 +17,7 @@ from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig  # type: ignore[attr-defined]
-from homeassistant.config_entries import (
-    SIGNAL_CONFIG_ENTRY_CHANGED,
-    ConfigEntry,
-    ConfigEntryChange,
-)
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
@@ -46,6 +43,7 @@ class _Page:
 
 
 _PAGE: HassKey[_Page] = HassKey(f"{DOMAIN}_page")
+_SETTING_UP: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_page_setting_up")
 
 
 def _version_of_the_files() -> str:
@@ -58,23 +56,18 @@ def _version_of_the_files() -> str:
 
 
 async def async_setup_page(hass: HomeAssistant) -> None:
-    """Serve the files, show the page, and keep it in step with the panels there are."""
-    store: Store[dict[str, bool]] = Store(hass, 1, f"{DOMAIN}.page")
-    chosen = (await store.async_load() or {}).get(CONF_SHOW_PAGE, True)
-    version = await hass.async_add_executor_job(_version_of_the_files)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(FILES_URL, str(FILES), cache_headers=True)]
-    )
-    hass.data[_PAGE] = _Page(store, chosen, version)
-
-    @callback
-    def changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        """A panel was added, removed, enabled or disabled (or anything else happened to it)."""
-        if entry.domain == DOMAIN:
-            hass.async_create_task(_async_update_page(hass), "brilliant_kiosk page")
-
-    async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed)
-    await _async_update_page(hass)
+    """Serve the files and show the page, once: all discovered panels ask for it at a time."""
+    async with hass.data.setdefault(_SETTING_UP, asyncio.Lock()):
+        if _PAGE in hass.data:
+            return
+        store: Store[dict[str, bool]] = Store(hass, 1, f"{DOMAIN}.page")
+        chosen = (await store.async_load() or {}).get(CONF_SHOW_PAGE, True)
+        version = await hass.async_add_executor_job(_version_of_the_files)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(FILES_URL, str(FILES), cache_headers=True)]
+        )
+        hass.data[_PAGE] = _Page(store, chosen, version)
+        await _async_update_page(hass)
 
 
 @callback
@@ -93,8 +86,7 @@ async def async_choose_page(hass: HomeAssistant, show: bool) -> None:
 
 async def _async_update_page(hass: HomeAssistant) -> None:
     page = hass.data[_PAGE]
-    panels = hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False)
-    show = page.chosen and bool(panels)
+    show = page.chosen
     if show is page.shown:
         return
     if show and frontend.async_panel_exists(hass, PAGE_PATH):

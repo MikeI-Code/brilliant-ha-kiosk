@@ -1135,7 +1135,7 @@ MANAGER = """await (async () => {
 
 
 def _manager(tmp_path: Path, steps: str, rooms: dict[str, str] | None = None) -> Any:
-    code = MANAGER % (json.dumps(rooms or {"p": "Kitchen"}), steps)
+    code = MANAGER % (json.dumps({"p": "Kitchen"} if rooms is None else rooms), steps)
     return _node(tmp_path, "brilliant-kiosk-manager", code, HOUSE)
 
 
@@ -1191,6 +1191,42 @@ def test_two_panels_of_one_room_have_an_address_each_that_opens_their_own_page(
         ["/brilliant-panels/kitchen_2", "q", "q", True],
         2,
     ]
+
+
+def test_a_page_without_panels_leads_to_the_first_one(tmp_path: Path) -> None:
+    """A panel Home Assistant ignores, or one that is disabled, was not added."""
+    got = _manager(
+        tmp_path,
+        """const entries = { mqtt: [], brilliant_kiosk: [{ source: "ignore" }, { source: "user", disabled_by: "user" }] };
+        ws["config_entries/get"] = ({ domain }) => entries[domain] ?? Promise.reject(new Error("no"));
+        const seen = [];
+        const look = async () => {
+          page.disconnectedCallback();
+          page.connectedCallback(); // back from Home Assistant's settings
+          await rest();
+          const links = find("a").map((a) => a.href).filter((path) => path.startsWith("/config"));
+          find("button").find((b) => b.className === "main").click();
+          seen.push([find("h2")[0].textContent, location.pathname, links]);
+          location.pathname = "/brilliant-panels";
+        };
+        await look();
+        entries.mqtt = [{ source: "user" }];
+        await look();
+        entries.brilliant_kiosk = [{ source: "user" }];
+        await look();
+        entries.brilliant_kiosk = undefined; // no answer
+        await look();
+        settle({ p: "Kitchen" });
+        page.hass = hass = { ...hass, entities: { ...hass.entities } }; // the panel has come
+        await rest();
+        return [seen, find("figure").length, find("h2").length];""",
+        {},
+    )
+    add = "/config/integrations/dashboard/add?domain="
+    first = ["Set up your first panel", f"{add}brilliant_kiosk"]
+    added = ["Your panel isn't here yet", "/config/integrations/integration/brilliant_kiosk"]
+    assert got[0] == [[*first, [f"{add}mqtt"]], [*first, []], [*added, []], [*first, []]]
+    assert got[1:] == [1, 0]
 
 
 def test_the_camera_opens_only_where_the_panel_allows_it(tmp_path: Path) -> None:

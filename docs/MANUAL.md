@@ -329,10 +329,16 @@ so they have no effect with the kiosk installed.
 </p>
 
 The **Brilliant Kiosk** integration ([section 2.14](#214-manage-panels-from-home-assistant-integration)) adds
-**Brilliant Panels** to Home Assistant's sidebar as soon as you add your first panel to the integration. There is
-nothing to copy or to set up. One added panel is enough: the page shows all panels that are connected over MQTT.
-Only administrators see it. If you installed the kiosk without the integration, the page is not there until you add
-a panel to it.
+**Brilliant Panels** to Home Assistant's sidebar by itself, as soon as Home Assistant finds a Brilliant panel on
+your network or over MQTT. This can take a minute after Home Assistant starts. There is nothing to copy or to set
+up, and only administrators see the page.
+
+* If you have no panels in Home Assistant yet, the page has a button that takes you to setting up the first one.
+* The page shows all panels that are connected over MQTT, also those you did not add to the integration.
+* If Home Assistant can't find your panels, for example because they are on another network, the page comes with the
+  first panel you add under **Settings → Devices & services → Add integration → Brilliant Kiosk**.
+
+What you can do there:
 
 * **All panels.** Each panel is drawn as it looks on the wall. You see what its screen is doing, and its
   camera if you turned on the live view
@@ -348,7 +354,8 @@ a panel to it.
 
 **To hide the page:** go to **Settings → Devices & services → Brilliant Kiosk**, click the cog of any panel,
 and turn off **Show Brilliant Panels in the sidebar**. This one choice counts for all your panels. Turn it on
-again in the same place.
+again in the same place. If you haven't added a panel yet, you can hide the page for yourself only: press
+and hold **Home Assistant** at the top of the sidebar, and hide the page in the list that opens.
 
 **Explanations.** Rest the mouse on a panel's setting in a list on a dashboard or on the panel's device page
 to see what it does. This comes with the page and goes when you hide it. The same text is in the

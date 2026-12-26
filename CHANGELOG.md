@@ -59,8 +59,8 @@ These changes will be part of the next stable release.
 - **Brilliant Panels, a page in Home Assistant's sidebar.** It shows every panel as it looks on the wall, with working
   light buttons and touch sliders. From there you can open a page with all of a panel's settings, and an **Appearance**
   page to change its look.
-  - The Brilliant Kiosk integration adds the page by itself once you have added a panel to the integration. It needs
-    MQTT, and only administrators see it.
+  - The Brilliant Kiosk integration adds the page by itself when Home Assistant finds a Brilliant panel. If you haven't
+    set up a panel yet, the page has a button that takes you there. It needs MQTT, and only administrators see it.
   - Don't want it? Turn off **Show Brilliant Panels in the sidebar** in the options of any panel.
 - **Themes.** Choose Default (the look you know), Black, Monochrome, Midnight, Forest, Dusk, Light, or Almond, or make
   your own. The panel changes within seconds. (`UI_THEME`, `UI_STYLE`)

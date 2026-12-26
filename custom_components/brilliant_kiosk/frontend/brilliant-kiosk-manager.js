@@ -182,6 +182,11 @@ main:not(.one)>h2::after{content:"";flex:1;height:1px;background:var(--divider-c
 .tools select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);
  border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px}
 main:not(.one)>h2:first-of-type{margin-top:4px}
+.first{max-width:460px;margin:12vh auto 0;padding:28px 32px;box-sizing:border-box;text-align:center;border-radius:12px;
+ background:var(--card-background-color);border:1px solid var(--divider-color)}
+.first h2{font-size:22px;font-weight:400;margin:0 0 8px}.first a{color:var(--primary-color)}
+.first .main{margin:12px 0 4px;padding:10px 20px;border-color:transparent;background:var(--primary-color);color:var(--text-primary-color,#fff)}
+.first .small{font-size:12.5px;margin:16px 0 0;color:var(--secondary-text-color)}
 figure{margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 figcaption{font-size:15px;font-weight:500}figcaption a{color:inherit;text-decoration:none}
 figcaption a:hover{text-decoration:underline}.model{font-weight:400;color:var(--secondary-text-color)}
@@ -302,6 +307,9 @@ const icon = (path, size) => {
   return svg;
 };
 
+/* Home Assistant's own dialog to add an integration. */
+const ADD = "/config/integrations/dashboard/add?domain=";
+
 const Base = typeof HTMLElement === "undefined" ? class {} : HTMLElement;
 
 export class BrilliantKioskManager extends Base {
@@ -319,7 +327,8 @@ export class BrilliantKioskManager extends Base {
     window.addEventListener("location-changed", this.moved);
     window.addEventListener("popstate", this.moved);
     this.timer = setInterval(() => document.hidden || this.refresh(true), PICTURE_SECS * 1000);
-    if (this.main) this.render(); // back on the page: the address may be another panel's
+    // Back on the page: the address may be another panel's, or the first panel was just added.
+    if (this.main) this.render(!Object.keys(this.panels || {}).length);
   }
 
   disconnectedCallback() {
@@ -563,8 +572,7 @@ export class BrilliantKioskManager extends Base {
   all() {
     const ids = this.ids();
     if (!ids.length) {
-      this.main.className = "";
-      this.main.replaceChildren(h("p", { textContent: "No Brilliant panel publishes its settings to Home Assistant." }));
+      this.empty();
       return;
     }
     // Everything there is, panels and screenless devices alike, in the order chosen.
@@ -607,6 +615,38 @@ export class BrilliantKioskManager extends Base {
     const wall = (list) => h("div", { className: "wall" }, ...list.map((item) => item.draw()));
     this.main.className = "";
     this.main.replaceChildren(tools, ...arranged(items, sort).flatMap(([heading, list]) => (heading ? [h("h2", { textContent: heading }), wall(list)] : [wall(list)])));
+  }
+
+  /* No panel to draw: the way to the first one, or why the one that was added is not here. */
+  async empty() {
+    const asked = (this.asked = {});
+    if (!this.main.querySelector(".first")) {
+      this.main.className = "";
+      this.main.replaceChildren(h("p", { textContent: "Loading…" }));
+    }
+    const there = async (domain) => {
+      const entries = await this._hass.callWS({ type: "config_entries/get", domain });
+      return entries.some((e) => e.source !== "ignore" && !e.disabled_by);
+    };
+    // Without an answer: as if nothing was added, which is what an empty page mostly means.
+    const [added, mqtt] = await Promise.all([there("brilliant_kiosk").catch(() => false), there("mqtt").catch(() => true)]);
+    if (asked !== this.asked || this.shown || this.ids().length) return; // something else is shown by now
+    const p = (...parts) => h("p", {}, ...parts);
+    const [title, text, button, path] = added
+      ? ["Your panel isn't here yet", "You added a panel, but it hasn't sent its settings to Home Assistant. After you install or restart the kiosk, this can take a few minutes.",
+         "Check your panels", "/config/integrations/integration/brilliant_kiosk"]
+      : ["Set up your first panel", "This page shows your Brilliant panels as they look on the wall. You can control their lights and change their settings here.",
+         "Add a panel", ADD + "brilliant_kiosk"];
+    const go = h("button", { className: "main", textContent: button });
+    go.onclick = () => this.go(path);
+    this.main.replaceChildren(
+      h("div", { className: "first" }, h("h2", { textContent: title }), p(text),
+        ...(mqtt ? [] : [p("The page also needs MQTT, which isn't set up in Home Assistant yet. ", this.link(ADD + "mqtt", "Set up MQTT"))]),
+        go,
+        h("p", { className: "small", textContent: "Don't want this page? " + (added
+          ? "Turn off “Show Brilliant Panels in the sidebar” in the options of your panel."
+          : "Press and hold “Home Assistant” at the top of the sidebar to hide it.") }))
+    );
   }
 
   /* The floor a room is on, as Home Assistant has it: {floor: its name, level} or nothing. */

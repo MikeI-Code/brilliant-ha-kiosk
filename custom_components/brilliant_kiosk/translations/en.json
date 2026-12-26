@@ -115,6 +115,7 @@
       "reauth_successful": "Re-authentication was successful",
       "reconfigure_successful": "Re-configuration was successful",
       "unique_id_mismatch": "The panel at that address is a different panel than expected: its Brilliant device id does not match.",
+      "seen_on_network": "A Brilliant panel is on your network. Add it under Add integration, or with the button on the Brilliant Panels page.",
       "kiosk_not_active": "The kiosk of this panel is not running (it was removed, switched off or failed to start), so the panel was not offered. Add it by hand under Add integration if you want to install or monitor it.",
       "unknown": "Unexpected error",
       "device_id_unavailable": "Home Assistant could not read this panel's Brilliant device id. It is what identifies the panel (the SSH host key changes when a panel is re-flashed), so the panel was not added. Brilliant's own software must be running: it restarts for a minute or two when the kiosk is switched on or off, and after a reboot. Wait a few minutes and try again."

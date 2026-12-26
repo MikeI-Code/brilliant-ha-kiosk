@@ -109,7 +109,7 @@ Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name
 
 1. **Settings, Devices & services, Brilliant Kiosk**, three-dot menu of the panel,
    **Delete**. This removes the panel's device and entities and any repair issues of that panel. The
-   *Brilliant Panels* page goes with the last panel.
+   *Brilliant Panels* page stays until you delete the integration itself and restart Home Assistant.
 2. The kiosk on the panel is **not** removed: deleting the entry only stops Home Assistant managing
    it. To remove the kiosk too, run the **Uninstall** (`ha-kiosk-setup uninstall` or
    `scripts/uninstall.sh`, see the [manual, section 8](MANUAL.md#8-maintenance)) before or after.
@@ -143,7 +143,7 @@ presents another key works the same way.
 | MQTT provider | `Built-in kiosk MQTT` (`KIOSK_MQTT=1`, the default) or `brilliant-mqtt` (`KIOSK_MQTT=kiosk`). MQTT is never switched off. Changing it writes `KIOSK_MQTT` on the panel and restarts the bridge. If that fails, a repair issue offers to try again, the integration keeps using the provider the panel actually runs (no reload for the refused one), and every poll compares the panel with the option: a disagreement (a failed change, or an edit on the panel) raises the repair, agreement clears it. |
 | brilliant-mqtt device id | Required for `brilliant-mqtt` (`MQTT_DEVICE_ID`); this panel's device is linked to that MQTT device. |
 | Manage installs | Allow installing, updating and rolling back the kiosk from Home Assistant. Off by default when brilliant-mqtt manages the panel. |
-| Show Brilliant Panels in the sidebar | On by default. Adds the [*Brilliant Panels* page](MANUAL.md#brilliant-panels-pages) for administrators. There is one page for all panels, so changing this for one panel changes it for all. Nothing on the panels changes. |
+| Show Brilliant Panels in the sidebar | On by default. The [*Brilliant Panels* page](MANUAL.md#brilliant-panels-pages) for administrators. It comes by itself, also before you add a panel. There is one page for all panels, so changing this for one panel changes it for all. Nothing on the panels changes. |
 
 The **Release channel** select entity (stable or nightly) chooses which releases the update
 entity offers and whether a nightly may be installed (see [Data update](#data-update)). On first

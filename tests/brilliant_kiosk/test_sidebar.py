@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -16,8 +18,15 @@ from custom_components.brilliant_kiosk.const import (
     PROVIDER_BRILLIANT_MQTT,
 )
 from homeassistant.components import frontend, panel_custom
-from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryDisabler, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_MQTT,
+    SOURCE_ZEROCONF,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from pybrilliantkiosk import CannotConnect
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
@@ -140,52 +149,79 @@ async def test_hiding_the_page_changes_nothing_on_or_about_any_panel(
     panel.set_env.assert_not_awaited()
 
 
-async def test_a_panel_that_does_not_answer_takes_the_page_away_when_it_is_disabled(
-    hass: HomeAssistant, panel: MagicMock
-) -> None:
-    panel.poll_error = CannotConnect("down")
-    entry = make_entry()
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    assert page(hass)
-    await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
-    await hass.async_block_till_done()
-    assert page(hass) is None
-
-
-async def test_a_discovered_panel_that_is_ignored_does_not_count(hass: HomeAssistant) -> None:
-    another("hall", source=SOURCE_IGNORE).add_to_hass(hass)
+async def test_the_page_stays_when_the_last_panel_goes(hass: HomeAssistant) -> None:
+    """It then shows the way to the first one again."""
     entry = make_entry()
     await setup_entry(hass, entry)
-    assert page(hass)
+    shown = page(hass)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
-    assert page(hass) is None
+    assert page(hass) is shown
 
 
-async def test_a_reload_leaves_the_page_and_the_last_panel_takes_it_away(
+async def seen(hass: HomeAssistant, number: int) -> str:
+    """A panel announces itself on the network; returns what Home Assistant makes of it."""
+    address = IPv4Address(f"192.168.1.{number}")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=ZeroconfServiceInfo(
+            ip_address=address,
+            ip_addresses=[address],
+            port=5455,
+            hostname=f"panel{number}.local.",
+            type="_brilliant._tcp.local.",
+            name=f"panel{number}._brilliant._tcp.local.",
+            properties={},
+        ),
+    )
+    return str(result["reason"])
+
+
+async def test_panels_seen_on_the_network_bring_the_page_before_one_is_added(
     hass: HomeAssistant,
 ) -> None:
-    first, second = make_entry(), another("hall")
-    await setup_entry(hass, first)
+    """All at a time, as when Home Assistant starts: one page, and no panel is offered."""
+    assert await asyncio.gather(*(seen(hass, n) for n in range(10, 19))) == ["seen_on_network"] * 9
     shown = page(hass)
-    await hass.config_entries.async_reload(first.entry_id)
-    await hass.async_block_till_done()
+    assert shown is not None
+    assert everywhere(hass) == EXTRA
+    assert not hass.config_entries.flow.async_progress()
+    entry = make_entry()
+    await setup_entry(hass, entry)  # the first one is added: the same page
     assert page(hass) is shown
-    await setup_entry(hass, second)
-    await hass.config_entries.async_remove(first.entry_id)
-    await hass.async_block_till_done()
-    assert page(hass) is shown
-    await hass.config_entries.async_set_disabled_by(second.entry_id, ConfigEntryDisabler.USER)
-    await hass.async_block_till_done()
+    assert await choose(hass, entry, show=False) is True
     assert page(hass) is None
-    await hass.config_entries.async_set_disabled_by(second.entry_id, None)
-    await hass.async_block_till_done()
+    assert await seen(hass, 10) == "seen_on_network"  # it says so every now and then
+    assert page(hass) is None
+
+
+async def test_a_panel_heard_over_mqtt_brings_the_page_before_one_is_added(
+    hass: HomeAssistant,
+) -> None:
+    await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=MqttServiceInfo(
+            topic="brilliant_kiosk/brilliant_hall/kiosk_state",
+            payload="active",
+            qos=0,
+            retain=True,
+            subscribed_topic="x",
+            timestamp=0.0,
+        ),
+    )
     assert page(hass)
-    await hass.config_entries.async_remove(second.entry_id)
-    await hass.async_block_till_done()
+
+
+async def test_a_hidden_page_stays_hidden_when_a_panel_is_seen(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    hass_storage["brilliant_kiosk.page"] = {"version": 1, "data": {"show_page": False}}
+    await seen(hass, 10)
     assert page(hass) is None
-    assert everywhere(hass) == set()
 
 
 async def test_a_page_of_that_address_from_configuration_yaml_is_left_alone(

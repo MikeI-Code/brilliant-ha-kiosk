@@ -35,6 +35,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from pybrilliantkiosk import (
     AuthFailed,
     CannotConnect,
@@ -87,7 +88,7 @@ from .const import (
 )
 from .errors import InstallRefused
 from .install import async_fetch_bundle
-from .sidebar import async_choose_page, async_page_chosen
+from .sidebar import async_choose_page, async_page_chosen, async_setup_page
 
 _LOGGER = logging.getLogger(__name__)
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -373,6 +374,7 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         switched off or fails to start: a stale message must not make a panel pop up as new, and
         such a panel is added by hand (the flow can install the kiosk on it then).
         """
+        await async_setup_page(self.hass)
         parts = discovery_info.topic.split("/")
         if len(parts) < 3 or not parts[1]:
             return self.async_abort(reason="unknown")
@@ -385,6 +387,15 @@ class BrilliantKioskConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered_node = parts[1]
         self.context["title_placeholders"] = {"name": parts[1]}
         return await self.async_step_user()
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A Brilliant panel is on the network, with or without the kiosk: show the page.
+
+        Brilliant's own software announces it. The panel is not offered here: without the kiosk
+        nobody can say yet whether its owner opened SSH, and with it MQTT offers it by its room.
+        """
+        await async_setup_page(self.hass)
+        return self.async_abort(reason="seen_on_network")
 
     async def _async_discovery_message(self, discovery_info: MqttServiceInfo) -> ConfigFlowResult:
         """A kiosk's retained ``<base>/<node>/discovery``: JSON with state, host, id and room.
