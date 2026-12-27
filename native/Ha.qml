@@ -24,10 +24,20 @@ Item {
     signal lovelaceUpdated(string urlPath)   // a dashboard was saved in HA
     signal callFailed(int id, string message) // a service call was rejected by HA
 
+    // Qt keeps about 25 KB of every XMLHttpRequest that failed until it is aborted, also after it has
+    // ended. So every request goes through one of these two.
     function readUrl(url) {
-        var x = new XMLHttpRequest();
-        try { x.open("GET", url, false); x.send(); return (x.status === 200 || x.status === 0) ? x.responseText : ""; }
-        catch (e) { return ""; }
+        var x = new XMLHttpRequest(), text = "";
+        try { x.open("GET", url, false); x.send(); if (x.status === 200 || x.status === 0) text = x.responseText; }
+        catch (e) {}
+        x.abort();
+        return text;
+    }
+    // For onreadystatechange: has the answer come? A failed one is let go once the caller has read it.
+    function answered(x) {
+        if (x.readyState !== XMLHttpRequest.DONE) return false;
+        if (x.status !== 200) Qt.callLater(function () { x.abort(); });
+        return true;
     }
     function readFile(path) { return readUrl("file://" + path); }
 
@@ -109,7 +119,7 @@ Item {
         if (url) {
             var x = new XMLHttpRequest();
             x.onreadystatechange = function () {
-                if (x.readyState === XMLHttpRequest.DONE && x.status !== 200) _warm[entityId] = "";  // expired: re-ask
+                if (answered(x) && x.status !== 200) _warm[entityId] = "";  // expired: re-ask
             };
             x.open("GET", baseUrl + url); x.send();
             return;

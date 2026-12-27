@@ -9,7 +9,12 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Nothing yet.
+### Fixed
+- **The screen no longer uses more and more of the panel's memory.** Qt keeps some memory for every
+  request that fails, and the screen kept making requests that could not work. A plug-in panel, which
+  has no wired load, asked for one every 3 seconds and lost 30 to 40 MB an hour. All panels also kept
+  looking for files that were not there. The screen now asks only for what the panel has, and clears
+  any other request that fails.
 
 ## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
 

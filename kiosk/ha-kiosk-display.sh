@@ -79,6 +79,9 @@ raw_level() {   # raw_level <0-15>: this panel's raw backlight value; any level 
 }
 STATE_DIR=/run/ha-kiosk-display
 mkdir -p "$STATE_DIR"
+# The UI keeps reading these, and Qt loses a little memory each time a file is not there.
+# "true", because a failed redirection on ":" would end this script.
+for f in "$STATE_DIR/page" /var/lib/ha-kiosk/overrides.env; do [ -e "$f" ] || true > "$f"; done 2>/dev/null
 
 # Screensaver playlist (see the photo sources above). The Brilliant cache has no file extensions.
 list_images() {   # list_images <dir>... : JPEG/PNG files, detected by content
