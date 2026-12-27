@@ -13,7 +13,8 @@ Nothing yet.
 
 ## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
 
-Updating is recommended for everyone: it includes security fixes.
+Updating is recommended for everyone: it includes security fixes. The Brilliant Kiosk
+integration v0.5.10 installs it.
 
 ### Added
 - **Support for the i350 panels** ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)):

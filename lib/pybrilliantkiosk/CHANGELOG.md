@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- `DOORBELL_LOCKS` is a known setting (kiosk v1.7.7).
+
 ## 0.1.10
 
 - `Panel.set_env()` with a `SLIDER_*` setting starts, restarts or stops the slider service to match.
