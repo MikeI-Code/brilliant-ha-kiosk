@@ -9,11 +9,17 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+Nothing yet.
+
+## [v1.7.6](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.6) — 2026-12-26 — Doorbells and Wake light the screen
+
+The Brilliant Kiosk integration v0.5.9 installs it.
+
 ### Fixed
 - **A doorbell press and the Wake screen button now wake the screen.** They sent the touchscreen
   an empty event, which the kernel drops, so a dark panel stayed dark and the photo screensaver
   stayed on. Touch and motion were not affected. The screen lights up within about 3 seconds. Thanks to
-  @jamescobalt for finding it, and that a first nightly fix only worked once
+  @jamescobalt for finding it and for testing the fix
   ([#37](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/37)).
 
 ## [v1.7.5](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.5) — 2026-12-26 — i350 safety, sliders from Home Assistant
