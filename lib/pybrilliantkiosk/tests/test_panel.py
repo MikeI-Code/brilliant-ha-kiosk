@@ -505,6 +505,7 @@ async def test_health_one_round_trip(net: Net):
         "ha-kiosk-voice.service",
         "ha-kiosk-intercom.service",
         "ha-kiosk-capture.service",
+        "ha-kiosk-sliders.service",
     ):
         assert f"systemctl is-active {unit}" in script
     for path in ("/proc/uptime", "/proc/loadavg", "/proc/meminfo", "/etc/ha-kiosk/VERSION"):
@@ -625,6 +626,37 @@ async def test_set_env_restart_and_noop(net: Net):
     assert await panel.set_env({"DAY_LEVEL": "1"}, restart=True) == ("DAY_LEVEL",)
     assert calls[-1][0] == "systemctl restart ha-kiosk.service"
     assert await panel.set_env({}, ["NOT_PRESENT"]) == ()
+
+
+@pytest.mark.parametrize(
+    ("base", "active", "expected"),
+    [
+        ('SLIDER_TARGET_1="Lamp"\n', True, ["enable", "is-active", "restart"]),
+        ('SLIDER_TARGET_1="Lamp"\n', False, ["enable", "is-active"]),
+        ('SLIDER_TARGET_1=""\nSLIDER_OVERLAY="0"\n', True, ["disable"]),
+    ],
+    ids=["target", "kiosk stopped", "no target"],
+)
+async def test_set_env_applies_slider_settings(
+    net: Net, tmp_path: Any, base: str, active: bool, expected: list[str]
+):
+    calls: list[tuple[str, Any]] = []
+    net.conn.handler = env_handler(base=base, running=base, calls=calls)
+    await Panel("h").set_env({"DAY_LEVEL": "9"})
+    assert not any("ha-kiosk-sliders" in c for c, _ in calls)  # only for slider settings
+    # The same value again also applies it: the service may have been left off by an older version.
+    await Panel("h").set_env({"SLIDER_TARGET_1": "Lamp" if "Lamp" in base else ""})
+    command = calls[-1][0]
+    unit = "/etc/systemd/system/ha-kiosk-sliders.service"
+    assert command.startswith(f"[ ! -f {unit} ] || ")
+    fake = (
+        f'systemctl() {{ echo "$1" >> calls; [ "$1" != is-active ] || {str(active).lower()}; }}; '
+    )
+    sh_run(fake + command, tmp_path)  # a kiosk release without the service: nothing happens
+    assert not (tmp_path / "calls").exists()
+    (tmp_path / "unit").touch()
+    sh_run(fake + command.replace(unit, "unit"), tmp_path)
+    assert (tmp_path / "calls").read_text().split() == expected
 
 
 async def test_set_env_compares_against_the_effective_view(net: Net):

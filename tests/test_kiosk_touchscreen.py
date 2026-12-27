@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import re
-import struct
 import subprocess
 import types
 from pathlib import Path
@@ -89,18 +88,139 @@ def test_touch_device_setting_wins(common: types.ModuleType, tmp_path: Path) -> 
     assert _shell(tmp_path, 'echo "$TOUCH"', before) == "/dev/input/event5"
 
 
-def test_wake_writes_one_sync_event_and_never_creates_the_device(
-    common: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_wake_signals_only_the_main_process_of_the_display_service(
+    common: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _devices(tmp_path, I350)
-    dev = tmp_path / "dev"
-    dev.mkdir()
-    monkeypatch.setattr(common, "DEV_INPUT", str(dev))
-    with pytest.raises(FileNotFoundError):
-        common.wake_screen()
-    (dev / "event1").touch()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(common.subprocess, "run", lambda cmd, **_: calls.append(cmd))
     common.wake_screen()
-    assert (dev / "event1").read_bytes() == bytes(struct.calcsize("llHHi"))
+    unit = "ha-kiosk-display.service"
+    assert calls == [["systemctl", "kill", "--kill-who=main", "--signal=USR1", unit]]
+    service = (ROOT / "systemd" / unit).read_text(encoding="utf-8")
+    assert "ExecStart=/bin/sh /etc/ha-kiosk/ha-kiosk-display.sh" in service  # the main process
+
+
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.CalledProcessError(1, "systemctl"), subprocess.TimeoutExpired("systemctl", 5)],
+)
+def test_a_failed_wake_is_an_oserror(
+    common: types.ModuleType, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def run(*_: object, **__: object) -> None:
+        raise error
+
+    monkeypatch.setattr(common.subprocess, "run", run)
+    with pytest.raises(OSError, match="could not be signalled"):
+        common.wake_screen()
+
+
+def _part(start: str, end: str) -> str:
+    return DISPLAY[DISPLAY.index(start) : DISPLAY.index(end)]
+
+
+TRAP = _part("WAKE=0\n", "\n[ -f /etc/ha-kiosk/kiosk.env ]")
+WAITS = _part("touched_within() {", "idle_state() {")
+MAIN_LOOP = DISPLAY[DISPLAY.index("while true; do\n    set_state awake") :]
+
+
+# The panel's sh is bash.
+SHELLS = pytest.mark.parametrize("shell", ["sh", "bash --posix"])
+
+
+def _sh(shell: str, script: str) -> list[str]:
+    r = subprocess.run(  # noqa: S603
+        [*shell.split(), "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    assert r.stderr == ""
+    return r.stdout.split()
+
+
+def _touch_device(tmp_path: Path) -> str:
+    fifo = f"{tmp_path}/touch"
+    return f"mkfifo '{fifo}'; exec 4<>'{fifo}'; TOUCH='{fifo}'; EVENT_BYTES=16\n"
+
+
+@SHELLS
+def test_a_signal_ends_a_long_wait_at_once_and_leaves_no_reader_behind(
+    tmp_path: Path, shell: str
+) -> None:
+    script = """
+(sleep 1; kill -USR1 $$) &
+start=$(date +%s)
+touched_within 50 && echo touched
+[ $(( $(date +%s) - start )) -lt 25 ] && echo early
+wake_requested && echo wake
+wake_requested || echo once
+[ -s "$PIDS" ] || echo no reader seen
+kill -0 "$(cat "$PIDS")" 2>/dev/null && echo reader left
+printf 0123456789abcdef >&4
+touched_within 50 && echo touched
+touched_within 1 || echo untouched
+"""
+    # Notes the reader's process id, then becomes it.
+    head = f"""PIDS='{tmp_path}/pid'; export PIDS; mkdir '{tmp_path}/bin'
+printf '#!/bin/sh\\necho $$ > "$PIDS"; PATH=${{PATH#*:}}; exec head "$@"\\n' > '{tmp_path}/bin/head'
+chmod +x '{tmp_path}/bin/head'; PATH="{tmp_path}/bin:$PATH"
+"""
+    out = _sh(shell, TRAP + _touch_device(tmp_path) + head + WAITS + script)
+    assert out == ["early", "wake", "once", "touched", "untouched"]
+
+
+STUBS = """
+NIGHT_WAKE_SECS=180; IDLE_DIM_SECS=300
+timeout() {  # stands in for the touchscreen's reader: the next scripted wait
+    printf '%s:' "$1"
+    read -r what <&3 || { kill -TERM $$; exit 1; }
+    echo "$what"
+    case "$what" in touch) return 0 ;; signal) kill -USR1 $$; exec sleep 20 >/dev/null ;; esac
+    return 124
+}
+set_state() {
+    echo "$1"
+    if [ "$1" != awake ] && [ "$GOING_IDLE" = 1 ]; then GOING_IDLE=0; kill -USR1 $$; fi
+}
+is_night() { [ "$NIGHT" = 1 ]; }
+idle_state() { if is_night; then echo asleep; else echo photos; fi; }
+build_photos() { :; }
+brilliant_screen_on() { return 1; }
+motion_signal() { echo 0; }
+motion_wake_allowed() { return 1; }
+trap 'exit 0' TERM
+"""
+
+
+@SHELLS
+@pytest.mark.parametrize(
+    ("waits", "night", "going_idle", "expected"),
+    [
+        ("touch none none", 0, 0, "awake 300:touch 300:none photos 2:none 2:"),
+        ("none signal none", 0, 0, "awake 300:none photos 2:signal awake 300:none photos 2:"),
+        ("none signal none", 1, 0, "awake 180:none asleep 2:signal awake 180:none asleep 2:"),
+        ("signal none none", 0, 0, "awake 300:signal 300:none photos 2:none 2:"),
+        ("none none", 0, 1, "awake 300:none photos awake 300:none photos 2:"),
+    ],
+    ids=["touch", "screensaver", "night", "already awake", "while going idle"],
+)
+def test_the_display_service_wakes_on_a_signal(
+    tmp_path: Path, shell: str, waits: str, night: int, going_idle: int, expected: str
+) -> None:
+    """The real trap, waits and main loop, with real signals and scripted touches."""
+    (tmp_path / "waits").write_text(waits.replace(" ", "\n") + "\n", encoding="utf-8")
+    setup = f"NIGHT={night}; GOING_IDLE={going_idle}; EVENT_BYTES=16; TOUCH=x\n"
+    # The stub's output is wanted, so its redirection to /dev/null goes.
+    waits_code = WAITS.replace(">/dev/null 2>&1 &", "&")
+    script = f"{TRAP}{setup}exec 3< '{tmp_path}/waits'\n{STUBS}{waits_code}{MAIN_LOOP}"
+    assert _sh(shell, script) == expected.split()
+
+
+def test_the_signal_is_handled_before_anything_else_runs() -> None:
+    code = [line for line in DISPLAY.splitlines() if line and not line.startswith("#")]
+    assert code[:2] == ["WAKE=0", "trap 'WAKE=1' USR1"]
 
 
 @pytest.mark.parametrize(("machine", "size"), [("armv7l", "16"), ("aarch64", "24"), ("", "16")])

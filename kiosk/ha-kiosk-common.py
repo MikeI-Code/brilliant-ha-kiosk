@@ -8,7 +8,7 @@ Small things every reader and publisher needs to agree on:
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
-* ``wake_screen``: wakes the display through the touchscreen, found by its name.
+* ``wake_screen``: wakes the display, as a touch would.
 * The backlight's scale: 0-15 on the i.MX6, 0-1023 on the i350. Every *_LEVEL setting is 0-15.
 
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
@@ -16,10 +16,9 @@ Python 3.10 compatible (the panel's Python). Load it by path, like the other kio
 """
 import os
 import re
-import struct
+import subprocess
 import tempfile
 import threading
-import time
 
 try:
     import fcntl
@@ -90,8 +89,7 @@ def touchscreen():
 
     ``synaptics_dsx`` on i.MX6 panels, ``Goodix Capacitive TouchScreen`` on the i350, where event0
     is the power key. The slider strips (``brilliant_captouch``) are another device. event0 when
-    nothing matches. find_touchscreen in ha-kiosk-display.sh follows the same rules: the display
-    service must listen on the device ``wake_screen`` writes to.
+    nothing matches. find_touchscreen in ha-kiosk-display.sh follows the same rules.
     """
     configured = read_settings().get("TOUCH_DEVICE", "")
     if configured:
@@ -111,23 +109,17 @@ def touchscreen():
     return DEV_INPUT + "/event0"
 
 
-WAKE_FILE = "/run/ha-kiosk-display/wake"
-
-
 def wake_screen():
-    """Same as a touch: one harmless sync event on the touchscreen (the display manager wakes).
+    """Same as a touch: signals ha-kiosk-display.sh, which wakes at once. OSError if it can't.
 
-    On the i350 (kernel 5.15.42) no reader ever sees that event, so there a file is rewritten
-    instead, which ha-kiosk-display.sh looks at every 2 s. It is replaced whole, so the display
-    service never reads a half-written one.
+    Not an empty sync event on the touchscreen: the kernel drops those, so no reader ever sees one.
+    Only the service's main process gets the signal: it would end the others.
     """
-    if os.uname().machine == "aarch64":
-        with open(WAKE_FILE + ".tmp", "w", encoding="utf-8") as f:
-            f.write(f"{time.time_ns()}\n")
-        os.replace(WAKE_FILE + ".tmp", WAKE_FILE)
-        return
-    with open(touchscreen(), "r+b", buffering=0) as f:      # never creates a file
-        f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
+    try:
+        subprocess.run(["systemctl", "kill", "--kill-who=main", "--signal=USR1", "ha-kiosk-display.service"],
+                       check=True, capture_output=True, timeout=5)
+    except subprocess.SubprocessError as e:
+        raise OSError(f"the display service could not be signalled: {e}") from e
 
 
 # ---------- backlight ----------
@@ -159,6 +151,16 @@ def raw_to_level(raw, maximum):
 # ---------- retained discovery configs ----------
 DISCOVERY_TOPICS = "/var/lib/ha-kiosk/mqtt-discovery-topics"
 _TOPIC = re.compile(r"[^\s#+\x00-\x1f\x7f]+/config")
+
+
+def level_max(variables):
+    """The top of a wired load's `intensity` scale, from its {variable: value}. Loads that report
+    `max_intensity_value` use that (1000). Older ones without it use 0-100; a level above 100 there
+    can only be the 0-1000 scale."""
+    top = int(variables.get("max_intensity_value") or 0)
+    if top > 0:
+        return top
+    return 1000 if int(variables.get("intensity") or 0) > 100 else 100
 
 
 def valid_topic(topic):

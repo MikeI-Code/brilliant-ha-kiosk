@@ -17,6 +17,7 @@ UNITS: tuple[str, ...] = (
     "ha-kiosk-voice.service",
     "ha-kiosk-intercom.service",
     "ha-kiosk-capture.service",
+    "ha-kiosk-sliders.service",
 )
 
 ENV_PATH = "/etc/ha-kiosk/kiosk.env"

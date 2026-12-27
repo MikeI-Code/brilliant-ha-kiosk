@@ -6,6 +6,11 @@
 # Writes the current state to /run/ha-kiosk-display/state so the kiosk can swallow the waking touch
 # and show the screensaver. Settings come from /etc/ha-kiosk/kiosk.env.
 
+# SIGUSR1 = wake the screen, like a touch (wake_screen in ha-kiosk-common.py: doorbell pop-up, Wake
+# button). First thing here, because without the trap the signal would end this service.
+WAKE=0
+trap 'WAKE=1' USR1
+
 [ -f /etc/ha-kiosk/kiosk.env ] && . /etc/ha-kiosk/kiosk.env
 # Runtime overrides from Home Assistant (MQTT switches), written by ha-kiosk-bridge
 [ -f /var/lib/ha-kiosk/overrides.env ] && . /var/lib/ha-kiosk/overrides.env
@@ -48,7 +53,7 @@ export TZ=${TZ_LOCAL:-EST5EDT,M3.2.0,M11.1.0}
 
 BL=/sys/class/backlight/backlight_lcd
 # The touchscreen, found by its name (event0 is the power key on the i350). Same rules as
-# touchscreen() in ha-kiosk-common.py, which writes the wake event this service waits for.
+# touchscreen() in ha-kiosk-common.py.
 find_touchscreen() {
     for n in /sys/class/input/event*/device/name; do
         case "$(tr 'A-Z' 'a-z' 2>/dev/null < "$n")" in
@@ -158,17 +163,18 @@ is_night() {
     else [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]; fi
 }
 
-# Returns 0 if the touchscreen produced an event within $1 seconds.
-touched_within() { timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1; }
-
-# i350 only: wake_screen() in ha-kiosk-common.py rewrites this file, because no reader there ever
-# sees the empty touch event it sends on an i.MX6. True once for every request.
-WAKE_SEEN=$(cat "$STATE_DIR/wake" 2>/dev/null)
-wake_requested() {
-    now_wake=$(cat "$STATE_DIR/wake" 2>/dev/null)
-    [ "$now_wake" != "$WAKE_SEEN" ] || return 1
-    WAKE_SEEN=$now_wake
+# Returns 0 if the touchscreen produced an event within $1 seconds. A wake request ends the wait early
+# (not 0; see wake_requested). In the background, because the shell only handles a signal during "wait".
+touched_within() {
+    [ "$WAKE" = 0 ] || return 1
+    timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1 &
+    wait $!; touched=$?
+    if [ "$WAKE" = 1 ]; then kill $! 2>/dev/null; wait $! 2>/dev/null; fi
+    return "$touched"
 }
+
+# True once after a wake request. One that came while the screen was changing state is kept until here.
+wake_requested() { [ "$WAKE" = 1 ] && WAKE=0; }
 
 idle_state() {
     if is_night; then echo asleep

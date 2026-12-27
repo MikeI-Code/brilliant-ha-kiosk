@@ -301,8 +301,8 @@ docs/          Manual, hardware and service notes, screenshots
 ## Compatibility
 
 Tested on Brilliant Control panels (single-gang, no physical slider) running Brilliant OS
-**v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**, and on the newer
-i350 panels (two and three gangs) running v26.12.02.1; the camera is not supported there yet. Other Brilliant
+**v26.10.21.1** (Yocto kirkstone, kernel 5.15) with **Home Assistant 2026.10**, and on a
+two-gang i350 panel (the newer model) running v26.12.02.1; the camera is not supported there yet. Other Brilliant
 models and firmware versions may differ; see the manual's troubleshooting section.
 
 ## Credits

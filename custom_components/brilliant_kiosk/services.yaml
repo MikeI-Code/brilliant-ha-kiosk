@@ -53,6 +53,7 @@ logs:
             - ha-kiosk-voice.service
             - ha-kiosk-intercom.service
             - ha-kiosk-capture.service
+            - ha-kiosk-sliders.service
     lines:
       default: 100
       selector:

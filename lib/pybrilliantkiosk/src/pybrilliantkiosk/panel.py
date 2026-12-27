@@ -956,7 +956,8 @@ class Panel:
         in), and every override for a key passed in ``changes`` or ``delete`` is purged, as
         ``--config`` does. Returns the keys whose effective value changed; when neither the
         effective values nor the overrides need to change nothing is written. ``restart``
-        restarts ``ha-kiosk.service`` after a write.
+        restarts ``ha-kiosk.service`` after a write. Passing a ``SLIDER_*`` setting also starts,
+        restarts or stops the slider service, with or without ``restart``.
 
         Optimistic concurrency: the hash of each copy as it was read is checked by the panel-side
         script, under the lock, before anything is written. If either file changed meanwhile
@@ -982,7 +983,26 @@ class Panel:
         _, changed = await self._edit(changes, delete)
         if restart and changed:
             await self.restart("ha-kiosk")
+        if any(key.startswith("SLIDER_") for key in (*changes, *delete)):
+            await self._apply_sliders()
         return changed
+
+    async def _apply_sliders(self) -> None:
+        """Switch the slider service on or off to match ``SLIDER_TARGET_<n>``, as an install does.
+
+        It reads its settings only when it starts. A kiosk release without the service is left
+        alone, and it is not started while the kiosk is stopped: that would start the kiosk too.
+        """
+        settings = await self.get_settings(mask_secrets=False)
+        wanted = any(k.startswith("SLIDER_TARGET_") and v for k, v in settings.items())
+        unit = "ha-kiosk-sliders.service"
+        apply = (
+            f"systemctl enable {unit} && {{ ! systemctl is-active --quiet ha-kiosk.service "
+            f"|| systemctl restart {unit}; }}"
+            if wanted
+            else f"systemctl disable --now {unit}"
+        )
+        await self._run(f"[ ! -f /etc/systemd/system/{unit} ] || {{ {apply}; }}")
 
     async def _edit(
         self, changes: Mapping[str, str], delete: tuple[str, ...]

@@ -178,6 +178,9 @@
       },
       "ha_kiosk_capture": {
         "name": "Capture service"
+      },
+      "ha_kiosk_sliders": {
+        "name": "Slider service"
       }
     },
     "button": {

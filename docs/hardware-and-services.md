@@ -20,8 +20,7 @@ As read on Brilliant OS v26.12.02.1 (kernel 5.15.42-mtk):
 | H.264 decoder | `imxvpudec_h264` | `v4l2h264dec`, then `v4l2convert` |
 | Camera | `/dev/video0` | `/dev/video0` behind a media-controller pipeline (not supported by Capture yet) |
 
-An empty sync event written to the i350's touchscreen reaches no reader, so the kiosk wakes the
-screen there with `/run/ha-kiosk-display/wake`. The rest of this page describes the i.MX6 panels.
+The rest of this page describes the i.MX6 panels.
 
 The original survey is in [device-survey.md](device-survey.md); measurements are in
 [resource-utilization-and-optimizations.md](resource-utilization-and-optimizations.md).
@@ -79,7 +78,7 @@ directly: it watches Brilliant's own screen-on decision through the shadow backl
   bound ("waiting for supplier") and `hardware_peripheral` reports `num_cap_touch_sliders = 0`.
   Dimming is done on the touchscreen (Synaptics DSX, 720×1280, **10 touch points**).
 * **Wired load** (`gangbox_peripheral_0`; more gangboxes appear as `gangbox_peripheral_N`): `on`,
-  `intensity` (0–1000; 0 to `max_intensity_value`, 1000 when absent; missing on some on/off loads, #31), `power` (**deciwatts**,
+  `intensity` (0 to `max_intensity_value`, normally 1000; some versions may lack that variable and use 0–100; missing on some on/off loads, #31), `power` (**deciwatts**,
   read-only: a 24 W load read 134 at about 60 % and 172 higher up, i.e. 13.4 W and 17.2 W;
   Brilliant pushes changes only above a threshold), `temperature`, `dimmable`,
   `minimum_dim_level`, `maximum_dim_level`, `dimming_edge`, `min_dim_level_calibration_status`

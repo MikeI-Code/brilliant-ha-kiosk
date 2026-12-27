@@ -23,7 +23,7 @@ import time
 import slider_overlay
 from slider_output import GestureOutput, LiveOutput
 
-# Input slot -> strip number. Slots 1-3 are confirmed on real panels; 4 (four-gang) is assumed.
+# Input slot -> strip number. All four are confirmed on real panels.
 DEFAULT_SLOTS = {1: 1, 2: 2, 3: 3, 4: 4}
 
 # The kernel's input_event in this panel's own layout: 16 bytes on the 32-bit i.MX6, 24 on the

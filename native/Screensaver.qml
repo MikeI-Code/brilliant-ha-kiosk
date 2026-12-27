@@ -106,7 +106,7 @@ Rectangle {
     }
     Column {
         anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
-        Label { size: 64; font.weight: Font.Light; color: "white"
+        Label { size: 64; font.weight: Theme.clockWeight; color: "white"
                 text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
         Label { size: 16; color: "#e0e0e0"; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
     }
@@ -118,7 +118,7 @@ Rectangle {
             anchors.right: parent.right; spacing: 8 * Theme.u
             Icon { size: 44; color: "white"; anchors.verticalCenter: parent.verticalCenter
                    name: ss.w ? (ss.condIcon[ss.w.state] || "weather-cloudy") : "weather-cloudy" }
-            Label { size: 48; font.weight: Font.Light; color: "white"
+            Label { size: 48; font.weight: Theme.clockWeight; color: "white"
                     text: ss.w && ss.w.attributes.temperature !== undefined ? Math.round(ss.w.attributes.temperature) + "°" : "" }
         }
         Label { anchors.right: parent.right; size: 16; color: "#e0e0e0"

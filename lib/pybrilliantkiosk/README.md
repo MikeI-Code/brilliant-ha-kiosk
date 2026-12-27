@@ -9,7 +9,7 @@ panel; the Home Assistant integration builds on it.
 * `mypy --strict` clean, ships `py.typed`
 * Python 3.13 or newer; published to PyPI by CI with trusted publishing from the tag
   `pybrilliantkiosk-v<version>` (`pip install pybrilliantkiosk`)
-* Settings validation follows the kiosk: 0.1.9 accepts everything kiosk v1.7.4 reads, including
+* Settings validation follows the kiosk: 0.1.10 accepts everything kiosk v1.7.5 reads, including
   `TEXT_SCALE` and `TAB_LABELS` (see the [changelog](https://github.com/MikeI-Code/brilliant-ha-kiosk/blob/main/lib/pybrilliantkiosk/CHANGELOG.md))
 
 ```python

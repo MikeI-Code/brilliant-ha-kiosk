@@ -9,24 +9,53 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Available in the newest [nightly prerelease](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases?q=nightly&expanded=true).
-These changes will be part of the next stable release.
-
 ### Added
-- **Integration 0.5.7: Check for updates button** on each panel's device in Home Assistant. It looks for
-  new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
-  of the integration too. It installs nothing.
 - **Support for the i350 panels** ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)):
   the newer, 64-bit MediaTek ones. The kiosk's screen, backlight levels, screen wake, touch sliders,
   and live doorbell video now work there. Not yet on an i350: camera snapshots and video clips, and
   the SSH guard's optional `dropbear` fallback. Nothing changes on the i.MX6 panels.
 
 ### Changed
-- **The touchscreen is found by its name** instead of always being `/dev/input/event0`, and
-  `TOUCH_DEVICE` now also applies to waking the screen for motion, doorbells and Home Assistant.
-  Touches are also read correctly on a 64-bit panel.
 - **The installer checks that Brilliant's message bus stays up** after it restarted it, before it
   switches off Brilliant's own UI. If it doesn't, the installer undoes its change and stops.
+
+### Fixed
+- **A doorbell press and the Wake screen button now wake the screen.** They sent the touchscreen
+  an empty event, which the kernel drops, so a dark panel stayed dark and the photo screensaver
+  stayed on. Touch and motion were not affected. Thanks to @jamescobalt for finding it
+  ([#37](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/37)).
+
+## [v1.7.5](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.5) — 2026-12-26 — i350 safety, sliders from Home Assistant
+
+The Brilliant Kiosk integration v0.5.8 installs it.
+
+### Added
+- **Integration 0.5.7: Check for updates button** on each panel's device in Home Assistant. It looks for
+  new kiosk releases now instead of within 6 hours, and has the Marketplace look for a new version
+  of the integration too. It installs nothing.
+- **`CLOCK_WEIGHT`:** thickness of the time and temperature on the screensaver, `light` (as before),
+  `normal`, `demibold` or `bold` ([#35](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/35)).
+- **The slider service** is in the integration's list of logs, with its own (disabled by default)
+  sensor. Needs integration v0.5.8 ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
+
+### Changed
+- **The touchscreen is found by its name** instead of always being `/dev/input/event0`, and
+  `TOUCH_DEVICE` now also applies to waking the screen for motion, doorbells and Home Assistant.
+  Touches are also read correctly on a 64-bit panel. First step towards the i350
+  ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)), which is not supported yet.
+- **The fourth slider strip is confirmed** on a real four-gang panel
+  ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
+
+### Fixed
+- **An i350 panel is refused before anything changes.** Earlier releases could stop Brilliant's own
+  services there, the wall switches included. Do not install v1.7.4 or older on an i350
+  ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)). On any panel, the installer now
+  also undoes its display change and stops if Brilliant's `message_bus` does not start with it.
+- **Setting `SLIDER_TARGET_<n>` from Home Assistant starts the slider service**, and clearing the last
+  one stops it. Needs integration v0.5.8 ([#31](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/31)).
+- **Dimming on loads that use a 0–100 scale:** a load without `max_intensity_value` was treated as
+  0–1000. Not seen on a real panel yet.
+- The log line for an always-on or unwired first gang says that other gangs are not affected.
 
 ## [v1.7.4](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.4) — 2026-12-26 — Multi-gang panels
 

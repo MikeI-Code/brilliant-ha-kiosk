@@ -136,3 +136,25 @@ def test_mqtt_light_offers_brightness_only_for_a_dimmer(
     k._poll()
     expected = {"state": "ON", "brightness": 50} if dims else {"state": "ON"}
     assert json.loads(published["load/state"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("gang", "brightness", "written"),
+    [
+        ({"intensity": "50", "max_intensity_value": "1000"}, 5, "400"),
+        ({"intensity": "50"}, 50, "40"),
+        ({"intensity": "500"}, 50, "400"),
+        ({"intensity": "50", "max_intensity_value": "100"}, 50, "40"),
+    ],
+    ids=["0-1000", "no maximum", "no maximum, above 100", "0-100"],
+)
+def test_level_scale(
+    load_bridge: Any,  # noqa: F811
+    gang: dict[str, str],
+    brightness: int,
+    written: str,
+) -> None:
+    control, writes = _control(load_bridge, {**ON_OFF, **gang})
+    assert control.state()["brightness"] == brightness
+    control.apply({"brightness": 40})
+    assert writes == [{"intensity": written, "on": "1"}]

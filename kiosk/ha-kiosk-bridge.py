@@ -122,12 +122,12 @@ class LoadControl:
         """A load's state. An on/off load has no `intensity` variable (#31): it reads as 0 or 100 %."""
         v = self._with_bus(lambda b: b.peripheral(peripheral).variables)
         on = v["on"].value == "1"
-        top = int(v["max_intensity_value"].value or 1000) if "max_intensity_value" in v else 1000
         has_level = "intensity" in v
+        top = common.level_max({k: v[k].value for k in ("intensity", "max_intensity_value") if k in v})
         return {"on": on,
                 "brightness": round(100 * int(v["intensity"].value) / top) if has_level else 100 * on,
                 "dimmable": has_level and "dimmable" in v and v["dimmable"].value == "1",
-                "has_level": has_level,
+                "has_level": has_level, "max_level": top,
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
@@ -148,7 +148,7 @@ class LoadControl:
                 values["on"] = "0"
             else:
                 if cur["has_level"]:
-                    values["intensity"] = str(int(round(min(100.0, pct) * 10)))
+                    values["intensity"] = str(int(round(min(100.0, pct) * cur["max_level"] / 100)))
                 values["on"] = "1"
         if values:
             self._with_bus(lambda b: b.set(peripheral, values))
@@ -741,7 +741,8 @@ def main():
     for i in range(30):                  # the bus may still be starting at boot
         try:
             if not control.has_load():   # e.g. the load is set to always-on (smart bulb)
-                print(f"bridge: no switchable {LOAD} on this panel: local load control off", flush=True)
+                print(f"bridge: gang 1 ({LOAD}) has no switchable load (always-on or not wired), so there is "
+                      "no local control for it; other gangs are not affected", flush=True)
                 break
             print("bridge: load", json.dumps(control.state()), flush=True)
             break
