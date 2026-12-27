@@ -163,14 +163,13 @@ is_night() {
     else [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]; fi
 }
 
-# Returns 0 if the touchscreen produced an event within $1 seconds. A wake request ends the wait early
-# (not 0; see wake_requested). In the background, because the shell only handles a signal during "wait".
+# Returns 0 if the touchscreen produced an event within $1 seconds. A wake request that is already
+# there skips the wait (not 0; see wake_requested); one that comes during it counts when it ends.
+# Never put the reader in the background and "wait" for it: the bash on the panels leaves a signal that
+# interrupts "wait" blocked, so only the first wake request would ever arrive. Other builds of the same
+# version (5.1.16) do not, so this only shows on a panel.
 touched_within() {
-    [ "$WAKE" = 0 ] || return 1
-    timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1 &
-    wait $!; touched=$?
-    if [ "$WAKE" = 1 ]; then kill $! 2>/dev/null; wait $! 2>/dev/null; fi
-    return "$touched"
+    [ "$WAKE" = 0 ] && timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
 }
 
 # True once after a wake request. One that came while the screen was changing state is kept until here.
