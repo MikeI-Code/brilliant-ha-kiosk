@@ -9,6 +9,11 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+### Added
+- **Lock and unlock from the doorbell pop-up.** When a lock linked in the Brilliant app has the
+  doorbell's name, the pop-up shows its state and a button: one tap locks, two taps unlock.
+  `DOORBELL_LOCKS` pairs names that do not match.
+
 ### Changed
 - **The panel's own local services check who is asking.** Commands to the bridge, capture and intercom
   on `127.0.0.1` are POSTs with the header `X-Kiosk: 1`. Own scripts that call them need both.

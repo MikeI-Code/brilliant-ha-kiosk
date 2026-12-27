@@ -602,6 +602,10 @@ at the time of writing; this is one of the reasons the project builds on Brillia
   on camera motion events; `DOORBELL_CAMERAS` pairs doorbell event entities with cameras when the
   names do not match (`event.front_door_ding=camera.front_door_live_view,...`). Camera tiles from
   any Home Assistant camera work the same way (section 3).
+* **Lock button on the pop-up:** when one of the locks above has the doorbell's name ("Garage" and
+  "Garage lock"), the pop-up shows its state and a button: one tap locks, two taps unlock.
+  `DOORBELL_LOCKS` pairs names that do not match (`Front Door=Hallway lock,...`). It is hidden when
+  more than one lock fits and on view-only panels.
 
 **In Home Assistant** (read-only): a Ring alarm sensor (`disarmed`, `armed_home`, `armed_away`, ...)
 and a lock sensor for each lock, from the panel that hosts each integration in Brilliant; a **Ring
@@ -1043,6 +1047,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. A `0` in any settings layer wins |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
+| `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
 | `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. Write spaces, quotes, `!` and brackets in an address %-encoded. CuboAI cameras with the H.264 transcode on are found automatically |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
 

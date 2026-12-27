@@ -120,6 +120,7 @@ KNOWN_KEYS = frozenset(
         "CLIMATE_THERMOSTATS",
         "DOORBELL",
         "DOORBELL_CAMERAS",
+        "DOORBELL_LOCKS",
         "DOORBELL_MOTION",
         "DOORBELL_SECS",
         "SECURITY_TAB",

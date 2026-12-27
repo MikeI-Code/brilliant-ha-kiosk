@@ -14,6 +14,7 @@
 //   DOORBELL_MOTION=0          1 = also pop up on camera motion events (device_class motion)
 //   DOORBELL_CAMERAS=          explicit pairs, e.g. event.front_door_ding=camera.front_door_live_view,...
 //                              (default: found automatically from the entity names)
+//   DOORBELL_LOCKS=            doorbell=lock name pairs for the lock button (default: the same name)
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
 // Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
@@ -64,6 +65,7 @@ Rectangle {
             var kv = p.split("="); if (kv.length === 2 && kv[0].trim() && kv[1].trim()) m[kv[0].trim()] = kv[1].trim();
         });
         manual = m;
+        lockButton.pairs = lockButton.parsePairs(env("DOORBELL_LOCKS", ""));
         liveOn = env("CAMERA_LIVE_ON", "1") !== "0";
         var l = {};
         env("CAMERA_LIVE", "").split(",").forEach(function (p) {
@@ -141,6 +143,7 @@ Rectangle {
         console.log("doorbell: showing " + cam + " (" + t + ", " + sub + ")");
         imgA.source = ""; imgB.source = ""; frontIsA = false;
         resetZoom();
+        lockButton.reset();
         live = liveUrl(camera);
         player.stop(); player.source = live ? pipeline(live, live === Ha.ring(camera).stream) : "";
         if (live) { console.log("doorbell: live " + masked(live)); player.play(); }
@@ -311,5 +314,11 @@ Rectangle {
                 db.clampPan();
             }
         }
+    }
+    LockButton {
+        id: lockButton
+        anchors { right: parent.right; bottom: parent.bottom; margins: 14 * Theme.u }
+        door: db.title; shown: db.active
+        onUsed: closeTimer.restart()
     }
 }
