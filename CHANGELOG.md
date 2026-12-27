@@ -18,6 +18,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 ### Changed
 - **The installer checks that Brilliant's message bus stays up** after it restarted it, before it
   switches off Brilliant's own UI. If it doesn't, the installer undoes its change and stops.
+- **The installer refuses a panel it does not know**, one with none of the display files the kiosk
+  needs, before it changes anything.
 
 ### Fixed
 - **A doorbell press and the Wake screen button now wake the screen.** They sent the touchscreen

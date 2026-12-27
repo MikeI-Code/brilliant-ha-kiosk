@@ -74,14 +74,17 @@ SYS_FB="${SYS_FB:-/sys/class/graphics/fb0}"
 real_dir() {    # the directory behind a sysfs class link, or nothing (plain POSIX: no readlink -f)
     (cd -P "$1" 2>/dev/null && pwd -P) || true
 }
-render_dropin() {
-    cat "$BUNDLE/systemd/message_bus-ha-kiosk.conf"
+display_binds() {
     backlight=$(real_dir "$SYS_BACKLIGHT")
     fb=$(real_dir "$SYS_FB")
     for bind in "brightness:$backlight/brightness" "bl_power:$backlight/bl_power" "blank:$fb/blank"; do
         target=${bind#*:}
         if [ -e "$target" ]; then echo "BindPaths=-/run/ha-kiosk-shadow/${bind%%:*}:$target"; fi
     done
+}
+render_dropin() {
+    cat "$BUNDLE/systemd/message_bus-ha-kiosk.conf"
+    display_binds
 }
 # Put the rendered drop-in in place. DROPIN_CHANGED=1 (message_bus is restarted) only when its
 # settings changed: comment lines do not count, and an installed drop-in with the same settings is
@@ -102,6 +105,8 @@ install_dropin() {
 }
 
 install_files() {
+    # Without any of them this is no panel the kiosk can run on: Brilliant's UI would go for nothing.
+    [ -n "$(display_binds)" ] || die "this panel has none of the display files the kiosk needs ($SYS_BACKLIGHT, $SYS_FB), so this release does not support it; nothing was changed"
     [ -f "$BUNDLE/ha-kiosk/native/main.qml" ] || die "bundle is incomplete (no ha-kiosk/native/main.qml next to this script)"
     if [ -f "$BUNDLE/MANIFEST.sha256" ]; then
         (cd "$BUNDLE" && sha256sum -c MANIFEST.sha256 >/dev/null) || die "bundle checksum mismatch"

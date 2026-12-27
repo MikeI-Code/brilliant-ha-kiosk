@@ -383,7 +383,8 @@ def _dropin(tmp_path: Path, *, blank: bool) -> list[str]:
     (tmp_path / "class" / "backlight_lcd").symlink_to(backlight)
     (tmp_path / "class" / "fb0").symlink_to(fb)
     function = "\n".join(
-        _shell_function("install-local.sh", name) for name in ("real_dir", "render_dropin")
+        _shell_function("install-local.sh", name)
+        for name in ("real_dir", "display_binds", "render_dropin")
     )
     env = {
         "BUNDLE": str(ROOT),
@@ -412,6 +413,32 @@ def test_the_dropin_never_binds_onto_a_file_the_panel_lacks(tmp_path: Path) -> N
     binds = _dropin(tmp_path, blank=False)
     assert len(binds) == 2
     assert not any("blank" in line for line in binds)
+
+
+@pytest.mark.parametrize("file", [None, "brightness", "blank"])
+def test_a_panel_with_no_display_file_is_refused_before_anything_changes(
+    tmp_path: Path, file: str | None
+) -> None:
+    """One is enough to go on: the next thing that stops is then the check of the (empty) bundle."""
+    (tmp_path / "sys").mkdir()
+    if file:
+        (tmp_path / "sys" / file).touch()
+    functions = "\n".join(
+        _shell_function("install-local.sh", name)
+        for name in ("real_dir", "display_binds", "install_files")
+    )
+    env = {
+        "BUNDLE": str(tmp_path / "bundle"),
+        "DEST": str(tmp_path / "dest"),
+        "SYS_BACKLIGHT": str(tmp_path / "sys"),
+        "SYS_FB": str(tmp_path / "sys"),
+    }
+    said = _sh(
+        f'die() {{ echo "$1"; exit 0; }}\nset -eu\n{functions}\ninstall_files\necho installed', env
+    )
+    assert ("nothing was changed" in said) is (file is None)
+    assert ("bundle is incomplete" in said) is (file is not None)
+    assert [path.name for path in tmp_path.iterdir()] == ["sys"]
 
 
 def test_the_bundled_dropin_has_no_fixed_paths() -> None:
@@ -451,7 +478,13 @@ def _install_dropin(tmp_path: Path, fb_device: str, installed: str | None) -> tu
         dropin.write_text(installed.replace("/sys/", f"{sys_root}/"))
     functions = "\n".join(
         _shell_function("install-local.sh", name)
-        for name in ("real_dir", "render_dropin", "dropin_settings", "install_dropin")
+        for name in (
+            "real_dir",
+            "display_binds",
+            "render_dropin",
+            "dropin_settings",
+            "install_dropin",
+        )
     )
     env = {
         "BUNDLE": str(ROOT),
