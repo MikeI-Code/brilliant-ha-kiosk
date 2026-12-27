@@ -122,3 +122,100 @@ def test_all_lights_off_is_the_all_off_button(target: object) -> None:
     assert (item["type"], "action" in item) == ("alloff", False)
     assert _items(_button("light.turn_off", {"entity_id": "light.all"}))[0]["type"] == "scene"
     assert _items(_button("light.turn_off", {"area_id": "all"}))[0]["type"] == "scene"
+
+
+# ---------- a second tap ----------
+CLASSES = {
+    "cover.garage": "garage",
+    "cover.gate": "gate",
+    "cover.shade": "shade",
+    "cover.blind": "blind",
+}
+
+
+def _asks(*buttons: dict[str, Any]) -> Any:
+    call = (
+        f"[].concat.apply([], input.map(itemsOf)).map((i) => needsSecondTap(i.action, "
+        f"(id) => id in {json.dumps(CLASSES)} ? {json.dumps(CLASSES)}[id] : null))"
+    )
+    return _run("LovelaceLayout.js", call, buttons)
+
+
+def test_what_unlocks_opens_or_disarms_asks_for_a_second_tap() -> None:
+    area = {"area_id": "hall"}
+    assert (
+        _asks(
+            _button("lock.unlock", area),
+            _button("lock.open", {"entity_id": "lock.a"}),
+            _button("alarm_control_panel.alarm_disarm", area),
+            _button("cover.open_cover", area),
+            _button("cover.toggle", {"entity_id": "cover.shade", **area}),
+            _button("cover.open_cover", {"entity_id": ["cover.shade", "cover.garage"]}),
+            _button("cover.set_cover_position", {"entity_id": "cover.gate"}),
+            _button("cover.open_cover", {"entity_id": "cover.not_loaded"}),
+            _button("cover.open_cover", data={"entity_id": "cover.gate"}),
+            _button("cover.open_cover", {"entity_id": "cover.without_a_class"}),
+            _button("cover.open_cover", data=area),
+            _button("cover.open_cover", {"entity_id": "cover.shade"}, data={"label_id": "x"}),
+            _button("cover.open_cover", {"entity_id": "group.doors"}),
+            _button("homeassistant.toggle", {"entity_id": "group.doors"}),
+            _button("homeassistant.toggle", {"entity_id": ["light.a", "lock.a"]}),
+            _button("homeassistant.toggle", area),
+            _button("homeassistant.toggle", {"entity_id": "cover.garage"}),
+            _button("light.turn_on", area, confirmation={"text": "Sure?"}),
+        )
+        == [True] * 18
+    )
+
+
+def test_other_buttons_work_at_the_first_tap() -> None:
+    area = {"area_id": "hall"}
+    assert (
+        _asks(
+            _button("light.turn_on", area),
+            _button("lock.lock", area),
+            _button("alarm_control_panel.alarm_arm_away", area),
+            _button("cover.close_cover", area),
+            _button("cover.stop_cover", area),
+            _button("cover.open_cover", {"entity_id": ["cover.shade", "cover.blind"]}),
+            _button("homeassistant.toggle", {"entity_id": "light.a"}),
+            _button("script.good_night"),
+            _button("light.turn_on", area, confirmation=False),
+        )
+        == [False] * 9
+    )
+
+
+def test_the_button_waits_for_the_second_tap() -> None:
+    """Three unlocks in one run, each with a double-tap first, then a tap that came too late."""
+    qml = (NATIVE / "SceneTile.qml").read_text(encoding="utf-8")
+    tapped = re.search(r"^    onTapped: \{\n(.*?)^    \}$", qml, re.M | re.S)
+    assert tapped
+    script = f"""
+        var clock = 1e6, calls = 0, armed = false, armedAt = 0, flash, allOff = false;
+        Date.now = () => clock;
+        const LovelaceLayout = {{ needsSecondTap: () => true }}, classOf = null, out = [];
+        const disarm = {{ restart() {{}} }}, unflash = {{ restart() {{}} }};
+        const Ha = {{ callService: () => ++calls }}, sent = () => {{}};
+        const cfg = {{ action: {{ domain: "lock", service: "unlock" }} }};
+        function tap(ms) {{ clock += ms; (function () {{ {tapped[1]} }})(); out.push(calls); }}
+        for (let i = 0; i < 3; i++) {{ tap(5000); tap(100); tap(900); }}
+        tap(5000); armed = false; tap(4000);
+        console.log(JSON.stringify(out));"""
+    assert _node(script, None) == [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]
+
+
+@pytest.mark.parametrize("target", ["cover.gate", ["cover.gate"], {"entity_id": "cover.gate"}])
+def test_a_layout_from_before_asks_too(target: object) -> None:
+    action = {"domain": "cover", "service": "open_cover", "data": None, "target": target}
+    assert _run("LovelaceLayout.js", "needsSecondTap(input, () => 'gate')", action) is True
+
+
+def test_a_cover_without_a_class_has_none() -> None:
+    qml = (NATIVE / "SceneTile.qml").read_text(encoding="utf-8")
+    found = re.search(r"function classOf\(id\) .*", qml)
+    assert found
+    script = f"""const states = {{ a: {{ attributes: {{ device_class: "gate" }} }}, b: {{ attributes: {{}} }}, c: {{}} }};
+        const Ha = {{ get: (id) => states[id] || null }}; {found[0]}
+        console.log(JSON.stringify(["a", "b", "c", "d"].map(classOf)));"""
+    assert _node(script, None) == ["gate", None, None, None]

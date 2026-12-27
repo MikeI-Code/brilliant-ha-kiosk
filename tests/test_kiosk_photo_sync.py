@@ -219,6 +219,23 @@ def test_the_photos_an_older_version_fetched_are_kept_under_their_new_names(
     assert sorted(_here().values()) == [b"1", b"2", b"sea"]
 
 
+def test_a_photo_of_an_older_version_stays_until_the_new_ones_are_there(ha: HomeAssistant) -> None:
+    ha.files = {"a b.jpg": (b"1", OLD), "a_b.jpg": (b"2", OLD)}
+    ha.status = {"a b.jpg": 503, "a_b.jpg": 503}
+    here = Path(photos.DEST)
+    here.mkdir()
+    (here / "a_b.jpg").write_bytes(b"2")
+    sync = _sync()
+    for _ in range(3):  # Home Assistant can't send them
+        assert _run(sync) == "photos: 2 from HA (.), +0 -0"
+        assert _here() == {"a_b.jpg": b"2"}
+    ha.status = {"a b.jpg": 503}
+    assert _run(sync) == "photos: 2 from HA (.), +1 -0"
+    ha.status = {}
+    assert _run(sync) == "photos: 2 from HA (.), +1 -1"
+    assert sorted(_here().values()) == [b"1", b"2"]
+
+
 def test_room_is_made_before_new_photos_are_fetched(ha: HomeAssistant) -> None:
     ha.files = {"old.jpg": (b"old", OLD)}
     _run(_sync())

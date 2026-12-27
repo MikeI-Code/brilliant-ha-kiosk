@@ -59,12 +59,18 @@ def parse_env(text):
     return out, rejected
 
 
+# Settings that lock something. A damaged line of one must not leave it open.
+LOCKS = ("ALLOW_MIC", "ALLOW_CAMERA", "SECURITY_ACCESS")
+DAMAGED = "damaged"         # no word any of them knows: denied() locks, SECURITY_ACCESS means view
+
+
 def read_env(path):
     """The settings in one file ({} when it is missing or unreadable)."""
     try:
         # A damaged byte becomes U+FFFD, which BAD_VALUE rejects: it costs its line, not the file.
         with open(path, encoding="utf-8", errors="replace") as f:
-            return parse_env(f.read())[0]
+            settings, rejected = parse_env(f.read())
+        return {**settings, **{key: DAMAGED for key in rejected if key in LOCKS}}
     except OSError:
         return {}
 
@@ -89,6 +95,11 @@ def denied(value):
     """True when a privacy lock (ALLOW_MIC, ALLOW_CAMERA) is set, to 0/off/false/no or to anything
     else that is not a plain yes: someone who wrote "locked" there wants it locked."""
     return str(value or "").strip().lower() not in ALLOW_WORDS
+
+
+def locked(name, env):
+    """denied() for a service whose settings come from systemd, which drops what it can't read."""
+    return denied(env.get(name)) or denied(read_env(KIOSK_ENV).get(name))
 
 
 # ---------- touchscreen ----------

@@ -180,7 +180,7 @@ def test_a_failed_first_install_is_kept_before_the_stock_screen_returns(
     saved_first: list[bool] = []
     monkeypatch.setattr(tool, "activate", lambda *_a: (False, "UI never reported in"))
     monkeypatch.setattr(
-        tool, "restore_stock", lambda: saved_first.append(os.path.exists(tool.FAILURE))
+        tool, "restore_stock", lambda: saved_first.append(os.path.exists(tool.FAILURE)) or True
     )
     monkeypatch.setattr(tool, "mqtt_state", lambda _s: None)
     with pytest.raises(tool.Fail) as failed:

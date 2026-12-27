@@ -55,7 +55,32 @@ function actionOf(card) {
     var data = t.data || t.service_data || null;
     var target = t.target && Object.keys(t.target).length ? t.target
                : data && data.entity_id ? { entity_id: data.entity_id } : null;
-    return { domain: svc[0], service: svc[1], data: data, target: target };
+    var act = { domain: svc[0], service: svc[1], data: data, target: target };
+    if (t.confirmation) act.confirm = true;
+    return act;
+}
+
+// Whether an action needs a second tap: the dashboard asks for one, or it unlocks a lock, disarms an
+// alarm, or can open a garage door, gate or door. What an area, device or label holds is not known
+// here, so opening one of those always does. classOf(entity) is its device class, null if it has none.
+function needsSecondTap(act, classOf) {
+    if (!act) return false;
+    if (act.confirm) return true;
+    var d = act.domain, s = act.service;
+    if (d === "lock") return s !== "lock";
+    if (d === "alarm_control_panel") return s === "alarm_disarm";
+    var any = d === "homeassistant" && s === "toggle";
+    if (!any && !((d === "cover" || d === "valve") && !/^(close|stop)_/.test(s))) return false;
+    var t = act.target || {}, data = act.data || {};       // Home Assistant takes a target from both
+    if (typeof t === "string" || t.length !== undefined) t = { entity_id: t };
+    if (["area_id", "device_id", "floor_id", "label_id"].some(function (k) { return t[k] || data[k]; })) return true;
+    return [].concat(t.entity_id || [], data.entity_id || []).some(function (id) {
+        var of = String(id).split(".")[0];
+        if (id === "all" || of === "lock" || of === "group") return true;
+        if (of !== "cover" && of !== "valve") return false;
+        var c = classOf(id);
+        return c === null || c === "garage" || c === "gate" || c === "door";
+    });
 }
 
 // One card -> zero or more items (entities/grid/stack cards expand). Item = layout tile spec.

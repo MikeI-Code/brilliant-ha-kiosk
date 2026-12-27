@@ -52,6 +52,7 @@ UNINSTALLER = "/run/ha-kiosk-uninstall.sh"          # the copy an uninstall runs
 RESULT = "/run/ha-kiosk/setup-result.json"
 JOB = "ha-kiosk-setup-job"
 STOCK_UI = "switch_ui_app"
+NO_STOCK_UI = f"Brilliant's UI did not start. On the panel: systemctl enable --now {STOCK_UI}"
 # What a bug report needs after a failed install, when the kiosk itself may be gone again: a copy of
 # this tool and of brilliant_bus.py, and what was going on at the moment it failed. A copy, not
 # VAR/ha-kiosk-setup: that one marks the kiosk as installed.
@@ -332,13 +333,12 @@ def activate(version, allow_offline=False):
 
 
 def restore_stock():
-    """Hand the screen back to Brilliant's UI (code and settings stay)."""
+    """Hand the screen back to Brilliant's UI (code and settings stay). Whether it runs."""
     for script in (f"{ETC}/install-local.sh",) + tuple(f"{REL}/{v}/install-local.sh" for v in reversed(releases())):
         if os.path.isfile(script):
             if run_script(["/bin/sh", script, "--uninstall"]) == 0:
-                return
-    if not stock_ui():
-        log(f"{STOCK_UI} does not run: start it with systemctl enable --now {STOCK_UI}")
+                break
+    return active(STOCK_UI) or stock_ui()
 
 
 def stored_settings():
@@ -389,9 +389,11 @@ def switch_to(version, allow_offline, before=None):
         if ok2:
             write(f"{VAR}/state", "active")
             raise Fail(EXIT["rolled_back"], f"{version} failed ({why}); rolled back to {prev}")
-    restore_stock()
+    back = restore_stock()
     write(f"{VAR}/state", "failed")
     mqtt_state("failed")
+    if not back:
+        raise Fail(EXIT["error"], f"{version} failed ({why}), and {NO_STOCK_UI}")
     raise Fail(EXIT["stock_restored"], f"{version} failed ({why}); Brilliant's UI restored")
 
 
@@ -513,8 +515,10 @@ def cmd_enable(a):
 def cmd_disable(a):
     need_current()
     mqtt_state("disabled")
-    restore_stock()
+    back = restore_stock()
     write(f"{VAR}/state", "disabled")
+    if not back:
+        raise Fail(EXIT["error"], f"disabled, but {NO_STOCK_UI}")
     log("disabled; Brilliant's UI is back. `enable` restarts the kiosk.")
 
 

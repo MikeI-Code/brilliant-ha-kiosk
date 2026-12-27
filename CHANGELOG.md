@@ -25,6 +25,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   line is skipped.
 - **A load changed from always-on to switchable** could stay without a light in Home Assistant until
   MQTT reconnected. It is now noticed within a minute (`DIAG_SECS`).
+- **A first load changed to always-on** stopped the panel's motion and other readings in Home Assistant
+  until MQTT reconnected.
 - **A problem with MQTT also stopped the Ring doorbell pop-up, the alarm and the locks.**
 - **The panel could show the wrong Ring alarm** when the account lists two base stations. It now shows
   the one that reports a state.
@@ -36,7 +38,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Some photos never appeared.** Different photos could get the same file name on the panel, for
   example all names in Japanese. Each now has its own.
 - **A replaced photo kept showing the old picture.** The panel now checks 20 photos at each sync.
-- **Dashboard buttons ignored areas, floors, devices and labels**, and only acted on entities.
+- **Dashboard buttons ignored areas, floors, devices and labels**, and only acted on entities. One that
+  unlocks, disarms the alarm, or can open a garage door, gate or door now needs a second tap, and so
+  does one with `confirmation` in the dashboard.
 - **The Music page loaded its pictures even when nobody looked at it**, on every panel at every
   reconnect.
 - **The weather page could not be opened with `WEATHER_FX=off`.**

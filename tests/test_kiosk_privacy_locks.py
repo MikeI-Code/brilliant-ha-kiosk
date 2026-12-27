@@ -93,3 +93,25 @@ def _recorder(monkeypatch: pytest.MonkeyPatch, called_off: bool) -> tuple[Any, l
 def test_a_cancelled_clip_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _recorder(monkeypatch, True) == (["idle"], [])
     assert _recorder(monkeypatch, False) == (["error"], ["capture_error"])
+
+
+@pytest.mark.parametrize("name", ["ALLOW_MIC", "ALLOW_CAMERA", "SECURITY_ACCESS"])
+@pytest.mark.parametrize("line", [b'"of\xfff"', b'"\xff1"', b'"o"ff"'])
+def test_a_damaged_lock_locks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, line: bytes
+) -> None:
+    """It wins over a good line of the same setting, before or after it."""
+    path = tmp_path / "kiosk.env"
+    common = _load(monkeypatch, "ha-kiosk-common")
+    monkeypatch.setattr(common, "KIOSK_ENV", str(path))
+    key = name.encode()
+    bad, good = key + b"=" + line + b"\n", key + b"=1\n"
+    for text in (bad, bad + good, good + bad):
+        path.write_bytes(text)
+        value = common.read_settings([str(path)])[name]
+        assert common.denied(value)
+        assert common.locked(name, {})
+        assert value not in ("control", "view", "off")  # SecurityAccess makes it view
+    path.write_bytes(key + b"=1\n")
+    assert not common.locked(name, {})
+    assert common.locked(name, {name: "off"})

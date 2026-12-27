@@ -140,6 +140,9 @@ def test_a_home_assistant_without_a_sun_goes_by_the_lights_or_the_sensor(
     states: dict[str, Any] = {"light.a": _light("on"), "sensor.lux": _light("300")}
     for settings in ("ROOM_LIGHTS=light.a\n", "LIGHT_SENSOR=sensor.lux\n"):
         assert _dimmed(monkeypatch, capsys, tmp_path, states, settings)[0] == "15"
+    states = {"light.a": _light("off"), "light.b": _light("unavailable")}
+    dark = _dimmed(monkeypatch, capsys, tmp_path, states, "ROOM_LIGHTS=light.a,light.b\n")
+    assert dark[0] == "5"
 
 
 @pytest.mark.parametrize(
@@ -148,6 +151,8 @@ def test_a_home_assistant_without_a_sun_goes_by_the_lights_or_the_sensor(
         ({"sun.sun": TimeoutError()}, "ROOM_LIGHTS=light.a\n"),  # Home Assistant is away
         ({}, ""),
         ({"sensor.lux": _light("unknown")}, "LIGHT_SENSOR=sensor.lux\n"),
+        ({}, "ROOM_LIGHTS=light.gone\n"),
+        ({"light.a": _light("unavailable")}, "ROOM_LIGHTS=light.a\n"),
     ],
 )
 def test_with_nothing_to_go_by_the_fixed_levels_stay(

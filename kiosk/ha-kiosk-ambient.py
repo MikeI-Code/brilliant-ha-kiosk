@@ -59,7 +59,7 @@ def main():
     except urllib.error.HTTPError as err:
         if err.code != 404:
             raise
-        elev, by = dark, bool(lights)   # no sun in this Home Assistant: the lights or the sensor say it
+        elev, by = dark, False          # no sun in this Home Assistant: the lights or the sensor say it
     daylight = min(1.0, max(0.0, (elev - dark) / (bright - dark)))
 
     room = 0.0
@@ -68,6 +68,9 @@ def main():
             s = state(ent)
         except Exception:
             continue
+        if s["state"] in ("unavailable", "unknown"):
+            continue
+        by = True
         if s["state"] != "on":
             continue
         b = s["attributes"].get("brightness")

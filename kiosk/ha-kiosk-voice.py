@@ -599,7 +599,7 @@ def main():
     if ENV.get("KIOSK_VOICE", "0") != "1":
         log("KIOSK_VOICE is not 1; nothing to do")
         return 0
-    if _common().denied(ENV.get("ALLOW_MIC")):
+    if _common().locked("ALLOW_MIC", ENV):
         log("microphone locked by ALLOW_MIC=0")
         return 0
     ha_host = urllib.parse.urlsplit(ENV.get("HA_URL", "")).hostname or ""

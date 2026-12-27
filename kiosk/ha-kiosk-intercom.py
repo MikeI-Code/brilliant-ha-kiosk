@@ -73,7 +73,7 @@ ALL = "All panels"
 PORT = int(ENV.get("INTERCOM_PORT", "10710"))
 MAX_SECS = float(ENV.get("INTERCOM_MAX_SECS", "30"))
 MIC_WANTED = ENV.get("INTERCOM_MIC", "0") == "1"
-MIC_DENIED = common.denied(ENV.get("ALLOW_MIC"))
+MIC_DENIED = common.locked("ALLOW_MIC", ENV)
 MIC_ON = MIC_WANTED and not MIC_DENIED        # ALLOW_MIC=0 forces receive-only
 GROUP = ENV.get("PANEL_GROUP", "").strip()    # only peers in the same group are listed/accepted
 HANGOVER = 0.6                    # s without packets before the speaker is released

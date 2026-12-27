@@ -396,6 +396,21 @@ def test_when_the_version_before_fails_too_the_screen_goes_back_to_brilliant(pan
     assert STOCK in panel.active
 
 
+def test_a_failed_install_does_not_say_brilliants_screen_is_back_when_it_is_not(
+    panel: Panel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    panel.stock_starts = False
+    for _ in range(3):
+        assert (
+            panel.install("v2", *(_broken(panel) or ["--env", panel.file("a.env", SETTINGS)])) == 1
+        )
+        assert STOCK not in panel.active
+        assert panel.var("state") == "failed"
+        said = capsys.readouterr()
+        assert "systemctl enable --now switch_ui_app" in said.out + said.err
+        assert "UI restored" not in said.out + said.err
+
+
 # ---------- the other commands ----------
 def test_disable_gives_the_screen_back_and_enable_takes_it_again(panel: Panel) -> None:
     panel.installed()

@@ -114,10 +114,13 @@ class PhotoSync:
                     if old in have and old not in images and len(new) == 1 and new[0] not in have:
                         os.rename(os.path.join(DEST, old), os.path.join(DEST, new[0]))
                         have = have - {old} | {new[0]}
-                removed = 0                     # first, to make room for the new ones
-                for name in have - set(images):
-                    os.remove(os.path.join(DEST, name))
-                    removed += 1
+                def drop():     # what HA no longer has. A file that several photos shared waits for them.
+                    here = set(os.listdir(DEST))
+                    old = {f for f in here - set(images) if not f.endswith(".part") and here.issuperset(before.get(f, ()))}
+                    for name in old:
+                        os.remove(os.path.join(DEST, name))
+                    return len(old)
+                removed = drop()                # first, to make room for the new ones
                 have &= set(images)
                 known = sorted(have, key=lambda n: self.looked.get(n, 0))[:RECHECK]
                 added = 0
@@ -140,4 +143,5 @@ class PhotoSync:
                         f.write(data)
                     os.replace(os.path.join(DEST, name + ".part"), os.path.join(DEST, name))
                     added += 1
+                removed += drop()
                 return f"photos: {len(images)} from HA ({self.root.split('/local/')[-1]}), +{added} -{removed}"
