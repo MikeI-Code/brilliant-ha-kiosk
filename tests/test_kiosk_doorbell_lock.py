@@ -94,3 +94,49 @@ def test_a_refusal_is_shown_and_can_be_retried() -> None:
     assert (out["failed"], out["pending"], out["confirm"]) == ("Couldn't unlock", False, False)
     out = _taps("locked", steps + "tap(3000);")
     assert (out["failed"], out["confirm"], len(out["sent"])) == ("", True, 1)
+
+
+def test_every_opening_gets_a_new_video_player() -> None:
+    """A reused output remembers the last video's size and shows green before the first frame."""
+    from tests.test_kiosk_hardening import ROOT
+
+    text = (ROOT / "native" / "Doorbell.qml").read_text(encoding="utf-8")
+    loader = text[text.index("id: videoLoader") :]
+    assert loader.index("MediaPlayer {") < loader.index("VideoOutput {")
+    assert text.count("MediaPlayer {") == text.count("VideoOutput {") == 1
+    opening = _functions("Doorbell.qml", "open")
+    assert opening.index("stopVideo()") < opening.index("videoStart.start()")
+    assert "videoLoader.active = false" in _functions("Doorbell.qml", "stopVideo")
+
+
+def test_the_video_is_drawn_behind_the_still_until_it_is_shown() -> None:
+    """Making a hidden output visible shows one empty, green picture first."""
+    from tests.test_kiosk_hardening import ROOT
+
+    text = (ROOT / "native" / "Doorbell.qml").read_text(encoding="utf-8")
+    stage = text[text.index("id: stage") : text.index("    Label {", text.index("id: imgB"))]
+    video = stage[stage.index("id: videoLoader") : stage.index("Rectangle {")]
+    assert "visible:" not in video
+    assert stage.index("id: videoLoader") < stage.index("Rectangle {") < stage.index("id: imgA")
+    assert stage.count("visible: !db.playing") == 3  # the cover and both stills
+
+
+def test_green_or_empty_video_is_not_a_picture() -> None:
+    js = _functions("PictureCheck.qml", "isPicture")
+    pixels = {
+        "green": [0, 135, 0, 255],
+        "bright green": [0, 255, 0, 255],
+        "empty": [0, 0, 0, 0],
+        "night": [2, 2, 2, 255],
+        "grey": [120, 125, 118, 255],
+        "lawn": [90, 120, 60, 255],
+    }
+    many = json.dumps({name: p * 64 for name, p in pixels.items()})
+    mixed = json.dumps([0, 135, 0, 255] * 40 + [90, 90, 90, 255] * 24)
+    out = _node(f"""{js}
+      var all = {many}, out = {{}};
+      for (var k in all) out[k] = isPicture(all[k]);
+      out.half = isPicture({mixed});
+      process.stdout.write(JSON.stringify(out));""")
+    ready = [name for name, value in out.items() if value]
+    assert ready == ["night", "grey", "lawn"]

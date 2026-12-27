@@ -44,12 +44,37 @@ Rectangle {
     property bool liveOn: true
     property string live: ""            // RTSP url while a live stream is open
     // hasVideo stays false for a gst-pipeline source: count it live once frames arrive.
-    readonly property bool decoding: live !== "" && player.playbackState === MediaPlayer.PlayingState && vout.sourceRect.width > 0
-    // The first frames after the size is known can be uninitialised (a green flash): keep the still up
-    // until the video has run for a moment.
+    readonly property bool decoding: live !== "" && video !== null
+                                     && video.playbackState === MediaPlayer.PlayingState && video.frameWidth > 0
+    // Player and output are made anew for every opening. A reused output keeps the last video's size, so
+    // it would count as live before its first frame, and show the uninitialised texture (green).
+    readonly property var video: videoLoader.item
+    function startVideo() {
+        videoLoader.active = true;
+        video.play(pipeline(live, live === Ha.ring(camera).stream));
+    }
+    function stopVideo() {
+        videoStart.stop();
+        if (video) video.stop();
+        videoLoader.active = false;
+    }
+    Timer { id: videoStart; interval: 50; onTriggered: db.startVideo() }   // the old player is gone by then
+    // The first pictures can be empty or green for up to a few seconds: the still stays up until a copy of
+    // the video shows a real picture, or for 6 s at most.
     property bool settled: false
-    onDecodingChanged: { settled = false; if (decoding) settleTimer.restart(); else settleTimer.stop(); }
-    Timer { id: settleTimer; interval: 800; onTriggered: db.settled = db.decoding }
+    property double decodingSince: 0
+    onDecodingChanged: { settled = false; decodingSince = Date.now(); if (decoding) settleTimer.restart(); else settleTimer.stop(); }
+    Timer { id: settleTimer; interval: 250; onTriggered: db.checkPicture() }
+    function checkPicture() {
+        var checked = video;
+        pictureCheck.check(checked, function (ready) {
+            if (!decoding || video !== checked) return;
+            var ms = Date.now() - decodingSince;
+            if (!ready && ms < 6000) { settleTimer.restart(); return; }
+            console.log("doorbell: live picture " + (ready ? "ready" : "not confirmed") + " after " + ms + " ms");
+            settled = true;
+        });
+    }
     readonly property bool playing: decoding && settled
 
     function env(key, dflt) {
@@ -145,8 +170,8 @@ Rectangle {
         resetZoom();
         lockButton.reset();
         live = liveUrl(camera);
-        player.stop(); player.source = live ? pipeline(live, live === Ha.ring(camera).stream) : "";
-        if (live) { console.log("doorbell: live " + masked(live)); player.play(); }
+        stopVideo();
+        if (live) { console.log("doorbell: live " + masked(live)); videoStart.start(); }
         active = true;
         load();
         closeTimer.interval = secs * 1000; closeTimer.restart();
@@ -157,7 +182,7 @@ Rectangle {
     }
     function close() {
         active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
-        player.stop(); player.source = ""; live = "";
+        stopVideo(); live = "";
     }
     function resetZoom() { stage.scale = 1; stage.x = 0; stage.y = 0; }
     function clampPan() {
@@ -219,24 +244,45 @@ Rectangle {
     // Stills keep coming until live video is actually on screen (and again if it stops).
     Timer { interval: 3000; repeat: true; running: db.active && !db.playing; onTriggered: db.load() }
 
-    MediaPlayer {
-        id: player
-        autoLoad: false
-        onError: console.log("doorbell: live video error: " + errorString)
-        onPlaybackStateChanged: console.log("doorbell: live state " + playbackState)
-    }
-
     // Everything that zooms and pans lives in the stage.
     Item {
         id: stage
         width: db.width; height: db.height
         transformOrigin: Item.Center
+    // Drawn from its first frame on, behind the cover and the stills: the first picture an output draws
+    // after it becomes visible is empty (green), so hiding it until it is ready would only delay that.
+    Loader {
+        id: videoLoader
+        anchors.fill: parent
+        active: false
+        sourceComponent: Item {
+            readonly property int playbackState: player.playbackState
+            readonly property real frameWidth: vout.sourceRect.width
+            function play(source) { player.source = source; player.play(); }
+            function stop() { player.stop(); player.source = ""; }
+            MediaPlayer {
+                id: player
+                autoLoad: false
+                onError: console.log("doorbell: live video error: " + errorString)
+                onPlaybackStateChanged: console.log("doorbell: live state " + playbackState)
+            }
+            VideoOutput {
+                id: vout
+                anchors.fill: parent
+                source: player
+                fillMode: VideoOutput.PreserveAspectFit
+                onSourceRectChanged: console.log("doorbell: live video " + sourceRect.width + "x" + sourceRect.height)
+            }
+        }
+    }
+    PictureCheck { id: pictureCheck }
+    Rectangle { anchors.fill: parent; color: "#000000"; visible: !db.playing }
     Image {
         id: imgA
         anchors.centerIn: parent; width: parent.width; height: parent.height
         fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false
         sourceSize.width: db.width
-        visible: db.frontIsA && status === Image.Ready
+        visible: !db.playing && db.frontIsA && status === Image.Ready
         onStatusChanged: db.swapIfReady(imgA)
     }
     Image {
@@ -244,16 +290,8 @@ Rectangle {
         anchors.centerIn: parent; width: parent.width; height: parent.height
         fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false
         sourceSize.width: db.width
-        visible: !db.frontIsA && status === Image.Ready
+        visible: !db.playing && !db.frontIsA && status === Image.Ready
         onStatusChanged: db.swapIfReady(imgB)
-    }
-    VideoOutput {
-        id: vout
-        anchors.fill: parent
-        source: player
-        fillMode: VideoOutput.PreserveAspectFit
-        onSourceRectChanged: console.log("doorbell: live video " + sourceRect.width + "x" + sourceRect.height)
-        visible: db.playing                 // a reused pipeline can show stale frames while starting
     }
     }
     Label {

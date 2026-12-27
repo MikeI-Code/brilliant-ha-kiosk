@@ -14,6 +14,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   doorbell's name, the pop-up shows its state and a button: one tap locks, two taps unlock.
   `DOORBELL_LOCKS` pairs names that do not match.
 
+### Fixed
+- **No green flash when live video starts.** The video is drawn behind the still picture until it is
+  ready, and every opening gets a new player, so an earlier video's size no longer counts as a picture.
+
 ### Changed
 - **The panel's own local services check who is asking.** Commands to the bridge, capture and intercom
   on `127.0.0.1` are POSTs with the header `X-Kiosk: 1`. Own scripts that call them need both.
