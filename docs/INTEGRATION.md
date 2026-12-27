@@ -1123,12 +1123,12 @@ after every command result and on changes of `<base>/kiosk_state` or `<base>/ava
 
 | Listener | Bind | Firewall | Allowed | Auth |
 |---|---|---|---|---|
-| Bridge HTTP `BRIDGE_PORT` (8765) | 127.0.0.1 | none needed | local processes | none (root-only box) |
+| Bridge HTTP `BRIDGE_PORT` (8765) | 127.0.0.1 | none needed | local processes | commands need the header `X-Kiosk: 1` |
 | Voice Wyoming TCP `VOICE_PORT` (10700) | `VOICE_BIND` (default: LAN address toward HA) | runtime `nft` accept rule in `inet firewall filter-input`, removed on stop (`--close-firewall`) | `VOICE_ALLOW` (default: HA host) | none |
 | Capture clip server TCP `CAPTURE_PORT` (10720) | `CAPTURE_BIND` (default: LAN address toward HA) | runtime `nft` rule as above | `CAPTURE_ALLOW` (default: HA host) | per-clip token in the URL |
-| Capture local control TCP `CAPTURE_PORT+1` | 127.0.0.1 | none | local | none |
+| Capture local control TCP `CAPTURE_PORT+1` | 127.0.0.1 | none | local | commands need the header `X-Kiosk: 1` |
 | Intercom UDP `INTERCOM_PORT` (10710) | `INTERCOM_BIND` (default: LAN address toward broker) | TO VERIFY whether Brilliant's ruleset admits it | source IPs in retained `<base>/intercom/peers/#` | **none; LAN trust only**, spoofable |
-| Intercom control TCP `INTERCOM_PORT+1` | 127.0.0.1 | — | local | none |
+| Intercom control TCP `INTERCOM_PORT+1` | 127.0.0.1 | — | local | commands need the header `X-Kiosk: 1` |
 
 Required broker ACL (template to ship in the docs; none is shipped yet): each panel's user reads and writes only
 `<base>/<node>/#`, `<base>/intercom/peers/<node>`, and its own discovery topics, and reads

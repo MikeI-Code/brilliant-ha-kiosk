@@ -61,7 +61,7 @@ Item {
             try { if (x.status === 200) r = JSON.parse(x.responseText); } catch (e) {}
             if (cb) cb(r);
         };
-        x.open("POST", "http://127.0.0.1:8765" + path); x.send(JSON.stringify(body));
+        x.open("POST", "http://127.0.0.1:8765" + path); x.setRequestHeader("X-Kiosk", "1"); x.send(JSON.stringify(body));
     }         // {name, mode, state} from Brilliant's Ring integration (Doorbell.qml)
 
     // Room speaker volume (0..1): the loudest of the room's speakers.
@@ -103,6 +103,7 @@ Item {
             if (cb) cb();
         };
         x.open(method, bridge);
+        x.setRequestHeader("X-Kiosk", "1");
         x.send(body ? JSON.stringify(body) : null);
     }
     function refresh() { _req("GET"); }
@@ -110,6 +111,7 @@ Item {
     function report(key) {
         var x = new XMLHttpRequest();
         x.open("POST", "http://127.0.0.1:8765/gesture");
+        x.setRequestHeader("X-Kiosk", "1");
         x.send(JSON.stringify({ name: key.replace(/^GESTURE_/, "").toLowerCase() }));
     }
     function setLoad(body) { _req("POST", body); }

@@ -121,6 +121,23 @@ def wake_screen():
         raise OSError(f"the display service could not be signalled: {e}") from e
 
 
+# ---------- the services on 127.0.0.1 ----------
+_LOCAL_HOST = re.compile(r"(127\.0\.0\.1|localhost)(:\d{1,5})?", re.IGNORECASE)
+
+
+def local_request_refused(headers, command=True):
+    """Why a request to one of the panel's own 127.0.0.1 services is refused, or None if it is fine.
+
+    Every request must be addressed to 127.0.0.1 or localhost, and one that does something must carry
+    ``X-Kiosk: 1``: a web page can send neither to another site's address without being allowed to.
+    """
+    if not _LOCAL_HOST.fullmatch(headers.get("Host") or ""):
+        return "not addressed to this panel"
+    if command and headers.get("X-Kiosk") != "1":
+        return "the X-Kiosk header is missing"
+    return None
+
+
 # ---------- retained discovery configs ----------
 DISCOVERY_TOPICS = "/var/lib/ha-kiosk/mqtt-discovery-topics"
 _TOPIC = re.compile(r"[^\s#+\x00-\x1f\x7f]+/config")

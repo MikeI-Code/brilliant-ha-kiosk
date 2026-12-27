@@ -28,7 +28,8 @@ Item {
             } catch (e) {}
             if (cb) cb();
         };
-        x.open("GET", api + path);
+        x.open(path === "/status" ? "GET" : "POST", api + path);
+        x.setRequestHeader("X-Kiosk", "1");
         x.send();
     }
 

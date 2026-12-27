@@ -74,6 +74,16 @@ Rectangle {
 
     // An H.264 RTSP stream for this camera, or "" (stills).
     function liveUrl(cam) {
+        var url = safeUrl(findLiveUrl(cam));
+        if (!url && findLiveUrl(cam)) console.log("doorbell: live address of " + cam + " refused: unexpected characters");
+        return url;
+    }
+    // The address becomes part of a GStreamer pipeline description, where a space or a quote would
+    // start something else: only a plain rtsp address is used. Other characters must be %-encoded.
+    function safeUrl(url) {
+        return /^rtsps?:\/\/[A-Za-z0-9._~:\/?#@$&*+,;=%\[\]-]+$/.test(url) ? url : "";
+    }
+    function findLiveUrl(cam) {
         if (!liveOn || !cam) return "";
         if (liveMap[cam]) return liveMap[cam];
         var a = (Ha.get(cam) || {}).attributes || {};
@@ -139,7 +149,7 @@ Rectangle {
         closeTimer.interval = secs * 1000; closeTimer.restart();
         if (wake) {                                  // same as a touch: the display manager wakes up
             var x = new XMLHttpRequest();
-            x.open("POST", "http://127.0.0.1:8765/wake"); x.send("{}");
+            x.open("POST", "http://127.0.0.1:8765/wake"); x.setRequestHeader("X-Kiosk", "1"); x.send("{}");
         }
     }
     function close() {

@@ -9,7 +9,14 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Nothing yet.
+### Changed
+- **The panel's own local services check who is asking.** Commands to the bridge, capture and intercom
+  on `127.0.0.1` are POSTs with the header `X-Kiosk: 1`. Own scripts that call them need both.
+- Home Assistant's sign-in is only given to Home Assistant's own pages in web mode.
+- Live video addresses with spaces, quotes, `!` or round brackets are not played: write them %-encoded.
+- Alarm codes sent from the panel count towards the limit of three as soon as they are sent.
+- Retained MQTT messages no longer start talking, recording, an announcement, a test tone, a light
+  change or a wake: those are old commands, repeated at every reconnect.
 
 ## [v1.7.6](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.6) — 2026-12-26 — Doorbells and Wake light the screen
 

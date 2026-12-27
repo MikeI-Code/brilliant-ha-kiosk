@@ -448,6 +448,8 @@ class KioskMqtt:
 
     def _on_message(self, client, userdata, msg):
         topic, payload = msg.topic, msg.payload.decode(errors="replace").strip()
+        if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
+            return      # a retained command is an old one, replayed at every reconnect
         try:
             if topic == f"{self.disc}/status":
                 if payload == "online":

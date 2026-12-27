@@ -52,7 +52,7 @@ Item {
             previewNext.restart()
         }
         request.open("POST", api + "/preview")
-        request.setRequestHeader("X-Kiosk-Preview", "1")
+        request.setRequestHeader("X-Kiosk", "1")
         request.send("")
     }
     Timer { id: previewNext; interval: 400; onTriggered: page.fetchPreview() }
@@ -72,7 +72,8 @@ Item {
             if (path !== "/status") poll.restart();
         };
         if (path !== "/status") busyCall = true;
-        x.open("GET", api + path);
+        x.open(path === "/status" ? "GET" : "POST", api + path);
+        x.setRequestHeader("X-Kiosk", "1");
         x.send();
     }
     function takeReply(r) {

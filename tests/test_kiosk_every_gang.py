@@ -92,7 +92,9 @@ def _state(k: Any, key: str) -> Any:
 
 
 def _command(k: Any, key: str, payload: dict[str, Any]) -> None:
-    msg = types.SimpleNamespace(topic=f"{BASE}/{key}/set", payload=json.dumps(payload).encode())
+    msg = types.SimpleNamespace(
+        topic=f"{BASE}/{key}/set", payload=json.dumps(payload).encode(), retain=False
+    )
     k._on_message(None, None, msg)
 
 

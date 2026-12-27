@@ -17,7 +17,7 @@ ships no Home Assistant logic.
                command <base>/capture/command  {"action":"record","kind":"audio|snapshot|video","secs":N,
                                                 "request_id":"..."} | {"action":"stop"} | {"action":"cancel"}
                reply   <base>/capture/reply    {"text":"...","clear_after":30}  (shown on the screen)
-  Local UI     127.0.0.1:CAPTURE_PORT+1  GET /status /start?kind=audio|video /stop /snapshot /cancel
+  Local UI     127.0.0.1:CAPTURE_PORT+1  GET /status; POST /start?kind=audio|video /stop /snapshot /cancel
 """
 import base64
 import json
@@ -45,16 +45,24 @@ ENV = os.environ
 _TOPICS = None
 
 
+def _load_common():
+    """ha-kiosk-common.py, installed next to this file."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+common = _load_common()
+
+
 def _topics():
     """The shared record of published discovery configs (ha-kiosk-common.py, next to this file)."""
     global _TOPICS
     if _TOPICS is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _TOPICS = mod.DiscoveryTopics()
+        _TOPICS = common.DiscoveryTopics()
     return _TOPICS
 RATE, CHUNK = 16000, 1024                      # 16 kHz mono S16_LE, 64 ms chunks
 PORT = int(ENV.get("CAPTURE_PORT", "10720"))
@@ -619,6 +627,9 @@ class CaptureMqtt:
     def _on_message(self, client, userdata, msg):
         t, p = msg.topic, msg.payload.decode(errors="replace")
         b = f"{self.base}/capture"
+        if msg.retain and t == f"{b}/command":
+            log(f"{t}: retained message ignored")      # an old command, replayed at every reconnect
+            return
         try:
             if t == f"{b}/command":
                 cmd = json.loads(p) if p.strip().startswith("{") else {"action": p.strip()}
@@ -667,14 +678,15 @@ def control_server(rec):
             pass
 
         def do_POST(self):
-            # QML is local; an ordinary browser form must not be able to trigger capture.
-            if self.path != "/preview" or self.headers.get("X-Kiosk-Preview") != "1":
-                self.send_error(404)
+            # QML is local; a web page must not be able to trigger capture.
+            why_not = common.local_request_refused(self.headers)
+            if why_not:
+                _json(self, {"ok": False, "error": why_not}, 403)
                 return
-            code, body = rec.preview_frame()
-            _json(self, body, code)
-
-        def do_GET(self):
+            if self.path == "/preview":
+                code, body = rec.preview_frame()
+                _json(self, body, code)
+                return
             u = urllib.parse.urlsplit(self.path)
             q = dict(urllib.parse.parse_qsl(u.query))
             ok, why = True, ""
@@ -687,16 +699,23 @@ def control_server(rec):
                 ok = rec.stop()
             elif u.path == "/cancel":
                 ok = rec.cancel()
-            elif u.path != "/status":
+            else:
                 self.send_error(404)
                 return
-            st = rec.status()
-            if u.path != "/status":
-                st.update({"ok": bool(ok), "reason": why or None})
-            _json(self, st)
+            _json(self, {**rec.status(), "ok": bool(ok), "reason": why or None})
+
+        def do_GET(self):
+            why_not = common.local_request_refused(self.headers, command=False)
+            if why_not:
+                _json(self, {"ok": False, "error": why_not}, 403)
+            elif self.path != "/status":
+                self.send_error(404)
+            else:
+                _json(self, rec.status())
 
     srv = _Server(("127.0.0.1", PORT + 1), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
 
 
 def clip_server(clips, bind, allow):

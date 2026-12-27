@@ -457,8 +457,9 @@ and nothing is recorded.
 | **Intercom talk** | mic panels | Switch: on = stream the mic to the target (stops after `INTERCOM_MAX_SECS`) |
 | Intercom test tone | mic panels | Button: send a 1 s tone to the target (no mic). Use it to check a receiving panel. |
 
-The service also answers on the panel itself at `http://127.0.0.1:<INTERCOM_PORT+1>/` (`status`,
-`talk?on=1`, `talk?on=0`, `target?name=<room>`, `tone`); the panel UI uses this.
+The service also answers on the panel itself at `http://127.0.0.1:<INTERCOM_PORT+1>/`; the panel UI
+uses this. `status` is a GET. `talk?on=1`, `talk?on=0`, `target?name=<room>` and `tone` are POSTs
+with the header `X-Kiosk: 1`.
 
 ### 2.11 Voice and video capture API (optional, off by default)
 
@@ -573,8 +574,9 @@ actions:
       message: "New {{ trigger.to_state.attributes.duration }} s clip: {{ trigger.to_state.attributes.url }}"
 ```
 
-The service also answers on the panel itself at `http://127.0.0.1:<CAPTURE_PORT+1>/` (`status`,
-`start?kind=audio|video`, `stop`, `snapshot`, `cancel`); the panel UI uses this.
+The service also answers on the panel itself at `http://127.0.0.1:<CAPTURE_PORT+1>/`; the panel UI
+uses this. `status` is a GET. `start?kind=audio|video`, `stop`, `snapshot` and `cancel` are POSTs with
+the header `X-Kiosk: 1`.
 
 ---
 
@@ -915,7 +917,7 @@ changes a `SLIDER_*` setting; after editing `kiosk.env` by hand, reinstall. Retu
 On single-gang panels there is no physical slider: dimming happens on the touchscreen. A small local service,
 **`ha-kiosk-bridge`**, connects to Brilliant's message bus and lets the screen switch and dim the
 panel's own wired load **directly**: about 0.1 s per change, with no Home Assistant in the path.
-It listens on `127.0.0.1:8765` only.
+It listens on `127.0.0.1:8765` only. A request that changes something needs the header `X-Kiosk: 1`.
 
 Set `LOAD_ENTITY` to the HA entity of that load (section 2.5). Tiles for it then use local control
 and show **"this switch"**.
@@ -1041,7 +1043,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. A `0` in any settings layer wins |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
-| `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. CuboAI cameras with the H.264 transcode on are found automatically |
+| `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. Write spaces, quotes, `!` and brackets in an address %-encoded. CuboAI cameras with the H.264 transcode on are found automatically |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
 
 ### Display

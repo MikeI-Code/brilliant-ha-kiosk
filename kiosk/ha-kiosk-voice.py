@@ -533,6 +533,9 @@ class VoiceMqtt:
     def _on_message(self, client, userdata, msg):
         t, p = msg.topic, msg.payload.decode(errors="replace")
         b = f"{self.base}/voice"
+        if msg.retain and t in (f"{b}/talk", f"{b}/announce"):
+            log(f"{t}: retained message ignored")      # an old command, replayed at every reconnect
+            return
         try:
             if t == f"{b}/talk":
                 threading.Thread(target=self.sat.talk, daemon=True).start()

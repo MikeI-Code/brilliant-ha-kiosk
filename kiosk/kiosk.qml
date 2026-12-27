@@ -47,8 +47,11 @@ Window {
     }
 
     // Seeds HA's frontend storage before its JS runs: token login, dark theme, hidden sidebar.
+    // Only on HA's own pages: the browser runs this on every page it opens.
     property string bootstrapJs: token === "" ? "" :
         "(function(){try{" +
+        "var h=new URL(" + JSON.stringify(homeUrl) + ");" +
+        "if(!/^https?:$/.test(h.protocol)||location.origin!==h.origin)return;" +
         "var o=location.origin,t='" + token + "';" +
         "var cur=JSON.parse(localStorage.getItem('hassTokens')||'null');" +
         "if(!cur||cur.access_token!==t){localStorage.setItem('hassTokens',JSON.stringify(" +

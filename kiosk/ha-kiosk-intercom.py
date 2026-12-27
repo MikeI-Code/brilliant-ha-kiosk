@@ -46,16 +46,24 @@ ENV = os.environ
 _TOPICS = None
 
 
+def _load_common():
+    """ha-kiosk-common.py, installed next to this file."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+common = _load_common()
+
+
 def _topics():
     """The shared record of published discovery configs (ha-kiosk-common.py, next to this file)."""
     global _TOPICS
     if _TOPICS is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "ha_kiosk_common", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-common.py"))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _TOPICS = mod.DiscoveryTopics()
+        _TOPICS = common.DiscoveryTopics()
     return _TOPICS
 RATE = 16000
 FRAME = 320                       # samples per packet (20 ms)
@@ -344,6 +352,9 @@ class IntercomMqtt:
     def _on_message(self, client, userdata, msg):
         t, p = msg.topic, msg.payload.decode(errors="replace")
         b = f"{self.base}/intercom"
+        if msg.retain and t in (f"{b}/talk/set", f"{b}/tone"):
+            log(f"{t}: retained message ignored")      # an old command, replayed at every reconnect
+            return
         try:
             if t.startswith(self.peer_topic + "/"):
                 node = t.rsplit("/", 1)[1]
@@ -385,7 +396,29 @@ def http_server(ic):
         def log_message(self, *a):
             pass
 
+        def _answer(self, ok, code=200):
+            body = json.dumps({"ok": bool(ok), "mic": MIC_ON, "state": ic.state,
+                               "talking": ic.talking.is_set(), "target": ic.target,
+                               "targets": ic.target_options() if ic.targets() else []}).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
+            if common.local_request_refused(self.headers, command=False):
+                self.send_error(403)
+            elif self.path != "/status":
+                self.send_error(404)
+            else:
+                self._answer(True)
+
+        def do_POST(self):
+            # QML is local; a web page must not be able to open the microphone.
+            if common.local_request_refused(self.headers):
+                self.send_error(403)
+                return
             u = urllib.parse.urlsplit(self.path)
             q = dict(urllib.parse.parse_qsl(u.query))
             ok = True
@@ -399,20 +432,14 @@ def http_server(ic):
                     ic.target = q["name"]
                     if ic.mqtt:
                         ic.mqtt.c.publish(f"{ic.mqtt.base}/intercom/target", ic.target, retain=True)
-            elif u.path != "/status":
+            else:
                 self.send_error(404)
                 return
-            body = json.dumps({"ok": bool(ok), "mic": MIC_ON, "state": ic.state,
-                               "talking": ic.talking.is_set(), "target": ic.target,
-                               "targets": ic.target_options() if ic.targets() else []}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._answer(ok)
 
     srv = _Server(("127.0.0.1", PORT + 1), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
 
 
 def main():

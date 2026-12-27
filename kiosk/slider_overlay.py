@@ -35,7 +35,7 @@ def describe(settings, strips):
 def post_to_bridge(event):
     url = "http://127.0.0.1:{}/strips".format(os.environ.get("BRIDGE_PORT", "8765"))
     req = urllib.request.Request(url, data=json.dumps(event).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "X-Kiosk": "1"})
     with urllib.request.urlopen(req, timeout=2):
         pass
 

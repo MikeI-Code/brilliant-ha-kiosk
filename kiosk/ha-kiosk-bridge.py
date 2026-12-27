@@ -210,7 +210,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _refused(self, command):
+        why = common.local_request_refused(self.headers, command)
+        if why:
+            self._reply(403, {"ok": False, "error": why})
+        return bool(why)
+
     def do_GET(self):
+        if self._refused(command=False):
+            return None
         if self.path == "/ring":              # doorbell presses and alarm mode (see RingWatch)
             return self._reply(200, ring.status())
         m = re.fullmatch(r"/strips\?after=(-?\d{1,12})", self.path)
@@ -227,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(503, {"error": str(e)})
 
     def do_POST(self):
+        if self._refused(command=True):
+            return None
         if self.path in ("/lock", "/alarm"):   # door lock / Ring Alarm control from the panel UI
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -474,6 +484,7 @@ class SecurityHealth:
         self.reasons = {}
         self.firmware = ""
         self.fails, self.lockout_until, self.last_disarm = 0, 0.0, None
+        self.pending = 0            # codes sent whose result isn't known yet
         try:
             self.verified_fw = json.load(open(SEC_STATE)).get("disarm_verified_firmware", "")
         except (OSError, ValueError):
@@ -561,12 +572,23 @@ class SecurityHealth:
 
     # --- disarm attempts
     def before_disarm(self):
+        """Raises if no code may be sent now. Otherwise the code counts as pending until
+        watch_disarm knows its result, or cancel_disarm says it was never sent."""
         with self.lock:
             if time.time() < self.lockout_until:
                 raise ValueError(f"too many failed attempts; panel disarm paused for {int(self.lockout_until - time.time()) // 60 + 1} min")
             if not self.caps["disarm"]:
                 raise ValueError("disarm from the panel is unavailable: " + self.reasons.get("disarm", "not supported") +
                                  ". Use the Ring app or keypad.")
+            # Pending codes count as wrong ones, so sending them quickly gives no extra tries.
+            # After a lockout one code at a time is allowed.
+            if self.pending >= max(1, MAX_FAILS - self.fails):
+                raise ValueError("still checking the last code; try again in a few seconds")
+            self.pending += 1
+
+    def cancel_disarm(self):
+        with self.lock:
+            self.pending -= 1
 
     def watch_disarm(self):
         """After a disarm is sent: accepted if the alarm reports disarmed within VERIFY_SECS."""
@@ -574,10 +596,14 @@ class SecurityHealth:
             t0 = time.time()
             while time.time() - t0 < VERIFY_SECS:
                 time.sleep(1)
-                a = ring.raw_alarm() or {}
+                try:
+                    a = ring.raw_alarm() or {}
+                except Exception:           # unknown: keep watching, the code must be counted
+                    a = {}
                 if a.get("state") in ("disarmed", "disarmed_bypass", "disarmed_not_ready"):
                     with self.lock:
                         self.fails, self.last_disarm, self.verified_fw = 0, "accepted", self.firmware
+                        self.pending -= 1
                     try:
                         json.dump({"disarm_verified_firmware": self.firmware}, open(SEC_STATE, "w"))
                     except OSError:
@@ -587,6 +613,7 @@ class SecurityHealth:
                     return
             with self.lock:
                 self.fails += 1
+                self.pending -= 1
                 self.last_disarm = "not_accepted"
                 if self.fails >= MAX_FAILS:
                     self.lockout_until = time.time() + LOCKOUT_SECS
@@ -657,13 +684,20 @@ def alarm_command(req):
         if not pin.isdigit() or not 4 <= len(pin) <= 8:
             raise ValueError("enter the alarm code")
         health.before_disarm()
-        pub = control.var(dev, pid, "ephemeral_public_key")
-        if not pub:
-            raise ValueError("alarm key not available yet")
-        control.set_on(dev, pid, {"current_system_mode": "1", "encrypted_user_code": _encrypt_pin(pin, pub)})
+        try:
+            pub = control.var(dev, pid, "ephemeral_public_key")
+            if not pub:
+                raise ValueError("alarm key not available yet")
+            code = _encrypt_pin(pin, pub)
+        except Exception:
+            health.cancel_disarm()          # nothing was sent
+            raise
         del pin
+        try:
+            control.set_on(dev, pid, {"current_system_mode": "1", "encrypted_user_code": code})
+        finally:
+            health.watch_disarm()           # also after an error: the code may have arrived
         print("alarm: disarm requested from the panel", flush=True)
-        health.watch_disarm()
         return {"ok": True}
     raise ValueError("unknown mode")
 

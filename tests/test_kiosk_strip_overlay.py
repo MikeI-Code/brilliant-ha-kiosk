@@ -139,7 +139,10 @@ def server(load_bridge: Any, socket_enabled: None) -> Iterator[Any]:  # noqa: F8
     def call(after: int | None = None, body: Any = None) -> Any:
         data = None if body is None else json.dumps(body).encode()
         with urllib.request.urlopen(  # noqa: S310  (our own http://127.0.0.1 server)
-            url + (f"?after={after}" if after is not None else ""), data, timeout=5
+            urllib.request.Request(  # noqa: S310
+                url + (f"?after={after}" if after is not None else ""), data, {"X-Kiosk": "1"}
+            ),
+            timeout=5,
         ) as r:
             return json.load(r)
 
