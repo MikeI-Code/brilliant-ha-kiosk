@@ -188,6 +188,19 @@ def test_a_load_that_appears_late_after_a_restart_is_used_within_seconds() -> No
     assert _panel(run, 200, {"load": False}) == [True, True, [False, 3000, True, 0, 3000] * 3]
 
 
+def test_an_answer_that_fails_starts_the_count_again() -> None:
+    """Three times in one run: 39 answers without a load, a restart of the bridge, one more."""
+    run = f"""const none = given.text, seen = [];
+        for (let round = 0; round < 3; round++) {{
+            given.status = 200; for (let i = 0; i < 39; i++) _req("GET");
+            given.status = [0, 503, 500][round]; _req("GET");
+            given.status = 200; _req("GET"); seen.push(noLoad, {_interval()});
+            given.status = 503; _req("GET");
+        }}
+        log.length = 0; log.push(...seen);"""
+    assert _panel(run, 200, {"load": False})[2] == [1, 3000] * 3
+
+
 # ---------- what is not there ----------
 def test_the_files_the_screen_keeps_reading_are_always_there(tmp_path: Path) -> None:
     """Qt also keeps a little memory for each file that is not there, whatever is done about it."""

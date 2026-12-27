@@ -103,8 +103,9 @@ Item {
                 available = true; on = s.on; level = s.on ? s.brightness / 100 : 0; name = s.name || name;
                 dims = s.has_level !== false;
                 changed();
-            } else if (x.status === 0 || x.status >= 500) {
-                available = false;
+            } else {
+                noLoad = 0;                  // the bridge or the bus is away: count again
+                if (x.status === 0 || x.status >= 500) available = false;
             }
             if (cb) cb();
         };
