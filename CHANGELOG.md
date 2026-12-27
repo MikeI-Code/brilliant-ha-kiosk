@@ -10,13 +10,19 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 ## Unreleased (nightly)
 
 ### Added
+- **Support for the i350 panels** ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)):
+  the newer, 64-bit MediaTek ones. The kiosk's screen, backlight levels, screen wake, touch sliders,
+  and live doorbell video now work there. Not yet on an i350: camera snapshots and video clips, and
+  the SSH guard's optional `dropbear` fallback. Nothing changes on the i.MX6 panels. Thanks to
+  @jamescobalt, who wrote and tested it
+  ([#37](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/37)).
 - **Lock and unlock from the doorbell pop-up.** When a lock linked in the Brilliant app has the
   doorbell's name, the pop-up shows its state and a button: one tap locks, two taps unlock.
   `DOORBELL_LOCKS` pairs names that do not match.
 
 ### Fixed
-- **No green flash when live video starts.** The video is drawn behind the still picture until it is
-  ready, and every opening gets a new player, so an earlier video's size no longer counts as a picture.
+- **No green flash when live video starts.** The still picture stays up until the video shows a real
+  picture, for 6 seconds at most.
 
 ### Changed
 - **The panel's own local services check who is asking.** Commands to the bridge, capture and intercom
@@ -26,6 +32,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - Alarm codes sent from the panel count towards the limit of three as soon as they are sent.
 - Retained MQTT messages no longer start talking, recording, an announcement, a test tone, a light
   change or a wake: those are old commands, repeated at every reconnect.
+- **The installer checks that Brilliant's message bus stays up** after it restarted it, before it
+  switches off Brilliant's own UI. If it doesn't, the installer undoes its change and stops.
+- **The installer refuses a panel it does not know**, one with none of the display files the kiosk
+  needs, before it changes anything.
 
 ## [v1.7.6](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.6) — 2026-12-26 — Doorbells and Wake light the screen
 

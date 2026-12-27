@@ -65,6 +65,18 @@ find_touchscreen() {
 TOUCH=${TOUCH_DEVICE:-$(find_touchscreen)}
 # One input event: 16 bytes on a 32-bit panel, 24 on a 64-bit one. The kernel refuses smaller reads.
 case "$(uname -m)" in aarch64) EVENT_BYTES=24 ;; *) EVENT_BYTES=16 ;; esac
+# Levels are 0-15 everywhere (the i.MX6 backlight's own range); the i350 backlight goes to 1023.
+BL_MAX=$(cat "$BL/max_brightness" 2>/dev/null)
+case "$BL_MAX" in ''|*[!0-9]*) BL_MAX=15 ;; esac
+raw_level() {   # raw_level <0-15>: this panel's raw backlight value; any level above 0 stays lit
+    # On a 0-15 backlight (the i.MX6) a level is the raw value: written exactly as before. So is
+    # anything that is not a plain number (the kernel refuses it, as it always did).
+    case "$BL_MAX:$1" in 15:*|*:|*:*[!0-9]*) echo "$1"; return ;; esac
+    lv=${1#"${1%%[!0]*}"}; lv=${lv:-0}      # 08 is eight, not a bad octal number
+    r=$(( (lv * BL_MAX + 7) / 15 ))
+    if [ "$lv" -gt 0 ] && [ "$r" -lt 1 ]; then r=1; fi
+    echo "$r"
+}
 STATE_DIR=/run/ha-kiosk-display
 mkdir -p "$STATE_DIR"
 
@@ -116,7 +128,7 @@ ambient_loop() {
             case "$(cat "$STATE_DIR/state" 2>/dev/null)" in
                 awake) lvl=$1 ;; photos) lvl=$2 ;; *) lvl="" ;;
             esac
-            [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$lvl" ] && echo "$lvl" > "$BL/brightness"
+            [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$(raw_level "$lvl")" ] && raw_level "$lvl" > "$BL/brightness"
             [ "$1 $2" != "$last" ] && echo "display: smart dim -> awake $1, screensaver $2 ($3 $4 $5)"
             last="$1 $2"
         fi
@@ -138,7 +150,7 @@ set_state() {  # set_state <awake|dim|photos|asleep>
         echo 0 > "$BL/brightness"; echo 4 > "$BL/bl_power"
     else
         echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null   # undo any blanking (Brilliant's own screen-off)
-        echo 0 > "$BL/bl_power"; echo "$lvl" > "$BL/brightness"
+        echo 0 > "$BL/bl_power"; raw_level "$lvl" > "$BL/brightness"
     fi
     [ "$1" = awake ] && { sleep 1; echo awake > "$STATE_DIR/state"; }
     echo "display: $1 (level $lvl, cpu $gov)"

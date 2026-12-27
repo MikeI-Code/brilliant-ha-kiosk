@@ -6,6 +6,22 @@
 
 Hardware devices, kernel interfaces, daemon architecture and sensors on the Brilliant Control (NXP i.MX6 DualLite), as found on two panels running Brilliant OS v26.10.21.1. Items marked *unverified* were read from code or configs but not exercised.
 
+**i350 panels.** The newer panels (MediaTek MT8365, 4 × Cortex-A53, aarch64, 2 GB RAM, Mali GPU,
+hostname `brilliant-i350`) run the same Brilliant services and message bus on different hardware.
+As read on Brilliant OS v26.12.02.1 (kernel 5.15.42-mtk):
+
+| | i.MX6 | i350 |
+|---|---|---|
+| Qt backend | `eglfs_viv`, `/dev/fb0` | `eglfs_kms`, the `/dev/dri/cardN` with a connected display |
+| Touchscreen | `synaptics_dsx` or `Goodix Capacitive TouchScreen`, `event0` | `Goodix Capacitive TouchScreen`, `event1` (`event0` is the power key) |
+| `struct input_event` | 16 bytes | 24 bytes |
+| Backlight | `backlight_lcd`, 0-15 | `backlight_lcd`, 0-1023 |
+| `fb0`'s `blank` | under `/sys/devices/platform/fb@0` | under `/sys/devices/platform/soc/…/mediatek-drm…` |
+| H.264 decoder | `imxvpudec_h264` | `v4l2h264dec`, then `v4l2convert` |
+| Camera | `/dev/video0` | `/dev/video0` behind a media-controller pipeline (not supported by Capture yet) |
+
+The rest of this page describes the i.MX6 panels.
+
 The original survey is in [device-survey.md](device-survey.md); measurements are in
 [resource-utilization-and-optimizations.md](resource-utilization-and-optimizations.md).
 

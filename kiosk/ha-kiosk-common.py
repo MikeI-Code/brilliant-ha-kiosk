@@ -9,6 +9,7 @@ Small things every reader and publisher needs to agree on:
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
 * ``wake_screen``: wakes the display, as a touch would.
+* The backlight's scale: 0-15 on the i.MX6, 0-1023 on the i350. Every *_LEVEL setting is 0-15.
 
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
 ``importlib.util.spec_from_file_location("ha_kiosk_common", <dir of this script>/ha-kiosk-common.py)``.
@@ -136,6 +137,32 @@ def local_request_refused(headers, command=True):
     if command and headers.get("X-Kiosk") != "1":
         return "the X-Kiosk header is missing"
     return None
+
+
+# ---------- backlight ----------
+BACKLIGHT_DIR = "/sys/class/backlight/backlight_lcd"
+LEVEL_MAX = 15
+
+
+def backlight_max(directory=BACKLIGHT_DIR):
+    """The panel's highest raw backlight value (15 on the i.MX6, 1023 on the i350)."""
+    try:
+        with open(os.path.join(directory, "max_brightness")) as f:
+            return max(1, int(f.read().strip()))
+    except (OSError, ValueError):
+        return LEVEL_MAX
+
+
+def level_to_raw(level, maximum):
+    """A 0-15 level as this panel's raw backlight value. Any level above 0 stays lit."""
+    level = max(0, min(LEVEL_MAX, int(level)))
+    return 0 if level == 0 else max(1, round(level * maximum / LEVEL_MAX))
+
+
+def raw_to_level(raw, maximum):
+    """A raw backlight value on the 0-15 scale the settings use. A lit screen is at least 1."""
+    raw = max(0, int(raw))
+    return 0 if raw == 0 else max(1, min(LEVEL_MAX, round(raw * LEVEL_MAX / max(1, maximum))))
 
 
 # ---------- retained discovery configs ----------

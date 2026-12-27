@@ -31,7 +31,7 @@ message bus).
 
 | What | Notes |
 |---|---|
-| **Brilliant Control panel** | Tested on single-gang panels without a physical slider, Brilliant OS v26.10.21.1. The panel must be on your Wi-Fi. |
+| **Brilliant Control panel** | Tested on single-gang panels without a physical slider, Brilliant OS v26.10.21.1, and on a two-gang i350 panel, v26.12.02.1. The panel must be on your Wi-Fi. |
 | **Home Assistant** | Reachable from the panel on your **local network** (the panel can't use Tailscale/VPN addresses). Tested with HA 2026.10 and 2026.11. Sonos, weather and your lights should already be set up in HA. |
 | **A computer** to install from | `bash` (Linux, macOS, or Git Bash on Windows) and either OpenSSH (`ssh`) or PuTTY's `plink`. `plink` is used automatically when a password is configured. |
 | **Python 3** (optional) | Only for `scripts/publish_layout.py` (creating the editable layout in HA): `pip install websockets`. |
@@ -485,7 +485,7 @@ locked, and disables it otherwise.
 | Setting | Default | Meaning |
 |---|---|---|
 | `KIOSK_CAPTURE` | `0` | `1` = Capture screen and API (voice clips) |
-| `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips (needs `KIOSK_CAPTURE=1`) |
+| `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips (needs `KIOSK_CAPTURE=1`; not on the i350 yet) |
 | `CAPTURE_PORT` | `10720` | LAN port that serves clips; the panel UI uses this + 1 on 127.0.0.1 |
 | `CAPTURE_ALLOW` | host in `HA_URL` | Comma-separated addresses allowed to download clips |
 | `CAPTURE_MAX_SECS` | `30` | Longest voice clip. Video clips are 10 s at most. |
@@ -1071,7 +1071,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off` |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
 | `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1`: seconds after the screensaver starts during which motion is ignored |
-| `TOUCH_DEVICE` | found by name | The touchscreen's input device (`/dev/input/event0` on current panels), used to notice touches. Set only if the wrong one is found |
+| `TOUCH_DEVICE` | found by name | The touchscreen's input device (`/dev/input/event0` on the i.MX6 panels, `event1` on the i350), used to notice touches. Set only if the wrong one is found |
 
 ### Smart dimming
 

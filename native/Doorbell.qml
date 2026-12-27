@@ -119,13 +119,27 @@ Rectangle {
             return "rtsp://" + host + ":" + a.rtsp_port + "/cuboai_h264_" + a.uid;
         return Ha.ring(cam).stream;                                               // Ring via ring-mqtt
     }
-    // scale: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt video
-    // sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as RGB:
-    // in YUV the sink's first, uninitialised texture flashes green.
+    // The panel's hardware H.264 decoder, as ha-kiosk-ui.sh found it before the UI started: "v4l2" on
+    // the i350 panels, otherwise the i.MX6 VPU.
+    readonly property string decoder: Ha.readFile("/run/ha-kiosk/video-decoder").trim() === "v4l2" ? "v4l2" : "imx"
+    // What follows h264parse for each decoder: [as decoded, scaled to 720x720].
+    // imx, scaled: resize on the IPU (no CPU) before drawing. Ring's 1080x1080 frames crash the Qt
+    // video sink (a width that is not a multiple of 16), so ring-mqtt streams are drawn at 720x720, as
+    // RGB: in YUV the sink's first, uninitialised texture flashes green.
+    // v4l2: the decoder's frames are in a tiled format (NV12_16L32S) that only v4l2convert (the
+    // MediaTek MDP) reads, so the converter always follows; the two share frames as dmabufs, without a
+    // copy. NV12 rather than BGRx: reading the converter's buffers is slow, and NV12 is under half the
+    // bytes. Ring streams are drawn at 720x720 here too.
+    readonly property var decoders: ({
+        "imx": ["imxvpudec_h264 ! ",
+                "imxvpudec_h264 ! imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! "],
+        "v4l2": ["v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! ",
+                 "v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12,width=720,height=720 ! "]
+    })
     function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
              + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
-             + "! imxvpudec_h264 ! " + (scale ? "imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! " : "")
+             + "! " + decoders[decoder][scale ? 1 : 0]
              + "qtvideosink sync=false";
     }
     function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
