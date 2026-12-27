@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import types
 from pathlib import Path
@@ -145,6 +146,10 @@ def _touch_device(tmp_path: Path) -> str:
     return f"mkfifo '{fifo}'; exec 4<>'{fifo}'; TOUCH='{fifo}'; EVENT_BYTES=16\n"
 
 
+@pytest.mark.skipif(
+    not shutil.which("timeout"),
+    reason="needs the timeout command, as on the panels (macOS: brew install coreutils)",
+)
 @SHELLS
 def test_every_wake_signal_arrives_not_only_the_first(tmp_path: Path, shell: str) -> None:
     """Real waits and signals. The bash on the panels kept the signal blocked after the first one
