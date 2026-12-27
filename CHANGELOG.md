@@ -9,6 +9,12 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+Nothing yet.
+
+## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
+
+Updating is recommended for everyone: it includes security fixes.
+
 ### Added
 - **Support for the i350 panels** ([#33](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/33)):
   the newer, 64-bit MediaTek ones. The kiosk's screen, backlight levels, screen wake, touch sliders,
