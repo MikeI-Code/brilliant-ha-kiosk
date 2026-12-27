@@ -113,13 +113,30 @@ set_gov() {
     for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do echo "$1" > "$g" 2>/dev/null; done
 }
 
-# The i.MX6's graphics speed, in 64ths. Brilliant's own app lowers it to 4 while its screen is idle
-# and raises it on use. The kiosk takes that app's place, often while it is idle, and at 4 a scroll
-# is drawn at 7 frames a second (at 16 and up: 30-50). Only ever raised: a faster chip stays as it is.
+# set_gpu <state>: the i.MX6's graphics speed, in 64ths. Brilliant's own app lowers it to 4 (33 MHz)
+# while its screen is idle and raises it on use. The kiosk takes that app's place, often while it is
+# idle: left at 4, a scroll on the kiosk is drawn at 7 frames a second (at 16 and up: 30-50). So it is
+# full speed for the controls, and at least half for the screensaver and a dark screen: those go back
+# to the speed the chip had without the kiosk, found at the start or set by somebody since, unless that
+# is less than half. $STATE_DIR/gpu has the speed set here last, and that other one.
+# An i350 has no such file and sets its graphics speed by itself. Where the chip gets too hot, the
+# kernel's own protection still applies.
 GPU_SCALE=/sys/bus/platform/drivers/galcore/gpu3DClockScale
-raise_gpu() {
+set_gpu() {
     [ -w "$GPU_SCALE" ] || return 0
-    [ "$(tr -cd 0-9 < "$GPU_SCALE")" -ge 32 ] 2>/dev/null || echo 32 > "$GPU_SCALE" 2>/dev/null || :
+    gpu_now=$(tr -cd 0-9 < "$GPU_SCALE")
+    gpu_ours=; gpu_least=
+    [ -s "$STATE_DIR/gpu" ] && read -r gpu_ours gpu_least < "$STATE_DIR/gpu"
+    case "$gpu_now" in ''|*[!0-9]*) return 0 ;; esac
+    case "$gpu_ours:$gpu_least" in
+        "$gpu_now":|"$gpu_now":*[!0-9]*) gpu_least=$gpu_now ;;      # a damaged record
+        "$gpu_now":*) ;;
+        *) gpu_least=$gpu_now ;;                                    # not set here
+    esac
+    case "$1" in awake) gpu=64 ;; *) gpu=32 ;; esac
+    [ "$gpu" -ge "$gpu_least" ] || gpu=$gpu_least
+    [ "$gpu" = "$gpu_now" ] || echo "$gpu" > "$GPU_SCALE" 2>/dev/null || :
+    echo "$gpu $gpu_least" > "$STATE_DIR/gpu"
 }
 
 # Current smart-dim levels ("<awake> <photos>"), or the fixed ones.
@@ -146,6 +163,7 @@ ambient_loop() {
 }
 
 set_state() {  # set_state <awake|dim|photos|asleep>
+    set_gpu "$1"
     case "$1" in
         awake)  lvl=$(levels | cut -d' ' -f1); gov=$CPU_AWAKE_GOV ;;
         photos) lvl=$(levels | cut -d' ' -f2); gov=$CPU_IDLE_GOV ;;
@@ -153,7 +171,6 @@ set_state() {  # set_state <awake|dim|photos|asleep>
         asleep) lvl=0;            gov=$CPU_SLEEP_GOV ;;
     esac
     set_gov "$gov"
-    [ "$1" = asleep ] || raise_gpu
     # State file first when going dark (so touches are swallowed), last when waking.
     [ "$1" != awake ] && echo "$1" > "$STATE_DIR/state"
     if [ "$lvl" -eq 0 ]; then

@@ -34,29 +34,61 @@ CPU_AWAKE_GOV=a; CPU_IDLE_GOV=b; CPU_SLEEP_GOV=c
 levels() {{ echo '15 5'; }}
 set_gov() {{ :; }}
 sleep() {{ :; }}
-{_function("raise_gpu")}
+{_function("set_gpu")}
 {_function("set_state")}
 set_state {state}
 """
     return _run(script.replace("/sys/class/graphics/fb0", str(root)))
 
 
-@pytest.mark.parametrize("state", ["awake", "photos", "dim"])
+CALM = ["photos", "dim", "asleep"]
+
+
+def _speeds(tmp_path: Path, steps: list[str], start: str) -> list[str]:
+    """The graphics speed after each step: a state of the screen, or a speed somebody sets."""
+    scale = tmp_path / "scale"
+    scale.write_text(f"{start}\n")
+    seen = []
+    for step in steps:
+        if step.isdigit():
+            scale.write_text(f"{step}\n")
+        else:
+            assert _set_state(tmp_path, step).returncode == 0
+        seen.append(scale.read_text().strip())
+    return seen
+
+
 @pytest.mark.parametrize(
-    ("before", "after"), [("4", "32"), ("31", "32"), ("32", "32"), ("64", "64")]
+    ("start", "least"), [("4", "32"), ("31", "32"), ("32", "32"), ("48", "48"), ("64", "64")]
 )
-def test_a_lit_screen_only_ever_raises_the_graphics_speed(
-    tmp_path: Path, state: str, before: str, after: str
+def test_full_speed_for_the_controls_and_at_least_half_for_the_rest(
+    tmp_path: Path, start: str, least: str
 ) -> None:
-    (tmp_path / "scale").write_text(before + "\n")
-    assert _set_state(tmp_path, state).returncode == 0
-    assert (tmp_path / "scale").read_text().strip() == after
+    """Half is the least: a chip that already ran faster is not slowed down."""
+    for calm in CALM:
+        steps = [calm, "awake", calm, "awake", calm]
+        want = [least, "64", least, "64", least]
+        assert _speeds(tmp_path, steps, start) == want, calm
+        (tmp_path / "gpu").unlink()
 
 
-def test_a_dark_screen_leaves_the_graphics_speed_alone(tmp_path: Path) -> None:
-    (tmp_path / "scale").write_text("4\n")
-    _set_state(tmp_path, "asleep")
-    assert (tmp_path / "scale").read_text().strip() == "4"
+@pytest.mark.parametrize("calm", CALM)
+def test_a_higher_speed_that_somebody_set_is_not_lowered(tmp_path: Path, calm: str) -> None:
+    steps = [calm, "48", calm, "awake", calm, "64", calm, "awake", calm]
+    assert _speeds(tmp_path, steps, "4") == ["32", "48", "48", "64", "48", "64", "64", "64", "64"]
+
+
+def test_a_lower_speed_that_somebody_set_ends_the_higher_one(tmp_path: Path) -> None:
+    assert _speeds(tmp_path, ["photos", "64", "photos", "8", "photos", "awake"], "4") == [
+        "32", "64", "64", "8", "32", "64",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("record", ["", "x y", "64", "32 "])
+def test_a_damaged_record_does_not_stop_the_screen(tmp_path: Path, record: str) -> None:
+    (tmp_path / "gpu").write_text(record)
+    assert _speeds(tmp_path, ["awake"], "4") == ["64"]
+    assert (tmp_path / "state").read_text().strip() == "awake"
 
 
 def test_a_panel_without_that_file_is_left_alone(tmp_path: Path) -> None:

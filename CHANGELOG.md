@@ -11,8 +11,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ### Fixed
 - **Scrolling was very slow on some panels.** Brilliant's app slows the graphics chip down while its
-  screen is idle. If the kiosk took over then, nothing sped it up again. The kiosk now raises the
-  speed to half when it is lower, and never lowers it.
+  screen is idle. If the kiosk took over then, nothing sped it up again. The kiosk now
+  runs it at full speed for the controls, and at half speed or more for the screensaver or a dark
+  screen. A chip that already ran faster is not slowed down.
 - **The screen could turn off a second after waking** when the touchscreen could not be read, for
   example right after a restart. The kiosk now waits the normal time, and keeps looking for it.
 - **A swap file could fill the storage.** At least 200 MB now stay free. When there is no room for a
