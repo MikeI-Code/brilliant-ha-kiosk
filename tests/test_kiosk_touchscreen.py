@@ -146,29 +146,32 @@ def _touch_device(tmp_path: Path) -> str:
 
 
 @SHELLS
-def test_a_signal_ends_a_long_wait_at_once_and_leaves_no_reader_behind(
-    tmp_path: Path, shell: str
-) -> None:
+def test_every_wake_signal_arrives_not_only_the_first(tmp_path: Path, shell: str) -> None:
+    """Real waits and signals. The bash on the panels kept the signal blocked after the first one
+    when it interrupted "wait"; the shells here do not, so see the next test too."""
     script = """
-(sleep 1; kill -USR1 $$) &
-start=$(date +%s)
+for n in 1 2 3; do
+    (sleep 0.3; kill -USR1 $$) &
+    touched_within 1 && echo touched
+    wake_requested && echo "wake$n"
+    wake_requested && echo twice
+done
+WAKE=1; start=$(date +%s)
 touched_within 50 && echo touched
-[ $(( $(date +%s) - start )) -lt 25 ] && echo early
+[ $(( $(date +%s) - start )) -lt 25 ] && echo skipped
 wake_requested && echo wake
-wake_requested || echo once
-[ -s "$PIDS" ] || echo no reader seen
-kill -0 "$(cat "$PIDS")" 2>/dev/null && echo reader left
 printf 0123456789abcdef >&4
 touched_within 50 && echo touched
 touched_within 1 || echo untouched
 """
-    # Notes the reader's process id, then becomes it.
-    head = f"""PIDS='{tmp_path}/pid'; export PIDS; mkdir '{tmp_path}/bin'
-printf '#!/bin/sh\\necho $$ > "$PIDS"; PATH=${{PATH#*:}}; exec head "$@"\\n' > '{tmp_path}/bin/head'
-chmod +x '{tmp_path}/bin/head'; PATH="{tmp_path}/bin:$PATH"
-"""
-    out = _sh(shell, TRAP + _touch_device(tmp_path) + head + WAITS + script)
-    assert out == ["early", "wake", "once", "touched", "untouched"]
+    out = _sh(shell, TRAP + _touch_device(tmp_path) + WAITS + script)
+    assert out == ["wake1", "wake2", "wake3", "skipped", "wake", "touched", "untouched"]
+
+
+def test_the_display_service_never_uses_wait() -> None:
+    """The bug above only shows with the panels' own build of bash."""
+    code = [line.split("#")[0] for line in DISPLAY.splitlines()]
+    assert not [line for line in code if re.search(r"(^|[\s;&|(])wait($|[\s;&|)])", line)]
 
 
 STUBS = """
@@ -177,7 +180,7 @@ timeout() {  # stands in for the touchscreen's reader: the next scripted wait
     printf '%s:' "$1"
     read -r what <&3 || { kill -TERM $$; exit 1; }
     echo "$what"
-    case "$what" in touch) return 0 ;; signal) kill -USR1 $$; exec sleep 20 >/dev/null ;; esac
+    case "$what" in touch) return 0 ;; signal) kill -USR1 $$ ;; esac
     return 124
 }
 set_state() {
@@ -200,11 +203,17 @@ trap 'exit 0' TERM
     [
         ("touch none none", 0, 0, "awake 300:touch 300:none photos 2:none 2:"),
         ("none signal none", 0, 0, "awake 300:none photos 2:signal awake 300:none photos 2:"),
+        (
+            "none signal none signal none signal none",
+            0,
+            0,
+            "awake 300:none photos 2:signal " * 3 + "awake 300:none photos 2:",
+        ),
         ("none signal none", 1, 0, "awake 180:none asleep 2:signal awake 180:none asleep 2:"),
         ("signal none none", 0, 0, "awake 300:signal 300:none photos 2:none 2:"),
         ("none none", 0, 1, "awake 300:none photos awake 300:none photos 2:"),
     ],
-    ids=["touch", "screensaver", "night", "already awake", "while going idle"],
+    ids=["touch", "screensaver", "three times", "night", "already awake", "while going idle"],
 )
 def test_the_display_service_wakes_on_a_signal(
     tmp_path: Path, shell: str, waits: str, night: int, going_idle: int, expected: str
@@ -213,7 +222,7 @@ def test_the_display_service_wakes_on_a_signal(
     (tmp_path / "waits").write_text(waits.replace(" ", "\n") + "\n", encoding="utf-8")
     setup = f"NIGHT={night}; GOING_IDLE={going_idle}; EVENT_BYTES=16; TOUCH=x\n"
     # The stub's output is wanted, so its redirection to /dev/null goes.
-    waits_code = WAITS.replace(">/dev/null 2>&1 &", "&")
+    waits_code = WAITS.replace(" >/dev/null 2>&1", "")
     script = f"{TRAP}{setup}exec 3< '{tmp_path}/waits'\n{STUBS}{waits_code}{MAIN_LOOP}"
     assert _sh(shell, script) == expected.split()
 

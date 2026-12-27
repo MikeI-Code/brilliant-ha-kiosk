@@ -109,7 +109,7 @@ def touchscreen():
 
 
 def wake_screen():
-    """Same as a touch: signals ha-kiosk-display.sh, which wakes at once. OSError if it can't.
+    """Same as a touch: signals ha-kiosk-display.sh, which wakes within 2 s. OSError if it can't.
 
     Not an empty sync event on the touchscreen: the kernel drops those, so no reader ever sees one.
     Only the service's main process gets the signal: it would end the others.
