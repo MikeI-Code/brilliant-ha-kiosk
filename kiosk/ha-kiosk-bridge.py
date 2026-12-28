@@ -10,12 +10,16 @@ HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
   POST /gesture {"name": "3_tap"}    (forwarded to Home Assistant as an MQTT event)
   POST /load {"on": false}        |  {"toggle": true}  |  {"brightness": 40}  |  {"step": -10}
        brightness/step are percent (1-100); brightness also turns the load on
+  POST /camera {"open": true}        a camera view is open: sent again every few seconds (see BluetoothScan)
 
 The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
 import json
 import os
 import re
+import signal
+import socket
+import struct
 import sys
 import threading
 import time
@@ -197,7 +201,168 @@ class StripFeed:
             return {"seq": self.seq, "event": self.event}
 
 
+class BluetoothScan:
+    """Leaves the antenna to Wi-Fi while a camera view is open, with CAMERA_WIFI_FIRST=1.
+
+    Brilliant's software keeps Bluetooth listening for its switches and sensors, 11.25 of every 22.5 ms.
+    On the i350, Wi-Fi and Bluetooth share a chip and the 2.4 GHz antenna: measured there, that left Wi-Fi
+    2-16 Mbit/s of 55-100, with silences of seconds, and live video stood still. Listening 10 of every
+    100 ms gives Wi-Fi all its speed back, and still hears the devices, about a fifth as often.
+
+    The kernel's own values (its management interface) are changed, so that they last when it starts the
+    scan again, and the running scan is started anew with them. Only scans of Bluetooth 5 controllers are
+    changed ("extended" scan commands); any other controller refuses the first command, and is left alone.
+    """
+
+    QUIET = (160, 16)                    # interval and window, in units of 0.625 ms
+    LEASE = 15                           # seconds: a UI that is gone can't say that its view closed
+    STATE = "/run/ha-kiosk/bluetooth-scan.json"      # the panel's own values, while they are changed
+    INTERVAL, WINDOW = 0x000D, 0x000E    # of the background scan, in the kernel's configuration
+    READ_CONFIG, SET_CONFIG = 0x004B, 0x004C
+    SCAN_PARAMETERS, SCAN_ENABLE = 0x2041, 0x2042
+    DISALLOWED = 0x0C                    # parameters can't be set during a scan: so one is running
+
+    class Refused(OSError):
+        """The controller does not know the command."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.timer = None
+        self.failed = False
+
+    def view(self, is_open):
+        """The UI: a camera view is open (again every few seconds), or has closed. Never raises."""
+        with self.lock:
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
+            if not is_open:
+                return self._restore()
+            if self.failed:              # said once; not on every call of every view
+                return None
+            self.timer = threading.Timer(self.LEASE, self.view, (False,))
+            self.timer.daemon = True
+            self.timer.start()
+            try:
+                if not os.path.exists(self.STATE):
+                    self._quiet()
+            except (OSError, ValueError, struct.error) as e:
+                self.failed = True
+                print(f"bridge: Bluetooth stays as it is during live video: {e}", flush=True)
+                self._restore()
+
+    def restore(self):
+        """At the start (after a crash) and at the stop."""
+        with self.lock:
+            self._restore()
+
+    def _quiet(self):
+        config = self._config()
+        own = config[self.INTERVAL], config[self.WINDOW]
+        if own[1] * self.QUIET[0] <= own[0] * self.QUIET[1]:
+            return                       # listens no more than that anyway
+        os.makedirs(os.path.dirname(self.STATE), exist_ok=True)
+        with open(self.STATE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(own, f)
+        os.replace(self.STATE + ".tmp", self.STATE)
+        try:
+            self._use(*self.QUIET)
+        except self.Refused:             # nothing was changed
+            os.unlink(self.STATE)
+            raise
+
+    def _restore(self):
+        try:
+            with open(self.STATE, encoding="utf-8") as f:
+                interval, window = json.load(f)
+            self._use(int(interval), int(window))
+            os.unlink(self.STATE)
+        except FileNotFoundError:
+            pass
+        except (OSError, TypeError, ValueError, struct.error) as e:      # the file stays: tried again
+            print(f"bridge: could not give Bluetooth its scan back: {e}", flush=True)
+
+    def _use(self, interval, window):
+        """The scan that runs now gets these values, and so does every later one."""
+        parameters = struct.pack("<BBBBHH", 0, 0, 1, 0, interval, window)   # passive, from all devices
+        with self._socket(0) as s:                                          # the controller's own commands
+            s.setsockopt(0, 2, struct.pack("<LLLHxx", 1 << 4, 1 << 0x0E, 0, 0))    # only their answers
+            status = self._command(s, self.SCAN_PARAMETERS, parameters)
+            if status not in (0, self.DISALLOWED):
+                raise self.Refused(f"the Bluetooth controller refused (0x{status:02x})")
+            self._configure(interval, window)
+            if status == self.DISALLOWED:
+                self._command(s, self.SCAN_ENABLE, bytes(6))
+                try:
+                    status = self._command(s, self.SCAN_PARAMETERS, parameters)
+                finally:
+                    on = self._command(s, self.SCAN_ENABLE, b"\1" + bytes(5))
+                if status or on:
+                    raise OSError(f"the Bluetooth scan did not take its new values (0x{status:02x}, 0x{on:02x})")
+
+    def _config(self):
+        reply = self._manage(self.READ_CONFIG)
+        out, i = {}, 0
+        while i + 3 <= len(reply):
+            kind, size = struct.unpack_from("<HB", reply, i)
+            out[kind] = int.from_bytes(reply[i + 3:i + 3 + size], "little")
+            i += 3 + size
+        if not (out.get(self.INTERVAL) and out.get(self.WINDOW)):
+            raise OSError("its scan can't be read")
+        return out
+
+    def _configure(self, interval, window):
+        self._manage(self.SET_CONFIG, struct.pack("<HBHHBH", self.INTERVAL, 2, interval, self.WINDOW, 2, window))
+
+    def _socket(self, channel):
+        """A socket to the first controller (channel 0), or to the kernel's Bluetooth management (3)."""
+        s = socket.socket(31, socket.SOCK_RAW, 1)     # AF_BLUETOOTH, BTPROTO_HCI
+        try:
+            s.settimeout(2)
+            if channel == 0:
+                s.bind((0,))
+            else:                        # Python can't name a channel
+                import ctypes
+                libc = ctypes.CDLL(None, use_errno=True)
+                if libc.bind(s.fileno(), struct.pack("<HHH", 31, 0xFFFF, channel), 6):
+                    raise OSError(ctypes.get_errno(), "no Bluetooth management")
+            return s
+        except BaseException:
+            s.close()
+            raise
+
+    @staticmethod
+    def _command(s, opcode, body):
+        """One command to the controller; its status."""
+        s.send(struct.pack("<BHB", 1, opcode, len(body)) + body)
+        for _ in range(50):
+            answer = s.recv(260)         # 04 0e <length> <credits> <opcode> <status>
+            if len(answer) >= 7 and answer[1] == 0x0E and struct.unpack_from("<H", answer, 4)[0] == opcode:
+                return answer[6]
+        raise OSError("no answer from the Bluetooth controller")
+
+    def _manage(self, opcode, body=b""):
+        with self._socket(3) as s:
+            s.send(struct.pack("<HHH", opcode, 0, len(body)) + body)
+            for _ in range(50):
+                answer = s.recv(4096)    # <event> <controller> <length> <opcode> <status> ...
+                if len(answer) >= 9 and struct.unpack_from("<H", answer)[0] in (1, 2) \
+                        and struct.unpack_from("<H", answer, 6)[0] == opcode:
+                    if answer[8]:
+                        raise OSError(f"Bluetooth management refused (0x{answer[8]:02x})")
+                    return answer[9:]
+        raise OSError("no answer from Bluetooth management")
+
+
+def wifi_first():
+    """CAMERA_WIFI_FIRST: whether Bluetooth makes room for Wi-Fi during live video. Off unless set. Only on an i350
+    (its backlight has more than the i.MX6's 15 levels): the other radio is a different one."""
+    return (common.backlight_max() > common.LEVEL_MAX
+            and common.read_settings().get("CAMERA_WIFI_FIRST", "0") == "1")
+
+
 control = LoadControl()
+bluetooth_scan = BluetoothScan()
 strip_feed = StripFeed(control.state)
 mqtt_link = None
 
@@ -262,6 +427,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {"ok": True})
             except OSError as e:
                 return self._reply(503, {"error": str(e)})
+        if self.path == "/camera":           # a camera view opened, is still open, or closed
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                bluetooth_scan.view(req.get("open") is True and wifi_first())
+            except (ValueError, AttributeError) as e:
+                return self._reply(400, {"error": str(e)[:160]})
+            return self._reply(200, {"ok": True})
         if self.path == "/heartbeat":        # the UI is up; ha-kiosk-setup checks this after an install
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -794,8 +966,17 @@ def start_photo_sync():
     mod.PhotoSync(env).start()
 
 
+def stop(*_):
+    """SIGTERM: the kiosk is being restarted, turned off or removed. Bluetooth gets its scan back."""
+    if bluetooth_scan.lock.acquire(timeout=3):        # held only for a moment, by a view that opens or closes
+        bluetooth_scan._restore()
+    os._exit(0)
+
+
 def main():
     global access
+    bluetooth_scan.restore()             # a bridge that crashed during a camera view could not
+    signal.signal(signal.SIGTERM, stop)
     access = SecurityAccess()
     print(f"bridge: security access {access.mode}"
           + (f" (devices: {', '.join(sorted(access.devices))})" if access.devices else ""), flush=True)

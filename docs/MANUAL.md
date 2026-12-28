@@ -266,6 +266,7 @@ so they have no effect with the kiosk installed.
 | Display | `awake`, `photos`, `dim` or `asleep` |
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
+| Prioritize Wi-Fi during live video | Switch, only on i350 panels, off by default: `CAMERA_WIFI_FIRST` (section 7) |
 | Day brightness | Awake backlight level (1–15) |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
@@ -1050,6 +1051,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
 | `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. Write spaces, quotes, `!` and brackets in an address %-encoded. CuboAI cameras with the H.264 transcode on are found automatically |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
+| `CAMERA_WIFI_FIRST` | `0` | i350 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half while live camera video is open. Wi-Fi and Bluetooth share an antenna there, and this leaves the video more speed; Bluetooth switches and sensors can react a little later meanwhile. Does nothing on an i.MX6 panel |
 
 ### Display
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
+
 ## 0.1.11
 
 - `DOORBELL_LOCKS` is a known setting (kiosk v1.7.7).

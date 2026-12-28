@@ -93,6 +93,11 @@ Item {
         var t = act ? Date.parse(act.state) : NaN;
         return isNaN(t) ? 0 : t;
     }
+    // The same for a still that has just arrived. Only Ring's are old ones.
+    function stillTaken(entityId) {
+        var r = ring(entityId);
+        return r.still || r.stream || r.activity ? stillTime(entityId) : Date.now();
+    }
     // "From 4:31 PM", "From yesterday 4:31 PM", "From Mon 4:31 PM"; "" when fresh (under 5 minutes) or unknown.
     function stillAge(entityId, now) {
         var t = stillTime(entityId);
@@ -110,7 +115,12 @@ Item {
     // ask for the stream once, then fetch only the small playlist (never the video), which
     // resets HA's 30 s idle timer. The panel decodes nothing.
     property var _warm: ({})             // entity -> playlist url ("" while asking)
-    function stillFailed(entityId) { if (!(entityId in _warm)) { _warm[entityId] = ""; keepWarm(entityId); } }
+    // Not a Ring camera: a stream does not bring its still back. It would only run unseen, take the network
+    // from the video someone watches, and drain the camera's battery.
+    function stillFailed(entityId) {
+        if (ring(entityId).stream || entityId in _warm) return;
+        _warm[entityId] = ""; keepWarm(entityId);
+    }
     function keepWarm(entityId) {
         if (!(entityId in _warm)) return;
         var s = get(entityId);

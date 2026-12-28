@@ -116,6 +116,7 @@ KNOWN_KEYS = frozenset(
         "CAPTURE_UPLOAD_DIR",
         "CAMERA_LIVE",
         "CAMERA_LIVE_ON",
+        "CAMERA_WIFI_FIRST",
         "CLIMATE_CONTROLLER",
         "CLIMATE_THERMOSTATS",
         "DOORBELL",

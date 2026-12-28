@@ -9,7 +9,31 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+### Added
+- **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
+  Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the
+  time. On our test panel that left Wi-Fi less than a quarter of its speed. With the setting on, the
+  panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
+  work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
+  or with `CAMERA_WIFI_FIRST=1`.
+
 ### Fixed
+- **Live video froze soon after it started on i350 panels.** The panel's video chip stops when a camera
+  changes the size of its picture, and Ring cameras can do that in the first seconds. Now the video
+  plays on.
+- **Live video that stopped sending stayed on its last picture, still marked LIVE.** That picture now
+  gets its age after 4 seconds, and the panel opens the stream again after 10. It stays up until the
+  video is back, because the still can be hours old.
+- **Live video never started when a camera was slow to wake up**, such as one that runs on a battery,
+  and did not come back when the stream ended. The panel now tries again every few seconds while the
+  view is open.
+- **Live video showed as an empty picture on a slow network.** The panel switched to live after
+  6 seconds even when no complete picture had arrived. The still now stays up until there is one.
+- **Camera pictures slowed down live video.** The camera tiles behind the full-screen view kept
+  loading new ones, and the view loaded the same Ring still every 3 seconds. Now the tiles wait, and
+  the view loads a Ring still only when there is a new one.
+- **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
+  over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 - **The screen no longer uses more and more of the panel's memory.** Qt keeps some memory for every
   request that fails, and the screen kept making requests that could not work. A plug-in panel, which
   has no wired load, asked for one every 3 seconds and lost 30 to 40 MB an hour. All panels also kept
