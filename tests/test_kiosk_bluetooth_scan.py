@@ -108,8 +108,10 @@ def scan(bridge: types.ModuleType, radio: Radio, tmp_path: Path, monkeypatch: An
     monkeypatch.setattr(bridge, "bluetooth_scan", control)
     monkeypatch.setattr(bridge.common, "backlight_max", lambda *_: 1023)  # an i350
     yield control
-    if control.timer:
-        control.timer.cancel()
+    for thread in threading.enumerate():  # a cancelled timer needs a moment to end
+        if isinstance(thread, threading.Timer):
+            thread.cancel()
+            thread.join(10)
 
 
 def test_an_open_camera_view_lowers_the_scan_and_closing_it_puts_it_back(
