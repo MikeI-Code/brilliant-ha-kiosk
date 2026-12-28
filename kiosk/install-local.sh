@@ -183,15 +183,26 @@ start() {
     systemctl enable ha-kiosk-swap.service ha-kiosk-display.service ha-kiosk-bridge.service ha-kiosk.service
     systemctl restart ha-kiosk-swap.service ha-kiosk-bridge.service ha-kiosk.service ha-kiosk-display.service
     # Voice satellite / announcements: opt-in (mic + speaker), only with KIOSK_VOICE=1 in kiosk.env.
-    # last assignment wins (kiosk.env = shared file + per-panel file), like systemd's EnvironmentFile
-    envflag() { [ "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
+    # last assignment wins (kiosk.env = shared file + per-panel file), like systemd's EnvironmentFile.
+    # What Home Assistant switched (ha-kiosk-mqtt.py writes it to overrides.env) comes after
+    # kiosk.env and so wins, as it does for the services themselves (service_env in
+    # ha-kiosk-common.py). Not for the locks below: those count from kiosk.env alone. And a camera
+    # that Home Assistant turned on counts only where kiosk.env allows that with a plain yes to
+    # ALLOW_CAMERA (may_set there).
+    permitted() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in 1|on|true|yes) return 0 ;; esac; return 1; }
+    settings() {
+        cat "$DEST/kiosk.env" 2>/dev/null || true; echo
+        if permitted ALLOW_CAMERA; then cat "$STATE/overrides.env" 2>/dev/null || true
+        else grep -v '^CAPTURE_VIDEO="\{0,1\}1"\{0,1\}$' "$STATE/overrides.env" 2>/dev/null || true; fi
+    }
+    envflag() { [ "$(settings | sed -n "s/^$1=//p" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
     # Anything else that is not a plain yes locks too, as in denied() in ha-kiosk-common.py.
     envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in ''|1|on|true|yes) return 1 ;; esac; return 0; }
     # Physical slider strips: on when any SLIDER_TARGET_<n> has a value (last assignment wins).
     sliders_set() {
         for n in 1 2 3 4 5 6 7 8 9; do
-            [ -n "$(sed -n "s/^SLIDER_TARGET_$n=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r')" ] && return 0
+            [ -n "$(settings | sed -n "s/^SLIDER_TARGET_$n=//p" | tail -n 1 | tr -d '\"\047 \r')" ] && return 0
         done
         return 1
     }

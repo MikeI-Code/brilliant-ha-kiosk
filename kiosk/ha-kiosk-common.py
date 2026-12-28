@@ -6,6 +6,12 @@ Small things every reader and publisher needs to agree on:
   which writes kiosk.env as ``KEY="value"`` (the setup tool also checks key names and a few value
   formats; this does not).
 * ``denied``: whether a privacy lock (ALLOW_MIC, ALLOW_CAMERA) is set.
+* ``may_set``: what Home Assistant may only set where the panel's own kiosk.env allows it.
+* ``service_env``: how the opt-in services (voice, intercom, capture) see the settings Home
+  Assistant may change, and ``night_time`` / ``light_entity_id`` / ``load_label``: what the MQTT
+  service accepts for the night hours and the touch sliders.
+* ``explained``: the sentence that says what a setting does, added to its entity in Home Assistant
+  as the attribute ``explanation``.
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
@@ -15,6 +21,7 @@ Small things every reader and publisher needs to agree on:
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
 ``importlib.util.spec_from_file_location("ha_kiosk_common", <dir of this script>/ha-kiosk-common.py)``.
 """
+import json
 import os
 import re
 import subprocess
@@ -79,14 +86,6 @@ KIOSK_ENV = "/etc/ha-kiosk/kiosk.env"
 OVERRIDES_ENV = "/var/lib/ha-kiosk/overrides.env"
 
 
-def read_settings(paths=None):
-    """kiosk.env, then overrides.env on top (the last assignment wins)."""
-    out = {}
-    for path in paths or (KIOSK_ENV, OVERRIDES_ENV):
-        out.update(read_env(path))
-    return out
-
-
 # ---------- privacy locks ----------
 ALLOW_WORDS = ("", "1", "on", "true", "yes")
 
@@ -97,14 +96,130 @@ def denied(value):
     return str(value or "").strip().lower() not in ALLOW_WORDS
 
 
+# ---------- what Home Assistant may only set with the panel's permission ----------
+# Everyone who can write to the MQTT broker can write overrides.env. Some things take more than that:
+# a plain yes to one of these in the panel's own kiosk.env, which nothing sent over MQTT changes. What
+# kiosk.env itself sets needs no permission, and neither does the way back (the camera off).
+PERMISSIONS = {
+    "CAPTURE_VIDEO": "ALLOW_CAMERA",                    # turning the camera on
+    "HA_PHOTO_FOLDER": "ALLOW_ANY_PHOTO_FOLDER",        # photos from outside kiosk.env's folder
+}
+
+
+def permitted(base, permission):
+    """Whether ``base`` (kiosk.env) says a plain yes to ``permission``. Unset is a no."""
+    value = str(base.get(permission) or "").strip().lower()
+    return bool(value) and not denied(value)
+
+
+def may_set(base, var, value):
+    """Whether Home Assistant may set ``var`` to ``value`` on a panel with the kiosk.env ``base``."""
+    if var not in PERMISSIONS or permitted(base, PERMISSIONS[var]):
+        return True
+    value, own = str(value).strip(), str(base.get(var) or "").strip()
+    if var == "HA_PHOTO_FOLDER":
+        value, own = value.strip("/"), own.strip("/")
+        return own in ("", value) or value.startswith(own + "/")
+    return value == own or value != "1"
+
+
+def with_overrides(base, over):
+    """The settings in force: ``over`` (overrides.env) on top of ``base`` (kiosk.env), without what
+    needs a permission that ``base`` does not give."""
+    return {**base, **{var: value for var, value in over.items() if may_set(base, var, value)}}
+
+
+def read_settings(paths=None):
+    """kiosk.env, then overrides.env on top (the last assignment wins, see with_overrides)."""
+    first, *rest = paths or (KIOSK_ENV, OVERRIDES_ENV)
+    out = read_env(first)
+    for path in rest:
+        out = with_overrides(out, read_env(path))
+    return out
+
+
+# ---------- settings Home Assistant may change ----------
+# What ha-kiosk-mqtt.py takes from Home Assistant for the night hours and the touch sliders, and
+# how the opt-in services (voice, intercom, capture) come to see what it wrote.
+# SLEEP_START / SLEEP_END as Home Assistant may set them: 24-hour HH:MM, two digits each.
+NIGHT_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+ENTITY_ID_MAX = 255
+LIGHT_ENTITY_ID = re.compile(r"light\.[a-z0-9_]+")
+LOAD_LABEL_MAX = 64                       # a wired load's name as Brilliant shows it
+
+
+def night_time(value):
+    """True for a time of day written HH:MM (00:00 to 23:59)."""
+    return isinstance(value, str) and bool(NIGHT_TIME.fullmatch(value))
+
+
+def light_entity_id(value):
+    """True for one Home Assistant light entity id, such as light.living_room."""
+    return (isinstance(value, str) and len(value) <= ENTITY_ID_MAX
+            and bool(LIGHT_ENTITY_ID.fullmatch(value)))
+
+
+def load_label(value):
+    """True for a wired load's name that a settings file can hold: 1 to LOAD_LABEL_MAX
+    characters, none that parse_env rejects or ends a line at (str.splitlines also does at U+0085,
+    U+2028 and U+2029), no blank at either end."""
+    return (isinstance(value, str) and 0 < len(value) <= LOAD_LABEL_MAX
+            and value == value.strip() and not BAD_VALUE.search(value) and len(value.splitlines()) == 1)
+
+
+def service_env(environ, keys, path=None):
+    """The environment of an opt-in service with the settings Home Assistant may change.
+
+    The unit's environment is kiosk.env. ``keys`` are the settings of that service which
+    ha-kiosk-mqtt.py writes to overrides.env; for those, and for no other key, a value there
+    wins. The privacy locks (ALLOW_MIC, ALLOW_CAMERA) and every connection setting are never
+    among them, so nothing in overrides.env can lift a lock, and what needs a permission counts
+    only with it (may_set). Where overrides.env has none of ``keys``, ``environ`` itself is
+    returned: nothing changes for a panel that was never sent such a command.
+    """
+    over = read_env(path or OVERRIDES_ENV)
+    found = {k: over[k] for k in keys if k in over and may_set(environ, k, over[k])}
+    if not found:
+        return environ
+    env = dict(environ)
+    env.update(found)
+    return env
+
+
+def explained(state_topic, text):
+    """The two discovery fields that give an entity the attribute ``explanation``.
+
+    MQTT discovery has no field for a description. The attribute comes with every message on the
+    state topic, from a template that ignores the message, so nothing more has to be published."""
+    return {"json_attributes_topic": state_topic, "json_attributes_template": json.dumps({"explanation": text})}
+
+
 def locked(name, env):
     """denied() for a service whose settings come from systemd, which drops what it can't read."""
     return denied(env.get(name)) or denied(read_env(KIOSK_ENV).get(name))
 
 
-# ---------- touchscreen ----------
+# ---------- touchscreen and touch sliders ----------
 SYS_INPUT = "/sys/class/input"
 DEV_INPUT = "/dev/input"
+SLIDER_INPUT_NAME = "brilliant_captouch"      # the physical touch sliders, never the screen
+
+
+def slider_strips_present(sys_input=None):
+    """True when the panel has physical touch sliders (an input device named brilliant_captouch)."""
+    sys_input = sys_input or SYS_INPUT
+    try:
+        events = [e for e in os.listdir(sys_input) if e.startswith("event")]
+    except OSError:
+        return False
+    for event in events:
+        try:
+            with open(os.path.join(sys_input, event, "device", "name"), encoding="utf-8") as f:
+                if f.read().strip() == SLIDER_INPUT_NAME:
+                    return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
 
 
 def touchscreen():

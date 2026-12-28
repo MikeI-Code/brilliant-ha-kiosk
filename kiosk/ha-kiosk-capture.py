@@ -41,7 +41,6 @@ from socketserver import ThreadingMixIn
 
 sys.path.insert(0, "/etc/ha-kiosk")
 
-ENV = os.environ
 _TOPICS = None
 
 
@@ -64,6 +63,14 @@ def _topics():
     if _TOPICS is None:
         _TOPICS = common.DiscoveryTopics()
     return _TOPICS
+
+
+# The settings of this service that Home Assistant may change (ha-kiosk-mqtt.py writes them to
+# overrides.env): for these, and no other key, a value there wins over the unit's environment
+# (kiosk.env). The privacy locks and the connection settings are the unit's alone. With none of
+# them there ENV is os.environ itself, as it always was.
+HA_KEYS = ("KIOSK_CAPTURE", "CAPTURE_VIDEO")
+ENV = common.service_env(os.environ, HA_KEYS)
 RATE, CHUNK = 16000, 1024                      # 16 kHz mono S16_LE, 64 ms chunks
 PORT = int(ENV.get("CAPTURE_PORT", "10720"))
 MIC_DENIED = common.locked("ALLOW_MIC", ENV)       # privacy lock (deny wins)

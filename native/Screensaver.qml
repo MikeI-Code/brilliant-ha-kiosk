@@ -46,9 +46,20 @@ Rectangle {
         return a;
     }
     function load() {
-        var env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
-        var m = /^PHOTO_SECS=(\d+)/m.exec(env); if (m) photoSecs = Math.max(5, parseInt(m[1]));
-        showWeather = !/^SCREENSAVER_WEATHER=["']?(0|off|false|no)\b/mi.test(env);
+        // Home Assistant can set both ("Seconds per photo", "Screensaver weather"): it writes them to
+        // overrides.env, where a value wins over kiosk.env. Read each time the screensaver starts.
+        var env = Ha.readFile("/etc/ha-kiosk/kiosk.env"), over = Ha.readFile("/var/lib/ha-kiosk/overrides.env");
+        // The last line of a file counts: kiosk.env can be several files put together.
+        function last(text, key) {
+            var re = new RegExp("^" + key + "=[\"']?(\\w*)", "gm"), m, found = null;
+            while ((m = re.exec(text)) !== null) found = m[1];
+            return found;
+        }
+        var secs = last(over, "PHOTO_SECS"); if (secs === null) secs = last(env, "PHOTO_SECS");
+        photoSecs = /^\d+/.test(secs || "") ? Math.max(5, parseInt(secs)) : 15;
+        var weather = last(over, "SCREENSAVER_WEATHER");
+        showWeather = weather !== null ? !/^(0|off|false|no)$/i.test(weather)
+                                       : !/^SCREENSAVER_WEATHER=["']?(0|off|false|no)\b/mi.test(env);
         var list = Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
                      .map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
         photos = shuffle(list); pos = 0;

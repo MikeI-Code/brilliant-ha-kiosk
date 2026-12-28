@@ -267,8 +267,21 @@ so they have no effect with the kiosk installed.
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Day brightness | Awake backlight level (1–15) |
+| Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
+| **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched right after a change, without a restart. A folder outside the one in `kiosk.env` needs a permission (see *Permissions* below) |
+| **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
+| **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
+| **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
+| **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
+| **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
+| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only, and turning it on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
+| **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service |
+| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
+| **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
+| **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
+| **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `not_allowed_on_this_panel`, `microphone_locked_and_camera_off`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Wake screen** | Button: wakes the display as if touched |
 | **Gesture** | Event entity: every multi-finger gesture (`2_tap`, `3_tap`, `2_swipe_left`, …), for automations |
 | Privacy | Diagnostic: `open`, `mic_locked`, `camera_locked` or `mic_and_camera_locked` (`ALLOW_MIC` / `ALLOW_CAMERA`), with the panel's group as an attribute |
@@ -277,8 +290,47 @@ so they have no effect with the kiosk installed.
 | Intercom state / target / talk / test tone | With `KIOSK_INTERCOM=1` (section 2.10) |
 | Capture event, Capture state | With `KIOSK_CAPTURE=1` (section 2.11) |
 
-Switches and the brightness number are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
-which takes precedence over `kiosk.env`, and they survive reboots and reinstalls.
+#### How the settings behave
+
+Switches, numbers, selects, and texts are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
+which takes precedence over `kiosk.env`, and they survive reboots and reinstalls. Each entity
+also has an `explanation` attribute that says what the setting does.
+
+What each of them restarts is in the table; those that say nothing about it (the switches
+from **Screensaver** to **Smart dimming**, **Day brightness**, the night hours, **Text size**,
+and **Tab names**) restart the display service. Restarting the display service wakes the screen;
+restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
+service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
+use (a text that is not a light or one of its loads, a number that is not a number, a night
+hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
+stays, and **Last settings change** says so; a number outside its range is set to the nearest
+end. A command for the value the panel has already changes nothing and restarts nothing. The
+privacy locks stay with the settings file: with `ALLOW_MIC=0` **Voice satellite** and **Intercom
+microphone** cannot be switched on, with `ALLOW_CAMERA=0` neither can **Capture camera**, and
+nothing set from Home Assistant lifts a lock. Home Assistant's address, the token, the MQTT
+settings, the time zone, `CAPTURE_ALLOW`, `CAPTURE_PORT`, and the locks themselves cannot be set
+over MQTT at all.
+
+**Permissions.** Anyone who can write to your MQTT broker can change these settings. A few take more
+than that: the panel's own `kiosk.env` has to allow them first.
+
+| In `kiosk.env` | Lets Home Assistant |
+|---|---|
+| `ALLOW_CAMERA=1` | turn on **Capture camera** |
+| `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
+
+The way back never needs one: the camera off, or a folder inside the one in `kiosk.env`. Neither
+does what `kiosk.env` turns on itself. Without the permission a change is refused
+(`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
+start. To give one, add the line to `.private/kiosk.env` (all panels) or
+`.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
+same way.
+
+A switch with a privacy lock shows off while the lock is set, whatever the settings file says:
+**Voice satellite** and **Intercom microphone** with `ALLOW_MIC=0`, and **Capture camera** with
+`ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with (the microphone
+locked and the camera off). The switch's attributes `stored` and `blocked_by` say what is kept
+for later, and why.
 
 The kiosk also publishes two retained topics for other software: `<MQTT_BASE>/<node>/kiosk_state`
 (`active`; `ha-kiosk-setup` leaves `disabled`, `not_installed` or `failed` there when the kiosk
@@ -1047,6 +1099,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SECURITY_DEVICES` | — (all) | Comma-separated device names this panel may see and control (case-insensitive); `alarm` includes the Ring Alarm |
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
+| `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_CAMERA=1`, written out, is also what lets Home Assistant turn on **Capture camera** |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |

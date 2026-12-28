@@ -231,7 +231,11 @@ def test_the_intercom_is_only_called_where_it_is_on() -> None:
     text = (NATIVE / "Intercom.qml").read_text(encoding="utf-8")
     calls = re.findall(r"^\s*(.*ic\.call\(\"/status\"\).*)$", text, re.MULTILINE)
     assert len(calls) == 1
-    pattern = re.match(r"if \(/(.*)/m\.test\(Ha\.readFile\(.*kiosk\.env\"\)\)\)", calls[0])
+    # What Home Assistant's "Intercom" switch stored in overrides.env wins; without it, kiosk.env.
+    pattern = re.match(
+        r"if \(set \? set\[1\] === \"1\" : /(.*)/m\.test\(Ha\.readFile\(.*kiosk\.env\"\)\)\)",
+        calls[0],
+    )
     assert pattern
     for env, on in {"KIOSK_INTERCOM=1": 1, 'A=2\nKIOSK_INTERCOM="1"': 1, "KIOSK_INTERCOM='1'": 1, "KIOSK_INTERCOM=0": 0,
                     "#KIOSK_INTERCOM=1": 0, "": 0}.items():  # fmt: skip

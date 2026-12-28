@@ -747,7 +747,18 @@ def start_mqtt():
         print("bridge: MQTT off (no MQTT_HOST)", flush=True)
         return
     mqtt_link = mod.KioskMqtt(env, control, control.info())
+    mqtt_link.on_written = settings_written
     mqtt_link.start()
+
+
+photo_sync = None
+
+
+def settings_written(values):
+    """Home Assistant changed these settings over MQTT. Most readers take a setting from the files
+    when they next need it; the photo sync waits half an hour between its turns, so it is told."""
+    if "HA_PHOTO_FOLDER" in values and photo_sync:
+        photo_sync.look()
 
 
 MOTION_FILE = "/run/ha-kiosk-shadow/motion"
@@ -783,6 +794,7 @@ def watch_motion():
 
 def start_photo_sync():
     """Mirror screensaver photos from Home Assistant's media library (PHOTO_SYNC_MINS, default on)."""
+    global photo_sync
     import importlib.util
     spec = importlib.util.spec_from_file_location("ha_kiosk_photos", "/etc/ha-kiosk/ha-kiosk-photos.py")
     mod = importlib.util.module_from_spec(spec)
@@ -791,7 +803,8 @@ def start_photo_sync():
     if env.get("PHOTO_SYNC_MINS", "30") in ("0", "off"):
         print("bridge: HA photo sync off", flush=True)
         return
-    mod.PhotoSync(env).start()
+    photo_sync = mod.PhotoSync(env, common.read_settings)
+    photo_sync.start()
 
 
 def main():

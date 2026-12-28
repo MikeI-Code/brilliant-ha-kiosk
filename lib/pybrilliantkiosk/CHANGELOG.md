@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Every key in the panel's `overrides.env` is now treated as a runtime override: `get_settings`
+  and `poll` show it, and `set_env` purges it when that key is set. Before, only the keys
+  listed in `OVERRIDE_KEYS` were, so a setting changed from Home Assistant over MQTT, such as
+  `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
+  wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
+- `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
+- `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
+  in `kiosk.env`.
+
 ## 0.1.11
 
 - `DOORBELL_LOCKS` is a known setting (kiosk v1.7.7).

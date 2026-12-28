@@ -40,7 +40,6 @@ import alsaaudio
 
 sys.path.insert(0, "/etc/ha-kiosk")
 
-ENV = os.environ
 _COMMON = None
 _TOPICS = None
 
@@ -64,6 +63,14 @@ def _topics():
     if _TOPICS is None:
         _TOPICS = _common().DiscoveryTopics()
     return _TOPICS
+
+
+# The settings of this service that Home Assistant may change (ha-kiosk-mqtt.py writes them to
+# overrides.env): for these, and no other key, a value there wins over the unit's environment
+# (kiosk.env). The privacy locks and the connection settings are the unit's alone. With none of
+# them there ENV is os.environ itself, as it always was.
+HA_KEYS = ("KIOSK_VOICE",)
+ENV = _common().service_env(os.environ, HA_KEYS)
 RATE, WIDTH, CHANNELS = 16000, 2, 1
 CHUNK = 1024                                   # frames per mic chunk (64 ms)
 PTT_SECS = float(ENV.get("VOICE_LISTEN_SECS", "15"))

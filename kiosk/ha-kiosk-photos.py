@@ -42,13 +42,20 @@ def _safe_before(name):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or "photo"
 
 
+def folder_root(env):
+    """The media folder to mirror: HA_PHOTO_FOLDER inside "My media", or all of it."""
+    folder = env.get("HA_PHOTO_FOLDER", "").strip().strip("/")
+    return "media-source://media_source/local/" + (folder if folder else ".")
+
+
 class PhotoSync:
-    def __init__(self, env):
+    def __init__(self, env, read=None):
         m = re.match(r"(https?://[^/\s]+)", env.get("HA_URL", ""))
         self.base = m.group(1) if m else ""
         self.token = open("/etc/ha-kiosk/token", encoding="utf-8").read().strip()
-        folder = env.get("HA_PHOTO_FOLDER", "").strip().strip("/")
-        self.root = "media-source://media_source/local/" + (folder if folder else ".")
+        self.read = read                    # the settings as they are now: the folder can be changed from HA
+        self.chosen = threading.Event()     # set by look(): another folder was chosen there
+        self.root = folder_root(env)
         up = env.get("CAPTURE_UPLOAD_DIR", "").strip().strip("/")      # a dedicated capture folder
         self.skip_dir = "media-source://media_source/local/" + up if up else ""
         self.every = max(5, int(env.get("PHOTO_SYNC_MINS", "30"))) * 60
@@ -68,7 +75,22 @@ class PhotoSync:
             if note != self.last_note:      # log changes only
                 print(note, flush=True)
                 self.last_note = note
-            time.sleep(self.every)
+            self._wait()
+
+    def look(self):
+        """Home Assistant chose another folder (the bridge says so): sync now, not at the next turn."""
+        self.chosen.set()
+
+    def _wait(self):
+        """Until the next sync is due, or until look() is called. Nothing is checked in between:
+        the folder is read again once, before the sync that follows."""
+        self.chosen.wait(self.every)
+        self.chosen.clear()
+        if self.read:
+            try:
+                self.root = folder_root(self.read())
+            except Exception:               # the files are being written: the folder stays for this turn
+                pass
 
     async def sync(self):
         os.makedirs(DEST, exist_ok=True)

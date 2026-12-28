@@ -851,10 +851,15 @@ async def test_get_settings_merges_overrides(net: Net):
     settings = await Panel("h").get_settings()
     assert settings["DAY_LEVEL"] == "9"
     assert settings["A"] == "1"
-    assert "OTHER" not in settings
+    assert settings["OTHER"] == "1"  # whatever is in overrides.env is an override
     assert settings["MQTT_PASSWORD"] != "s"
     assert (await Panel("h").get_settings(mask_secrets=False))["MQTT_PASSWORD"] == "s"
     assert "overrides.env" in net.conn.calls[0][0]
+    # A secret among the overrides is masked like one in kiosk.env.
+    net.conn.handler = lambda c, i: state_out("A=1\n", overrides="MQTT_PASSWORD=hunter2\n")
+    assert (await Panel("h").get_settings())["MQTT_PASSWORD"] == "********"
+    net.conn.handler = lambda c, i: poll_out("A=1\n", overrides="MQTT_PASSWORD=hunter2\n")
+    assert (await Panel("h").poll()).settings["MQTT_PASSWORD"] == "********"
     net.conn.handler = lambda c, i: out("garbage, no begin marker")
     with pytest.raises(CommandFailed, match="unexpected output"):
         await Panel("h").get_settings()
@@ -1362,7 +1367,7 @@ async def test_poll_is_one_ssh_command_with_everything_in_it(net: Net):
     assert snapshot.setup.version == "v1.4.0"
     assert snapshot.settings["DAY_LEVEL"] == "12"  # the running copy wins
     assert snapshot.settings["SCREENSAVER"] == "0"  # overrides on top
-    assert "OTHER" not in snapshot.settings
+    assert snapshot.settings["OTHER"] == "1"  # every key of overrides.env counts
     assert snapshot.settings["MQTT_PASSWORD"] != "s3cret"  # masked
     assert snapshot.drift == ("DAY_LEVEL",)
     assert snapshot.unsafe == ()
