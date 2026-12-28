@@ -112,7 +112,7 @@ def decode_shelly(value):
 
 def read(path, default=""):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read().strip()
     except OSError:
         return default
@@ -235,6 +235,8 @@ class KioskMqtt:
 
     load_switchable = True   # False when the bridge's load peripheral has no `on` variable
     load_has_level = True    # False for an on/off load: no `intensity` variable (#31)
+    load_read = False        # nothing is offered for the load before its variables were read once
+    load_missed = frozenset()   # what the last look found gone (see _look_for_loads)
 
     @staticmethod
     def _main_gang():
@@ -267,6 +269,8 @@ class KioskMqtt:
         (always-on: HA must never cut a smart bulb's power). self.extra remembers what was offered:
         True = dimmer, False = on/off, None = no light. Only a change publishes anything, so a load
         that is reconfigured in Brilliant's app, or was unreadable at first, is put right here."""
+        if not v:                       # nothing at all: Brilliant is still starting it
+            return
         kind = "intensity" in v if "on" in v else None
         if n in self.extra and self.extra[n] == kind:
             return
@@ -306,20 +310,22 @@ class KioskMqtt:
             load = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
             if load in self.peripherals:
                 v = self.control.variables(load)
-                self.load_switchable, self.load_has_level = "on" in v, "intensity" in v
+                if v or not self.load_read:     # none at all: Brilliant is still starting it
+                    self.load_switchable, self.load_has_level = "on" in v, "intensity" in v
+                self.load_read = self.load_read or bool(v)
         except Exception as e:
             print(f"mqtt: peripheral list: {e}", flush=True)
 
-    def publish_discovery(self):
+    def publish_discovery(self, look=True):
         b = self.base
-        if self.kiosk_only:
+        if look:
             self._read_peripherals()
+        if self.kiosk_only:
             self.gangboxes = sorted((int(p.rsplit("_", 1)[1]) for p in self.peripherals
                                      if re.fullmatch(r"gangbox_peripheral_\d+", p)), key=int) or [0]
             self._withdraw_panel_owned()
             self._publish_kiosk_entities()
             return
-        self._read_peripherals()
         if self.has_load():
             self._light("load", "Wired light", self.load_has_level)
         else:   # always-on (smart bulb) load: never offer HA a switch that cuts the bulb's power
@@ -415,9 +421,7 @@ class KioskMqtt:
 
     def publish_privacy(self):
         """Mic / camera locks (ALLOW_MIC / ALLOW_CAMERA = 0, deny wins at install) and the group."""
-        deny = ("0", "off", "false", "no")
-        mic = str(self.env.get("ALLOW_MIC", "")).strip().lower() in deny
-        cam = str(self.env.get("ALLOW_CAMERA", "")).strip().lower() in deny
+        mic, cam = (common.denied(self.env.get(k)) for k in ("ALLOW_MIC", "ALLOW_CAMERA"))
         state = ("mic_and_camera_locked" if mic and cam else "mic_locked" if mic
                  else "camera_locked" if cam else "open")
         self._pub("privacy", state)
@@ -502,6 +506,26 @@ class KioskMqtt:
         if cmd.get("state") in ("ON", "OFF"):
             return {"on": cmd["state"] == "ON"}
         return {}
+
+    def _look_for_loads(self):
+        """Publish again when Brilliant added or dropped a load since the last look: it can drop
+        the peripheral of a load set to always-on, and bring it back when that is changed.
+        Whatever is gone must be gone twice in a row: while Brilliant's bus restarts it can be
+        missing for a moment, and Home Assistant would lose the light."""
+        def seen():     # the peripherals, and what the bridge's own load can do
+            if os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0") not in self.peripherals:
+                return set(self.peripherals)
+            return (set(self.peripherals) | ({"on"} if self.load_switchable else set())
+                    | ({"level"} if self.load_has_level else set()))
+        before = seen()
+        self._read_peripherals()
+        gone = before - seen()
+        keep, self.load_missed = gone - self.load_missed, gone
+        self.peripherals = set(self.peripherals) | (keep - {"on", "level"})
+        self.load_switchable = self.load_switchable or "on" in keep
+        self.load_has_level = self.load_has_level or "level" in keep
+        if seen() != before:
+            self.publish_discovery(look=False)      # what was just found, not another look
 
     # ---------- state ----------
     def _pub(self, key, value):
@@ -619,14 +643,20 @@ class KioskMqtt:
         # diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes power changes above
         # ~40 W / 10 %, temperature is effectively poll-only).
         if self.has_load():
-            v = self.control.variables()
-            self._pub_load("load", v)
-            main = self._main_gang()
-            if main is not None:
-                self._pub_gangbox(main, v)
+            try:                        # it can become always-on, or go: _look_for_loads sees to that
+                v = self.control.variables()
+                if "on" in v:
+                    self._pub_load("load", v)
+                main = self._main_gang()
+                if v and main is not None:
+                    self._pub_gangbox(main, v)
+            except Exception as e:
+                print(f"mqtt: load: {e}", flush=True)
         for n in self._other_gangs():
             try:                        # one unreadable load must not stop the others
                 v = self.control.variables(f"gangbox_peripheral_{n}")
+                if not v:               # Brilliant is still starting it
+                    continue
                 self._sync_load(n, v)
                 if "on" in v:
                     self._pub_load(self._load_key(n), v)
@@ -635,6 +665,7 @@ class KioskMqtt:
                 print(f"mqtt: gangbox_peripheral_{n}: {e}", flush=True)
         if time.time() >= self.next_diag:
             self.next_diag = time.time() + int(self.env.get("DIAG_SECS", "60"))
+            self._look_for_loads()
             self._poll_diagnostics()
 
         # Motion: read the faceplate's PIR/motion detector directly (issue #16). Brilliant's own

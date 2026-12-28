@@ -295,6 +295,7 @@ ALARM_MODES = {0: "unknown", 1: "disarmed", 2: "armed_home", 3: "armed_away", 4:
                9: "carbon_monoxide_alarm", 10: "medical_alarm", 11: "intrusion_alarm",
                12: "armed_away_bypass", 13: "armed_home_bypass", 14: "police_alarm",
                15: "disarmed_bypass"}
+DISARMED = ("disarmed", "disarmed_bypass", "disarmed_not_ready")
 
 
 def read_kiosk_env():
@@ -314,8 +315,11 @@ class SecurityAccess:
 
     def __init__(self, env=None):
         env = read_kiosk_env() if env is None else env
-        mode = (env.get("SECURITY_ACCESS") or "control").strip().lower()
-        self.mode = mode if mode in ("control", "view", "off") else "control"
+        mode = (env.get("SECURITY_ACCESS") or "").strip().lower() or "control"
+        if mode not in ("control", "view", "off"):      # a slip must not open the locks
+            print(f"bridge: SECURITY_ACCESS={mode} is not control, view or off: view only", flush=True)
+            mode = "view"
+        self.mode = mode
         self.devices = {d.strip().lower() for d in (env.get("SECURITY_DEVICES") or "").split(",") if d.strip()}
 
     def device_ok(self, name):
@@ -336,6 +340,16 @@ class SecurityAccess:
 
 
 access = SecurityAccess({})            # replaced with the real settings in main()
+
+
+def pick_alarm(alarms):
+    """The security system the kiosk shows and controls, of those Brilliant lists.
+
+    Brilliant can list more than one for a Ring account (a second base station; a replaced one
+    stays listed and reports no mode). One that reports a mode wins over one that does not, then
+    the lowest id, so every reading and every panel settles on the same one.
+    """
+    return min(alarms, key=lambda a: (a["state"] == "unknown", a["id"]))
 
 
 class RingWatch:
@@ -430,6 +444,7 @@ class RingWatch:
                 mqtt_link.brilliant_lock(lk)
 
     def _scan(self, peripherals):
+        alarms = []
         for pid, p in peripherals.items():
             v = {k: (x.value or "") for k, x in (p.variables or {}).items()}
             name = (v.get("thirdparty_display_name") or v.get("display_name") or "Doorbell").strip()
@@ -462,14 +477,17 @@ class RingWatch:
                     mode = int(v["current_system_mode"])
                 except ValueError:
                     mode = 0
-                state = ALARM_MODES.get(mode, "unknown")
-                changed = not self.alarm or self.alarm["state"] != state
-                with self.lock:
-                    self.alarm = {"id": pid, "name": name or "Alarm", "mode": mode, "state": state}
-                if changed:
-                    print(f"ring: alarm {state}", flush=True)
-                if mqtt_link and self.owner:
-                    mqtt_link.ring_alarm(state)
+                alarms.append({"id": pid, "name": name or "Alarm", "mode": mode,
+                               "state": ALARM_MODES.get(mode, "unknown")})
+        if alarms:
+            alarm = pick_alarm(alarms)
+            changed = not self.alarm or self.alarm["state"] != alarm["state"]
+            with self.lock:
+                self.alarm = alarm
+            if changed:
+                print(f"ring: alarm {alarm['state']}", flush=True)
+            if mqtt_link and self.owner:
+                mqtt_link.ring_alarm(alarm["state"])
 
 
 ring = RingWatch()
@@ -607,7 +625,7 @@ class SecurityHealth:
                     a = ring.raw_alarm() or {}
                 except Exception:           # unknown: keep watching, the code must be counted
                     a = {}
-                if a.get("state") in ("disarmed", "disarmed_bypass", "disarmed_not_ready"):
+                if a.get("state") in DISARMED:
                     with self.lock:
                         self.fails, self.last_disarm, self.verified_fw = 0, "accepted", self.firmware
                         self.pending -= 1
@@ -690,6 +708,8 @@ def alarm_command(req):
         pin = str(req.get("pin", ""))
         if not pin.isdigit() or not 4 <= len(pin) <= 8:
             raise ValueError("enter the alarm code")
+        if a["state"] in DISARMED:             # nothing would show whether the code was right
+            raise ValueError("the alarm is already disarmed")
         health.before_disarm()
         try:
             pub = control.var(dev, pid, "ephemeral_public_key")
@@ -799,10 +819,11 @@ def main():
     threading.Thread(target=watch_motion, daemon=True).start()
     try:
         start_mqtt()
-        threading.Thread(target=ring.run, daemon=True).start()
-        threading.Thread(target=health.run, daemon=True).start()
     except Exception as e:
         print(f"bridge: MQTT not started: {e}", flush=True)
+    # After MQTT, which tells Home Assistant what they find, but not only when it started.
+    threading.Thread(target=ring.run, daemon=True).start()
+    threading.Thread(target=health.run, daemon=True).start()
     try:
         start_photo_sync()
     except Exception as e:

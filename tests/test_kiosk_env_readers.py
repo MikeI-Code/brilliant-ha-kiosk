@@ -73,6 +73,14 @@ def test_the_shared_parser_matches_setup(setup_tool: types.ModuleType, text: str
     assert _known(setup_tool, common.parse_env(text)[0]) == expected
 
 
+def _with_locks(expected: dict[str, str], text: str) -> dict[str, str]:
+    """Setup refuses a file with a line it can't take. A service skips that line, but locks what it
+    was meant to lock."""
+    common = _load("ha_kiosk_common_locks", "ha-kiosk-common.py")
+    bad = common.parse_env(text)[1]
+    return {**expected, **{k: common.DAMAGED for k in bad if k in common.LOCKS}}
+
+
 @pytest.mark.parametrize("text", ALL_TEXTS)
 def test_the_mqtt_service_reads_like_setup(
     setup_tool: types.ModuleType,
@@ -82,7 +90,8 @@ def test_the_mqtt_service_reads_like_setup(
 ) -> None:
     expected, _ = setup_tool.parse_env(text)
     assert _known(setup_tool, mqtt_mod.parse_env(text)[0]) == expected
-    assert _known(setup_tool, mqtt_mod.read_env(_write(tmp_path / "kiosk.env", text))) == expected
+    read = mqtt_mod.read_env(_write(tmp_path / "kiosk.env", text))
+    assert _known(setup_tool, read) == _with_locks(expected, text)
 
 
 @pytest.mark.parametrize("text", ALL_TEXTS)
@@ -91,7 +100,8 @@ def test_the_ambient_script_reads_like_setup(
 ) -> None:
     ambient = _load("ha_kiosk_ambient_parity", "ha-kiosk-ambient.py")
     expected, _ = setup_tool.parse_env(text)
-    assert _known(setup_tool, ambient.env(_write(tmp_path / "kiosk.env", text))) == expected
+    read = ambient.env(_write(tmp_path / "kiosk.env", text))
+    assert _known(setup_tool, read) == _with_locks(expected, text)
 
 
 @pytest.mark.parametrize("text", ALL_TEXTS)
@@ -106,7 +116,7 @@ def test_the_bridge_reads_like_setup_and_overrides_win(
     monkeypatch.setattr(bridge.common, "OVERRIDES_ENV", str(tmp_path / "missing.env"))
     for k in ("SECURITY_ACCESS", "SECURITY_DEVICES"):
         monkeypatch.delenv(k, raising=False)
-    expected, _ = setup_tool.parse_env(text)
+    expected = _with_locks(setup_tool.parse_env(text)[0], text)
     assert _known(setup_tool, bridge.read_kiosk_env()) == expected
     # overrides.env is read after kiosk.env, with the same rules
     over = text + '\nTZ="Zone#1"\n'

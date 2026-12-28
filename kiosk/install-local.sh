@@ -186,7 +186,8 @@ start() {
     # last assignment wins (kiosk.env = shared file + per-panel file), like systemd's EnvironmentFile
     envflag() { [ "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
-    envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in 0|off|false|no) return 0 ;; esac; return 1; }
+    # Anything else that is not a plain yes locks too, as in denied() in ha-kiosk-common.py.
+    envdeny() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in ''|1|on|true|yes) return 1 ;; esac; return 0; }
     # Physical slider strips: on when any SLIDER_TARGET_<n> has a value (last assignment wins).
     sliders_set() {
         for n in 1 2 3 4 5 6 7 8 9; do

@@ -99,9 +99,15 @@ Flickable {
     // integration offers. Players with a "favorites" folder (Sonos, HEOS, ...) show those; every other
     // provider (WiiM/LinkPlay, Music Assistant, Bluesound, Spotify, Cast, ...) shows the top level of
     // its own media browser: playable items, plus one level of each folder.
+    // Only while the page is on screen: the artwork is full-size pictures, often from the internet, and
+    // many hidden pages fetching it at every reconnect can fill the Wi-Fi until panels disconnect again.
     property int browseGen: 0
+    property bool favStale: true
+    function wantFavorites() { favStale = true; if (visible) loadFavorites(); }
+    onVisibleChanged: if (visible && favStale) loadFavorites()
     function loadFavorites() {
         if (!entity || !Ha.connected) return;
+        favStale = false;
         var gen = ++browseGen, ent = entity;
         if (!canBrowse && st) { favorites = []; favError = ""; favLoading = false; return; }
         favLoading = true;
@@ -174,7 +180,7 @@ Flickable {
         }
     }
 
-    onEntityChanged: { refresh(); favorites = []; loadFavorites(); }
+    onEntityChanged: { refresh(); favorites = []; wantFavorites(); }
     Connections {
         target: Ha
         function onEntityUpdated(id) {
@@ -184,7 +190,7 @@ Flickable {
             page.refresh();
             if (page.playingId && (page.a.media_title || "") !== page.titleAtTap) page.playingId = "";
         }
-        function onStatesLoaded() { page.refresh(); page.loadFavorites(); }
+        function onStatesLoaded() { page.refresh(); page.wantFavorites(); }
     }
     Timer { interval: 1000; running: page.playing && page.visible && Ha.connected; repeat: true; onTriggered: page.nowSecs = Date.now() / 1000 }
 

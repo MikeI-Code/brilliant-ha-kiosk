@@ -176,9 +176,9 @@ def test_only_the_screen_can_open_the_intercom(socket_enabled: None) -> None:
             assert ask("POST", "/nothing", UI)[0] == 404
             assert ask("POST", "/target?name=Kitchen", UI)[1]["target"] == "Kitchen"
             assert ask("POST", "/talk?on=1", UI)[1]["ok"] is True
-            ic.talk.assert_called_once_with(True)
+            ic.talk.assert_called_once_with(True, press="")
             assert ask("POST", "/talk?on=0", UI)[0] == 200
-            ic.talk.assert_called_with(False)
+            ic.talk.assert_called_with(False, press="")
             ic.talk.reset_mock()
 
 

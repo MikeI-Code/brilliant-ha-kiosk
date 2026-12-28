@@ -116,6 +116,32 @@ set_gov() {
     for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do echo "$1" > "$g" 2>/dev/null; done
 }
 
+# set_gpu <state>: the i.MX6's graphics speed, in 64ths. Brilliant's own app lowers it to 4 (33 MHz)
+# while its screen is idle and raises it on use. The kiosk takes that app's place, often while it is
+# idle: left at 4, a scroll on the kiosk is drawn at 7 frames a second (at 16 and up: 30-50). So it is
+# full speed for the controls, and at least half for the screensaver and a dark screen: those go back
+# to the speed the chip had without the kiosk, found at the start or set by somebody since, unless that
+# is less than half. $STATE_DIR/gpu has the speed set here last, and that other one.
+# An i350 has no such file and sets its graphics speed by itself. Where the chip gets too hot, the
+# kernel's own protection still applies.
+GPU_SCALE=/sys/bus/platform/drivers/galcore/gpu3DClockScale
+set_gpu() {
+    [ -w "$GPU_SCALE" ] || return 0
+    gpu_now=$(tr -cd 0-9 < "$GPU_SCALE")
+    gpu_ours=; gpu_least=
+    [ -s "$STATE_DIR/gpu" ] && read -r gpu_ours gpu_least < "$STATE_DIR/gpu"
+    case "$gpu_now" in ''|*[!0-9]*) return 0 ;; esac
+    case "$gpu_ours:$gpu_least" in
+        "$gpu_now":|"$gpu_now":*[!0-9]*) gpu_least=$gpu_now ;;      # a damaged record
+        "$gpu_now":*) ;;
+        *) gpu_least=$gpu_now ;;                                    # not set here
+    esac
+    case "$1" in awake) gpu=64 ;; *) gpu=32 ;; esac
+    [ "$gpu" -ge "$gpu_least" ] || gpu=$gpu_least
+    [ "$gpu" = "$gpu_now" ] || echo "$gpu" > "$GPU_SCALE" 2>/dev/null || :
+    echo "$gpu $gpu_least" > "$STATE_DIR/gpu"
+}
+
 # Current smart-dim levels ("<awake> <photos>"), or the fixed ones.
 levels() {
     if [ "$SMART_DIM" = 1 ] && [ -s "$STATE_DIR/levels" ]; then cat "$STATE_DIR/levels"
@@ -140,6 +166,7 @@ ambient_loop() {
 }
 
 set_state() {  # set_state <awake|dim|photos|asleep>
+    set_gpu "$1"
     case "$1" in
         awake)  lvl=$(levels | cut -d' ' -f1); gov=$CPU_AWAKE_GOV ;;
         photos) lvl=$(levels | cut -d' ' -f2); gov=$CPU_IDLE_GOV ;;
@@ -171,8 +198,26 @@ is_night() {
 # Never put the reader in the background and "wait" for it: the bash on the panels leaves a signal that
 # interrupts "wait" blocked, so only the first wake request would ever arrive. Other builds of the same
 # version (5.1.16) do not, so this only shows on a panel.
+# This read is also the main loop's only pause, so a touchscreen that cannot be read (missing at boot,
+# a wrong TOUCH_DEVICE) must not end it early: the time is slept, and the device looked for again on
+# the way.
+touch_said=
 touched_within() {
-    [ "$WAKE" = 0 ] && timeout "$1" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
+    tw_left=$1
+    while [ "$WAKE" = 0 ]; do
+        timeout "$tw_left" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
+        case $? in
+            0) touch_said=; return 0 ;;
+            124|137|143) touch_said=; return 1 ;;      # the time is up (coreutils, busybox)
+        esac
+        [ -n "$touch_said" ] || echo "display: cannot read the touchscreen ($TOUCH): looking for it again"
+        touch_said=1
+        tw_nap=$tw_left; [ "$tw_nap" -le 10 ] || tw_nap=10
+        sleep "$tw_nap"
+        TOUCH=${TOUCH_DEVICE:-$(find_touchscreen)}
+        tw_left=$((tw_left - tw_nap)); [ "$tw_left" -gt 0 ] || return 1
+    done
+    return 1
 }
 
 # True once after a wake request. One that came while the screen was changing state is kept until here.

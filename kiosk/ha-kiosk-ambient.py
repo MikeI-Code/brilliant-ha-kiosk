@@ -18,6 +18,7 @@ import json
 import math
 import re
 import sys
+import urllib.error
 import urllib.request
 
 
@@ -52,8 +53,13 @@ def main():
         with urllib.request.urlopen(req, timeout=5) as r:
             return json.load(r)
 
-    sun = state("sun.sun")
-    elev = float(sun["attributes"].get("elevation", 0))
+    try:
+        elev = float(state("sun.sun")["attributes"].get("elevation", 0))
+        by = True
+    except urllib.error.HTTPError as err:
+        if err.code != 404:
+            raise
+        elev, by = dark, False          # no sun in this Home Assistant: the lights or the sensor say it
     daylight = min(1.0, max(0.0, (elev - dark) / (bright - dark)))
 
     room = 0.0
@@ -62,6 +68,9 @@ def main():
             s = state(ent)
         except Exception:
             continue
+        if s["state"] in ("unavailable", "unknown"):
+            continue
+        by = True
         if s["state"] != "on":
             continue
         b = s["attributes"].get("brightness")
@@ -77,8 +86,11 @@ def main():
             lux = float(state(sensor)["state"])
             ambient = min(1.0, max(0.0, math.log10(max(lux, 0.1) / lux_dark) / math.log10(lux_bright / lux_dark)))
             detail = f"{sensor}={lux:g}lx"
+            by = True
         except Exception:
             detail += f" ({sensor} unavailable)"
+    if not by:
+        raise ValueError("no sun, no light and no light sensor to go by")
     awake = round(low + (day - low) * ambient)
     saver = round(low + (photo - low) * ambient)
     print(awake, saver, f"{ambient:.2f}", detail)

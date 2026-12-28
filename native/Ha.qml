@@ -138,10 +138,12 @@ Item {
         return msg.id;
     }
 
+    // entityId: an entity id, a list of them, or a whole target ({area_id: "kitchen"}).
     function callService(domain, service, data, entityId, cb) {
         var msg = { type: "call_service", domain: domain, service: service };
         if (data) msg.service_data = data;
-        if (entityId) msg.target = { entity_id: entityId };
+        if (entityId) msg.target = typeof entityId === "object" && entityId.length === undefined
+                                   ? entityId : { entity_id: entityId };
         if (cb) msg.return_response = true;
         var id = send(msg, cb);
         if (id < 0) callFailed(-1, "Not connected to Home Assistant");

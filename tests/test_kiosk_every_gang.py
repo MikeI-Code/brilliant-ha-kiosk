@@ -213,3 +213,114 @@ def test_strip_four_needs_no_slot_setting(slider: Any) -> None:
 def test_bad_slot_settings_are_setup_errors(slider: Any, slots: str) -> None:
     with pytest.raises(slider.SetupError):
         slider.slot_map_for({"SLIDER_SLOTS": slots}, [4])
+
+
+def test_a_load_brilliant_brings_back_is_noticed_without_a_reconnect(kiosk: Any) -> None:
+    """Brilliant can drop the peripheral of an always-on load, and bring it back when that changes."""
+    gangs = _gangs()
+    late = gangs.pop("gangbox_peripheral_1")
+    k = kiosk(gangs)
+    k.publish_discovery()
+    assert _lights(k).get("load_1") is None
+    k.c.published.clear()
+    k.next_diag = 0
+    k._poll()
+    assert _lights(k) == {}  # nothing changed: nothing is said again
+
+    k.control.gangs["gangbox_peripheral_1"] = {**late, "on": "1", "intensity": "500"}
+    k.next_diag = 0
+    k._poll()
+    light = _lights(k)["load_1"]
+    assert light is not None
+    assert light["name"] == "Wired light 2"
+
+
+def _look(k: Any) -> dict[str, dict[str, Any] | None]:
+    """One poll with a look for loads: what it told Home Assistant about lights."""
+    k.c.published.clear()
+    k.next_diag = 0
+    k._poll()
+    return _lights(k)
+
+
+@pytest.mark.parametrize("left", [None, {}], ids=["missing", "no variables yet"])
+@pytest.mark.parametrize("gang", ["gangbox_peripheral_0", "gangbox_peripheral_1"])
+def test_a_load_that_is_away_for_a_moment_keeps_its_light(
+    kiosk: Any, gang: str, left: dict[str, str] | None
+) -> None:
+    """Three restarts of Brilliant's bus in one run."""
+    k = kiosk(_gangs())
+    k.publish_discovery()
+    for _ in range(3):
+        gangs = k.control.gangs
+        k.control.gangs = {g: v for g, v in gangs.items() if g != gang}
+        if left is not None:
+            k.control.gangs[gang] = left
+        k.last.pop("motion", None)
+        assert _look(k) == {}
+        assert k.last.pop("motion") == "ON"  # said in this very poll
+        k.control.gangs = gangs
+        assert _look(k) == {}
+
+
+@pytest.mark.parametrize("left", [None, {"power": "43"}], ids=["dropped", "metering only"])
+def test_a_first_load_made_always_on_loses_its_light_and_comes_back(
+    kiosk: Any, left: dict[str, str] | None
+) -> None:
+    k = kiosk(_gangs())
+    k.publish_discovery()
+    for _ in range(3):
+        gangs = k.control.gangs
+        k.control.gangs = {g: v for g, v in gangs.items() if g != "gangbox_peripheral_0"}
+        if left is not None:
+            k.control.gangs["gangbox_peripheral_0"] = left
+        assert _look(k) == {}
+        assert _look(k)["load"] is None
+        k.control.gangs = gangs
+        assert _look(k)["load"] is not None
+
+
+def test_two_loads_away_one_after_the_other_both_keep_their_light(kiosk: Any) -> None:
+    k = kiosk(_gangs())
+    k.publish_discovery()
+    gangs = k.control.gangs
+    for _ in range(3):
+        for away in ("gangbox_peripheral_1", "gangbox_peripheral_3", "gangbox_peripheral_0"):
+            k.control.gangs = {g: v for g, v in gangs.items() if g != away}
+            assert _look(k) == {}
+        k.control.gangs = gangs
+        assert _look(k) == {}
+
+
+def test_a_load_that_is_really_gone_goes_while_another_is_only_away(kiosk: Any) -> None:
+    k = kiosk(_gangs())
+    k.publish_discovery()
+    gangs = k.control.gangs
+    left = {g: v for g, v in gangs.items() if g != "gangbox_peripheral_1"}
+    k.control.gangs = left
+    assert _look(k) == {}
+    k.control.gangs = {g: v for g, v in left.items() if g != "gangbox_peripheral_3"}
+    lights = _look(k)
+    assert lights["load_1"] is None
+    assert lights.get("load_3", "kept") is not None
+
+
+def test_loads_that_come_after_an_empty_first_look_get_their_lights(kiosk: Any) -> None:
+    k = kiosk({})
+    k.publish_discovery()
+    k.control.gangs = _gangs()
+    lights = _look(k)
+    assert [lights[key] is not None for key in ("load", "load_1", "load_3")] == [True] * 3
+    assert _look(k) == {}
+
+
+@pytest.mark.parametrize("load", [{"on": "0", "power": "0"}, {"power": "43"}, DIMMER])
+def test_no_light_is_offered_before_the_load_was_read(kiosk: Any, load: dict[str, str]) -> None:
+    for _ in range(3):
+        k = kiosk({**_gangs(), "gangbox_peripheral_0": {}})
+        k.publish_discovery()
+        assert _lights(k)["load"] is None
+        k.control.gangs["gangbox_peripheral_0"] = load
+        light = _look(k).get("load")
+        assert (light is not None) == ("on" in load)
+        assert light is None or light.get("brightness", False) == ("intensity" in load)

@@ -73,7 +73,7 @@ ALL = "All panels"
 PORT = int(ENV.get("INTERCOM_PORT", "10710"))
 MAX_SECS = float(ENV.get("INTERCOM_MAX_SECS", "30"))
 MIC_WANTED = ENV.get("INTERCOM_MIC", "0") == "1"
-MIC_DENIED = ENV.get("ALLOW_MIC", "").strip().lower() in ("0", "off", "false", "no")
+MIC_DENIED = common.locked("ALLOW_MIC", ENV)
 MIC_ON = MIC_WANTED and not MIC_DENIED        # ALLOW_MIC=0 forces receive-only
 GROUP = ENV.get("PANEL_GROUP", "").strip()    # only peers in the same group are listed/accepted
 HANGOVER = 0.6                    # s without packets before the speaker is released
@@ -110,6 +110,8 @@ class Intercom:
         self.state_cb = lambda s: None
         self.talking = threading.Event()
         self.talk_lock = threading.Lock()
+        self.talk_end = 0.0                      # when the mic closes, whatever holds the button
+        self.released = ""                       # the press the panel's button last let go of
         self.rx = queue.Queue(maxsize=100)       # (from_name, pcm)
         self.rx_from = ""
         self.mqtt = None
@@ -197,10 +199,15 @@ class Intercom:
             self.set_state(self._idle_state())
 
     # --- send
-    def talk(self, on, secs=None, tone=False):
+    def talk(self, on, secs=None, tone=False, press=""):
+        """Start or stop talking. ``press`` names one press of the panel's button: its two requests
+        can arrive in either order, and the press must not open the mic after its own release."""
         if not on:
+            self.released = press
             self.talking.clear()
             return True
+        if press and press == self.released:
+            return False
         if not (MIC_ON or tone):
             log("talk ignored: " + ("microphone locked by ALLOW_MIC=0" if MIC_DENIED else "INTERCOM_MIC is not 1 on this panel"))
             return False
@@ -210,9 +217,11 @@ class Intercom:
             return False
         if not self.talk_lock.acquire(blocking=False):
             return False                         # already talking
+        self.talk_end = time.monotonic() + min(secs or MAX_SECS, MAX_SECS)
         self.talking.set()
-        threading.Thread(target=self._send, args=(dest, min(secs or MAX_SECS, MAX_SECS), tone),
-                         daemon=True).start()
+        if press and press == self.released:     # let go meanwhile
+            self.talking.clear()
+        threading.Thread(target=self._send, args=(dest, tone), daemon=True).start()
         return True
 
     def _frames_tone(self):
@@ -234,23 +243,24 @@ class Intercom:
                 n, data = pcm.read()
                 if n > 0:
                     buf += data
+                elif not self.talking.is_set() or time.monotonic() > self.talk_end:
+                    return                           # let go, or time up, before there was any sound
                 while len(buf) >= PKT:
                     yield buf[:PKT]
                     buf = buf[PKT:]
         finally:
             pcm.close()
 
-    def _send(self, dest, secs, tone):
+    def _send(self, dest, tone):
         log(f"talk to {self.target} ({len(dest)} panel(s)){' [tone]' if tone else ''}")
         self.set_state(self._idle_state())
         seq, ts, ssrc = random.randrange(65536), random.randrange(1 << 32), random.randrange(1 << 32)
         first = True
-        end = time.monotonic() + secs
         frames = self._frames_tone() if tone else self._frames_mic()
         sent = 0
         try:
             for pcm in frames:
-                if not self.talking.is_set() or time.monotonic() > end:
+                if not self.talking.is_set() or time.monotonic() > self.talk_end:
                     break
                 hdr = struct.pack("!BBHII", 0x80, PT | (0x80 if first else 0), seq, ts, ssrc)
                 for d in dest:
@@ -423,7 +433,7 @@ def http_server(ic):
             q = dict(urllib.parse.parse_qsl(u.query))
             ok = True
             if u.path == "/talk":
-                ok = ic.talk(q.get("on") == "1")
+                ok = ic.talk(q.get("on") == "1", press=q.get("press", ""))
             elif u.path == "/tone":
                 ok = ic.talk(True, secs=1.0, tone=True)
             elif u.path == "/target":
