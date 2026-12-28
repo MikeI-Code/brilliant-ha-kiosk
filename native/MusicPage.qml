@@ -191,6 +191,8 @@ Flickable {
             if (page.playingId && (page.a.media_title || "") !== page.titleAtTap) page.playingId = "";
         }
         function onStatesLoaded() { page.refresh(); page.wantFavorites(); }
+        // The player may not have been ready yet when Home Assistant had just started.
+        function onAllLoaded() { if (!page.favorites.length) page.wantFavorites(); }
     }
     Timer { interval: 1000; running: page.playing && page.visible && Ha.connected; repeat: true; onTriggered: page.nowSecs = Date.now() / 1000 }
 

@@ -77,17 +77,21 @@ Window {
         if (!txt || txt === layoutJson) return false;
         try { var l = JSON.parse(txt); } catch (e) { console.log("native: bad layout from " + from + ": " + e); return false; }
         if (!l.pages || l.pages.length === 0) return false;
+        Ha.want(txt);                    // before what shows them is made
         layoutJson = txt; layout = l;
         if (current >= l.pages.length + (captureEnabled ? 1 : 0)) current = 0;
         console.log("native: layout from " + from + ", " + l.pages.length + " pages");
         return true;
     }
+    property bool layoutAgain: false     // the dashboard or a name on it was not there yet
     function fetchLayout() {
         if (!layoutDashboard) return;
         Ha.send({ type: "lovelace/config", url_path: layoutDashboard }, function (r) {
+            layoutAgain = !r.success;
             if (!r.success) { console.log("native: dashboard '" + layoutDashboard + "': " + JSON.stringify(r.error)); return; }
             var l = LovelaceLayout.convert(r.result, function (e) {
-                var s = Ha.get(e); return (s && s.attributes.friendly_name) || e; });
+                var s = Ha.get(e); if (!s) layoutAgain = true;
+                return (s && s.attributes.friendly_name) || e; });
             if (setLayout(JSON.stringify(l), "HA dashboard '" + layoutDashboard + "'")) {
                 var x = new XMLHttpRequest();   // cache it (needs QML_XHR_ALLOW_FILE_WRITE=1)
                 try { x.open("PUT", "file://" + cachePath); x.send(layoutJson); } catch (e) { console.log("native: cache write failed: " + e); }
@@ -97,6 +101,7 @@ Window {
     Connections {
         target: Ha
         function onStatesLoaded() { win.fetchLayout(); }
+        function onAllLoaded() { if (win.layoutAgain) win.fetchLayout(); }
         function onLovelaceUpdated(p) { if (p === win.layoutDashboard) win.fetchLayout(); }
     }
 

@@ -9,7 +9,12 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Nothing yet.
+### Fixed
+- **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
+  asked for every change of every entity in the home at once. While Home Assistant starts, that can be
+  more than a panel can keep up with, and Home Assistant then disconnects it ("Client unable to keep
+  up with pending messages" in its log). A panel now asks first for what its screens show, and for the
+  rest in small groups once Home Assistant has started. After that it only receives what changed.
 
 ## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
 
