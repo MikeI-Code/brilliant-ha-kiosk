@@ -40,6 +40,8 @@ Item {
         target: Ha
         function onEntityUpdated(id) { if (id === hero.weatherEntity || id === hero.insideEntity) hero.refresh(); }
         function onStatesLoaded() { hero.refresh(); hero.loadForecast(); }
+        // Home Assistant may have had no forecast yet when it had just started.
+        function onAllLoaded() { if (!hero.forecast.length || !hero.hourly.length) hero.loadForecast(); }
     }
     Timer { interval: 1000; running: true; repeat: true; onTriggered: hero.now = new Date() }
     Timer { interval: 30 * 60 * 1000; running: true; repeat: true; onTriggered: hero.loadForecast() }

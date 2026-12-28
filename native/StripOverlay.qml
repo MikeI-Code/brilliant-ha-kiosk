@@ -49,7 +49,7 @@ Rectangle {
         else if (e.kind !== "touch") delete live[e.strip];   // tapped: back to the real state
         failed = e.kind === "error";
         active = e.strip; levels = e.levels || {};
-        if (JSON.stringify(strips) !== JSON.stringify(e.strips)) strips = e.strips;
+        if (JSON.stringify(strips) !== JSON.stringify(e.strips)) { strips = e.strips; Ha.want(JSON.stringify(strips)); }
         rebuild();
         shown = true; hide.restart();
     }

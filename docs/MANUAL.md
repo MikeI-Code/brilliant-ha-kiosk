@@ -833,7 +833,9 @@ the grouping row only appears for players whose integration supports grouping. B
 player does not support are hidden.
 
 **Connection**: if the panel loses Home Assistant it shows a red *Connecting to Home Assistant…*
-banner and reconnects on its own every few seconds. The wired light still works locally.
+banner and reconnects on its own every few seconds. The wired light still works locally. After
+connecting, a panel first loads what its screens show, and the rest over about a minute. If Home
+Assistant is still starting, the rest waits until it has started.
 
 ---
 
