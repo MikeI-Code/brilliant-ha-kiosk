@@ -74,7 +74,7 @@ Rectangle {
     Timer { id: videoRetry; interval: 2000; onTriggered: if (db.active && db.live) { db.stopVideo(); videoStart.start(); } }
     // Until the camera's first complete picture (a key frame) arrives, the video is empty or green. On a
     // slow network that can take 20 s. The still stays up until a copy of the video shows a real picture;
-    // where no copy can be made, for 6 s.
+    // where no copy can be made, for 6 s. For 30 s at most: a view can be as green as an empty picture.
     property bool settled: false
     property double decodingSince: 0
     onDecodingChanged: { settled = false; decodingSince = Date.now(); if (decoding) settleTimer.restart(); else settleTimer.stop(); }
@@ -84,7 +84,7 @@ Rectangle {
         pictureCheck.check(checked, function (ready) {
             if (!decoding || video !== checked) return;
             var ms = Date.now() - decodingSince;
-            if (!ready && (ready === false || ms < 6000)) { settleTimer.restart(); return; }
+            if (!ready && ms < (ready === false ? 30000 : 6000)) { settleTimer.restart(); return; }
             console.log("doorbell: live picture " + (ready ? "ready" : "not confirmed") + " after " + ms + " ms");
             idle = 0;                    // the wait for this picture is over: it must not count as a stall
             settled = true;

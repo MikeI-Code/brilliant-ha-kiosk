@@ -79,7 +79,8 @@ def test_a_stream_that_fails_is_tried_again_while_the_view_is_open(
     [
         ("true", 300, True),
         ("false", 5000, False),
-        ("false", 30000, False),  # no key frame yet: the still stays, however long it takes
+        ("false", 29000, False),  # no key frame yet: the still stays
+        ("false", 31000, True),  # so green that it can't be told from an empty one
         ("null", 5000, False),
         ("null", 7000, True),  # no copy can be made here: live after all
     ],
