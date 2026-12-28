@@ -61,7 +61,7 @@ Rectangle {
     function poll() {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             var r = null;
             try { if (x.status === 200) r = JSON.parse(x.responseText); } catch (e) {}
             if (!r) return retry.restart();

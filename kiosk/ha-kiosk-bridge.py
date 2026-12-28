@@ -6,6 +6,7 @@ Lets the screen control this panel's own wired load directly, without Home Assis
 HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
 
   GET  /load                      -> {"on": true, "brightness": 70, "power": 189, "name": "Kitchen Table"}
+                                     {"load": false} on a panel without a load it can switch
   POST /gesture {"name": "3_tap"}    (forwarded to Home Assistant as an MQTT event)
   POST /load {"on": false}        |  {"toggle": true}  |  {"brightness": 40}  |  {"step": -10}
        brightness/step are percent (1-100); brightness also turns the load on
@@ -232,6 +233,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._reply(200, control.state())
         except Exception as e:
+            try:
+                none = not control.has_load()
+            except Exception:                 # the bus is away: not known
+                none = False
+            if none:                          # a normal answer, so the UI stops asking every 3 s
+                return self._reply(200, {"load": False})
             self._reply(503, {"error": str(e)})
 
     def do_POST(self):

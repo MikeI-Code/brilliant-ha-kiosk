@@ -19,7 +19,7 @@ Item {
     function call(path, cb) {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             if (x.status !== 200) { ic.mic = false; return; }
             try {
                 var s = JSON.parse(x.responseText);
@@ -34,7 +34,10 @@ Item {
     }
 
     Timer { interval: ic.pressedDown || ic.talking ? 1000 : (ic.mic ? 5000 : 30000); running: true; repeat: true; triggeredOnStart: true
-            onTriggered: ic.call("/status") }
+            onTriggered: {   // only when the service is there to answer
+                if (/^\s*KIOSK_INTERCOM\s*=\s*["']?1/m.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))) ic.call("/status");
+                else ic.mic = false;
+            } }
 
     Rectangle {
         id: btn

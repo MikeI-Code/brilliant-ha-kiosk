@@ -1349,7 +1349,7 @@ file first.
 | **Layout doesn't update** when you save in HA | Check `LAYOUT_DASHBOARD` and that the token is valid. Admin rights are not needed, even for an admin-only dashboard. The log shows `no live layout updates` if the subscription was refused. |
 | A tile shows **Unavailable** | The entity ID in the layout doesn't exist in HA, or the device is offline. |
 | An icon is **blank** | Use a Material Design icon name (`mdi:…`). Others aren't in the icon font. |
-| **Gestures don't control the light** | Set `LOAD_ENTITY`. Check the bridge: `systemctl status ha-kiosk-bridge`, then `wget -qO- http://127.0.0.1:8765/load` on the panel. |
+| **Gestures don't control the light** | Set `LOAD_ENTITY`. Check the bridge: `systemctl status ha-kiosk-bridge`, then `wget -qO- http://127.0.0.1:8765/load` on the panel. `{"load": false}` means that it has no wired load that can be switched. |
 | **Three-finger volume** does nothing | Set `ROOM_SPEAKERS` to your Sonos `media_player` entity IDs. |
 | **Motion wake** never fires | Brilliant's motion detection may be off on your panel. Check with `tools/brilliant_bus.py get faceplate_peripheral`. Use `MOTION_WAKE=off` if it misfires. |
 | **Screensaver shows the wrong photos** | Add your own (`.private/photos/` or HA **Media → My media**); then only yours are shown. `journalctl -u ha-kiosk-display` says which source is in use, e.g. `54 screensaver photos (Brilliant app photos)`. |

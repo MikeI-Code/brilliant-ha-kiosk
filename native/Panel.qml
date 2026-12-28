@@ -16,6 +16,8 @@ Item {
     id: panel
     readonly property string bridge: "http://127.0.0.1:8765/load"
     property bool available: false
+    property bool wired: true            // false: the bridge says this panel has no load it can switch
+    property int noLoad: 0               // how many times in a row it said so
     property bool on: false
     property real level: 0               // 0..1
     property bool dims: true             // false for an on/off load (the bridge reports has_level)
@@ -56,7 +58,7 @@ Item {
     function bridgePost(path, body, cb) {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             var r = { ok: false, error: "no reply from the panel service" };
             try { if (x.status === 200) r = JSON.parse(x.responseText); } catch (e) {}
             if (cb) cb(r);
@@ -89,16 +91,21 @@ Item {
     }
 
     function _req(method, body, cb) {
+        if (body && !wired) return;          // nothing to switch
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             if (x.status === 200) {
                 var s = JSON.parse(x.responseText);
+                wired = s.load !== false;
+                noLoad = wired ? 0 : noLoad + 1;
+                if (!wired) { available = false; return; }
                 available = true; on = s.on; level = s.on ? s.brightness / 100 : 0; name = s.name || name;
                 dims = s.has_level !== false;
                 changed();
-            } else if (x.status === 0 || x.status >= 500) {
-                available = false;
+            } else {
+                noLoad = 0;                  // the bridge or the bus is away: count again
+                if (x.status === 0 || x.status >= 500) available = false;
             }
             if (cb) cb();
         };
@@ -110,6 +117,7 @@ Item {
     // Tell the bridge about a gesture ("GESTURE_3_TAP" -> "3_tap") so HA automations can use it.
     function report(key) {
         var x = new XMLHttpRequest();
+        x.onreadystatechange = function () { Ha.answered(x); };
         x.open("POST", "http://127.0.0.1:8765/gesture");
         x.setRequestHeader("X-Kiosk", "1");
         x.send(JSON.stringify({ name: key.replace(/^GESTURE_/, "").toLowerCase() }));
@@ -149,6 +157,8 @@ Item {
         climateThermostats = ct ? ct[1].split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : [];
         refresh();
     }
-    // Keep in step with changes made elsewhere (HA, the Brilliant app).
-    Timer { interval: 3000; running: true; repeat: true; onTriggered: panel.refresh() }
+    // Keep in step with changes made elsewhere (HA, the Brilliant app). After a restart the bus can answer
+    // before the load is there, so only 40 answers without one (about 2 minutes) slow this down to once a
+    // minute: an always-on load can still be made switchable in Brilliant's settings.
+    Timer { interval: panel.noLoad < 40 ? 3000 : 60000; running: true; repeat: true; onTriggered: panel.refresh() }
 }

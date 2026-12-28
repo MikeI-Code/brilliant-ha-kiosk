@@ -41,7 +41,7 @@ Item {
         var request = new XMLHttpRequest()
         previewRequest = request
         request.onreadystatechange = function () {
-            if (request.readyState !== XMLHttpRequest.DONE || request !== previewRequest) return
+            if (!Ha.answered(request) || request !== previewRequest) return
             previewRequest = null
             if (request.status !== 200) { stopPreview(); return }
             var jpeg
@@ -62,7 +62,7 @@ Item {
     function call(path) {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             if (path !== "/status") page.busyCall = false;
             if (x.status !== 200) { page.reachable = false; return; }
             try {

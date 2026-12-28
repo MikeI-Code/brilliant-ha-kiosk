@@ -36,7 +36,7 @@ Window {
     function captureStatus(cb) {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (!Ha.answered(x)) return;
             var s = null;
             if (x.status === 200) { try { s = JSON.parse(x.responseText); } catch (e) {} }
             cb(s);
