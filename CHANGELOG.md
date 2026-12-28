@@ -54,6 +54,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   now come back too.
 - **Uninstalling said it worked even if Brilliant's screen did not come back.** It now says so, and
   how to start it.
+- **A panel took another panel's "Ring doorbell" event for a second doorbell.** It now ignores those,
+  unless `DOORBELL_CAMERAS` pairs one with a camera.
 
 ## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
 
