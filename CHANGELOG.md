@@ -9,6 +9,17 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+Nothing yet.
+
+## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
+
+Updating is recommended for everyone. Thanks to @jamescobalt, who found and fixed most of this
+([#38](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/38),
+[#39](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/39)).
+
+**Check your settings:** if `ALLOW_MIC` or `ALLOW_CAMERA` is set to anything but a clear yes (such as
+`1`, `on`, `true` or `yes`), it now locks.
+
 ### Fixed
 - **The screen no longer uses more and more of the panel's memory.** Qt keeps some memory for every
   request that fails, and the screen kept making requests that could not work. A plug-in panel, which
