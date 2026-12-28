@@ -16,8 +16,15 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
   work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
   or with `CAMERA_WIFI_FIRST=1`.
+- **Tap the open tab to go back to the top of its page**
+  ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
 
 ### Fixed
+- **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
+  asked for every change of every entity in the home at once. While Home Assistant starts, that can be
+  more than a panel can keep up with, and Home Assistant then disconnects it ("Client unable to keep
+  up with pending messages" in its log). A panel now asks first for what its screens show, and for the
+  rest in small groups once Home Assistant has started. After that it only receives what changed.
 - **Live video froze soon after it started on i350 panels.** The panel's video chip stops when a camera
   changes the size of its picture, and Ring cameras can do that in the first seconds. Now the video
   plays on.
@@ -34,6 +41,17 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   the view loads a Ring still only when there is a new one.
 - **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
+
+## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
+
+Updating is recommended for everyone. Thanks to @jamescobalt, who found and fixed most of this
+([#38](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/38),
+[#39](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/39)).
+
+**Check your settings:** if `ALLOW_MIC` or `ALLOW_CAMERA` is set to anything but a clear yes (such as
+`1`, `on`, `true` or `yes`), it now locks.
+
+### Fixed
 - **The screen no longer uses more and more of the panel's memory.** Qt keeps some memory for every
   request that fails, and the screen kept making requests that could not work. A plug-in panel, which
   has no wired load, asked for one every 3 seconds and lost 30 to 40 MB an hour. All panels also kept
@@ -78,6 +96,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   now come back too.
 - **Uninstalling said it worked even if Brilliant's screen did not come back.** It now says so, and
   how to start it.
+- **A panel took another panel's "Ring doorbell" event for a second doorbell.** It now ignores those,
+  unless `DOORBELL_CAMERAS` pairs one with a camera.
 
 ## [v1.7.7](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.7) — 2026-12-27 — i350 panels, a lock button for the doorbell, safer local services
 

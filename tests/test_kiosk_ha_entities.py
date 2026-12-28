@@ -1,0 +1,291 @@
+"""How the UI follows Home Assistant's entities (native/Ha.qml): what the screens show first, the
+rest in groups, and only what changed after that.
+
+Ha.qml's own functions run in node against a small Home Assistant: ``house`` is its entities, and
+``answer()`` answers what the panel has sent since the last time, by the filters it gave.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from tests.test_kiosk_hardening import _functions, _node
+
+NATIVE = Path(__file__).resolve().parent.parent / "native"
+HA_QML = (NATIVE / "Ha.qml").read_text(encoding="utf-8")
+
+FUNCTIONS = (
+    "get",
+    "want",
+    "send",
+    "_first",
+    "_whenStarted",
+    "_next",
+    "_subscribe",
+    "_take",
+    "_handle",
+)
+HOUSE = r"""
+var WebSocket = { Open: 1 }, sock = { status: 1, sendTextMessage: function (t) { out.push(JSON.parse(t)); } };
+var out = [], told = [], loads = 0, all = 0, state = "RUNNING", refuse = false, due = 0;
+var connected = false, status = "", downSince = 0, token = "t", rev = 0, states = {};
+var _nextId = 1, _pending = {}, _svc = {}, _ring = {};
+var _used = {}, _asked = {}, _seen = {}, _subs = {}, _groups = [], _all = false, _starting = false, loaded = false;
+var nextGroup = { interval: 0, restart: function () { due = nextGroup.interval; }, stop: function () { due = 0; } };
+console.log = function () {};
+function entityUpdated(id) { told.push(id); }
+function statesLoaded() { loads++; }
+function allLoaded() { all++; }
+function lovelaceUpdated() {}
+function callFailed() {}
+var house = {}, asked = [];
+["light.hall", "light.den", "sun.sun", "camera.door", "cover.garage", "event.door_ding", "sensor.door_info",
+ "sensor.attic", "sensor.wind", "sensor.7up", "switch.fan", "switch.pump", "number.level", "text.name",
+ "todo.list", "scene.movie"].forEach(function (id) { house[id] = { s: "on", a: { friendly_name: id } }; });
+function fits(f, id) {
+  function named(p, key) { return !!p && !!p[key] && p[key].length > 0; }
+  function glob(p) { return named(p, "entity_globs") && p.entity_globs.some(function (g) {
+    return new RegExp("^" + g.replace(/\./g, "\\.").replace(/\*/g, ".*").replace(/\[!/g, "[^") + "$").test(id); }); }
+  function has(p, key, x) { return named(p, key) && p[key].indexOf(x) >= 0; }
+  var i = f.include, e = f.exclude, d = id.split(".")[0];
+  if (has(i, "entities", id)) return true;
+  if (has(e, "entities", id)) return false;
+  if (i) return glob(i) || has(i, "domains", d);
+  return !has(e, "domains", d);
+}
+function answer() {
+  while (out.length) {
+    var m = out.shift();
+    if (m.type === "get_config") _handle({ id: m.id, type: "result", success: true, result: { state: state } });
+    else if (m.type !== "subscribe_entities") _handle({ id: m.id, type: "result", success: true, result: null });
+    else if (refuse && (m.include || m.exclude)) _handle({ id: m.id, type: "result", success: false, error: {} });
+    else {
+      var a = {};
+      for (var id in house) if (fits(m, id)) a[id] = house[id];
+      asked.push(Object.keys(a).sort());
+      _handle({ id: m.id, type: "result", success: true, result: null });
+      _handle({ id: m.id, type: "event", event: { a: a } });
+      last = m.id;
+    }
+  }
+}
+var last = 0;
+function connect() { _handle({ type: "auth_ok", ha_version: "1" }); answer(); }
+function rest() { for (var n = 0; due && n < 50; n++) { due = 0; _next(); answer(); } }
+function change(event) { told = []; _handle({ id: last, type: "event", event: event }); return told; }
+"""
+
+
+def _panel(script: str) -> Any:
+    known = {}
+    for name in ("_entityId", "_soon", "_ringMqtt", "_later"):
+        end = r"/(?= )" if name == "_entityId" else r"\]$"
+        found = re.search(rf"^    readonly property var {name}: (.*?{end})", HA_QML, re.M | re.S)
+        assert found, name
+        known[name] = found.group(1)
+    return _node(
+        "var log = console.log;\n"
+        + "\n".join(f"var {name} = {value};" for name, value in known.items())
+        + HOUSE
+        + _functions("Ha.qml", *FUNCTIONS)
+        + f"\nlog(JSON.stringify((function () {{ {script} }})()));"
+    )
+
+
+FIRST = [
+    "camera.door",
+    "cover.garage",
+    "event.door_ding",
+    "light.hall",
+    "sensor.door_info",
+    "sun.sun",
+]
+
+
+def test_what_the_screens_show_comes_first_and_with_it_what_they_look_up() -> None:
+    got = _panel(
+        """want('{"entity":"light.hall","weather":"weather.gone","name":"not an id"}');
+        get("camera.no__such");
+        connect();
+        return [asked[0], loads, told, Object.keys(states).sort(), loaded];"""
+    )
+    # An id Home Assistant would refuse is left out: with it the whole request would be refused.
+    assert got == [FIRST, 1, [], FIRST, False]
+
+
+def test_the_rest_follows_in_groups_until_every_entity_is_there_once() -> None:
+    got = _panel(
+        """want('"light.hall"');
+        connect();
+        rest();
+        const each = {};
+        asked.forEach((ids) => ids.forEach((id) => (each[id] = (each[id] || 0) + 1)));
+        return [Object.keys(states).sort().join() === Object.keys(house).sort().join(), loaded, all, loads,
+                Object.keys(each).filter((id) => each[id] > 1), Math.max(...asked.slice(1).map((ids) => ids.length))];"""
+    )
+    # ring-mqtt's sensors come first by their names, and again with the sensors.
+    assert got == [True, True, 1, 1, ["sensor.door_info"], 2]
+
+
+def test_while_home_assistant_starts_only_the_first_group_is_asked_for() -> None:
+    got = _panel(
+        """state = "STARTING";
+        connect();
+        const waits = [due];
+        for (let i = 0; i < 3; i++) { due = 0; _next(); answer(); waits.push(due); }
+        const before = asked.length;
+        state = "RUNNING";
+        due = 0; _next(); answer();
+        waits.push(due);
+        const held = asked.length;
+        rest();
+        return [waits, before, held, loaded];"""
+    )
+    assert got == [[10000, 10000, 10000, 10000, 20000], 1, 1, True]
+
+
+def test_a_change_alters_only_what_it_names_and_makes_a_new_state() -> None:
+    got = _panel(
+        """house["light.hall"].a = { brightness: 5, effect: "x" };
+        want('"light.hall"');
+        connect();
+        const old = get("light.hall");
+        const told = change({ c: { "light.hall": { "+": { a: { brightness: 9 } }, "-": { a: ["effect"] } } } });
+        const dimmed = get("light.hall");
+        change({ c: { "light.hall": { "+": { s: "off", lc: 1 } } } });
+        return [told, old.attributes, dimmed, dimmed !== old, get("light.hall").state,
+                change({ c: { "light.unheard_of": { "+": { s: "on" } } } })];"""
+    )
+    assert got == [
+        ["light.hall"],
+        {"brightness": 5, "effect": "x"},
+        {"entity_id": "light.hall", "state": "on", "attributes": {"brightness": 9}},
+        True,
+        "off",
+        [],
+    ]
+
+
+def test_entities_that_come_and_go_are_told_of() -> None:
+    got = _panel(
+        """connect();
+        const came = change({ a: { "camera.new": { s: "idle", a: {} } } });
+        const state = get("camera.new").state;
+        return [came, state, change({ r: ["camera.new"] }), get("camera.new")];"""
+    )
+    assert got == [["camera.new"], "idle", ["camera.new"], None]
+
+
+def test_after_a_lost_connection_old_states_stay_until_home_assistant_has_said_otherwise() -> None:
+    got = _panel(
+        """want('"light.hall","light.den"');
+        connect();
+        rest();
+        delete house["light.den"]; delete house["todo.list"];
+        connect();
+        const soon = [get("light.den"), !!states["todo.list"], loaded];
+        rest();
+        return [...soon, "todo.list" in states, told.includes("todo.list"), loaded];"""
+    )
+    assert got == [None, True, False, False, True, True]
+
+
+def test_a_dashboard_changed_meanwhile_does_not_wait_for_the_groups() -> None:
+    got = _panel(
+        """connect();
+        want('"todo.list"');
+        answer();
+        const soon = !!states["todo.list"];
+        rest();
+        const before = asked.length;
+        want('"scene.movie"');
+        answer();
+        return [soon, asked.length - before];"""
+    )
+    assert got == [True, 0]
+
+
+def test_a_refused_filter_leaves_nothing_out() -> None:
+    got = _panel(
+        """refuse = true;
+        connect();
+        rest();
+        return [asked.length, asked[0].length === Object.keys(house).length, loads, loaded];"""
+    )
+    assert got == [1, True, 1, True]
+
+
+def test_messages_may_come_as_a_list_and_a_lost_connection_ends_the_groups() -> None:
+    assert "coalesce_messages: 1" in _functions("Ha.qml", "_handle")
+    assert "if (Array.isArray(m)) m.forEach(ha._handle); else ha._handle(m);" in HA_QML
+    lost = HA_QML[HA_QML.index("ha._pending = {}") : HA_QML.index("reconnect.restart();")]
+    assert "ha._subs = {};" in lost
+    assert "nextGroup.stop();" in lost
+
+
+def test_what_is_used_without_being_on_a_dashboard_is_asked_for_too() -> None:
+    """The room's speakers and the climate controller (Panel.qml), and the touch sliders' lights."""
+    panel = (NATIVE / "Panel.qml").read_text(encoding="utf-8")
+    assert "Ha.want(JSON.stringify(speakers.concat(climateController)));" in panel
+    strips = (NATIVE / "StripOverlay.qml").read_text(encoding="utf-8")
+    assert "strips = e.strips; Ha.want(JSON.stringify(strips));" in strips
+    got = _panel(
+        """connect();
+        want(JSON.stringify(["media_player.den"].concat("")));
+        want(JSON.stringify([{ strip: 1, label: "a.b c", entity: "light.den" }, { strip: 2, gang: 0 }]));
+        const ids = out.map((m) => m.include.entities);
+        answer();
+        return [ids, get("light.den").state];"""
+    )
+    assert got == [[["media_player.den"], ["light.den"]], "on"]
+
+
+def _layout(run: str) -> Any:
+    """main.qml's layout from Home Assistant, with a dashboard that has one speaker."""
+    return _node(
+        f"""const log = [], names = {{}}, told = console.log; let answer = null;
+        console.log = () => {{}};
+        const Ha = {{ get: (id) => names[id] || null, want: (text) => log.push("want " + JSON.parse(text).pages[0]),
+                     send: (m, cb) => cb(answer) }};
+        const LovelaceLayout = {{ convert: (config, nameOf) => ({{ pages: [nameOf("media_player.den")] }}) }};
+        class XMLHttpRequest {{ open() {{}} send() {{}} }}
+        const cachePath = "";
+        var layoutDashboard = "panel", layoutJson = "", layoutAgain = false, layout = {{}};
+        var current = 0, captureEnabled = false;
+        {_functions("main.qml", "setLayout", "fetchLayout")}
+        {run}
+        told(JSON.stringify(log));"""
+    )
+
+
+def test_the_dashboard_is_read_again_when_something_on_it_was_not_there_yet() -> None:
+    got = _layout(
+        """answer = { success: false }; fetchLayout(); log.push(layoutAgain);
+        answer = { success: true, result: {} }; fetchLayout(); log.push(layoutAgain);
+        names["media_player.den"] = { attributes: { friendly_name: "Den" } };
+        fetchLayout(); log.push(layoutAgain, layout.pages[0]);"""
+    )
+    assert got == [True, "want media_player.den", True, "want Den", False, "Den"]
+    main = (NATIVE / "main.qml").read_text(encoding="utf-8")
+    assert "function onAllLoaded() { if (win.layoutAgain) win.fetchLayout(); }" in main
+
+
+def _when_all_loaded(name: str, given: dict[str, Any], load: str) -> Any:
+    text = (NATIVE / name).read_text(encoding="utf-8")
+    found = re.search(r"^ *(function onAllLoaded\(\) \{.*\})$", text, re.M)
+    assert found, name
+    return _node(
+        f"let asked = 0; const it = Object.assign({json.dumps(given)}, {{ {load}: () => asked++ }}), hero = it, page = it;"
+        f"{found[1]} onAllLoaded(); console.log(asked);"
+    )
+
+
+def test_what_a_starting_home_assistant_could_not_answer_is_asked_once_more() -> None:
+    for days, hours, asked in (([], [], 1), ([1], [], 1), ([1], [1], 0)):
+        given = {"forecast": days, "hourly": hours}
+        assert _when_all_loaded("Hero.qml", given, "loadForecast") == asked
+    assert _when_all_loaded("MusicPage.qml", {"favorites": []}, "wantFavorites") == 1
+    assert _when_all_loaded("MusicPage.qml", {"favorites": [1]}, "wantFavorites") == 0

@@ -156,6 +156,7 @@ Item {
         climateController = cc ? cc[1] : "";
         var ct = /^\s*CLIMATE_THERMOSTATS\s*=\s*"?([^"\n#]*)/m.exec(env);
         climateThermostats = ct ? ct[1].split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : [];
+        Ha.want(JSON.stringify(speakers.concat(climateController)));   // used without being on a dashboard
         refresh();
     }
     // Keep in step with changes made elsewhere (HA, the Brilliant app). After a restart the bus can answer

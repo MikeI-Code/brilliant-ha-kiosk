@@ -214,6 +214,7 @@ Rectangle {
     function kindOf(ev) {
         var s = Ha.get(ev); var dc = s && s.attributes.device_class;
         if (manual[ev]) return dc === "motion" ? "motion" : "doorbell";
+        if (s && s.attributes.doorbell) return "";   // a panel passing on a press that pollRing() sees too
         return dc === "doorbell" ? "doorbell" : (dc === "motion" && motion ? "motion" : "");
     }
     function niceName(e) {

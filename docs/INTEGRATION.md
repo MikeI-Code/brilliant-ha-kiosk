@@ -1026,7 +1026,7 @@ that user's power. `GESTURE_*` service calls also run with it.
 
 | API | Where | Non-admin |
 |---|---|---|
-| WS `auth`, `get_states`, `subscribe_events` `state_changed` | `Ha.qml` | Live: yes (2026-11-23, HA 192.168.7.240, temporary non-admin local-only user). |
+| WS `auth`, `supported_features` `coalesce_messages`, `subscribe_entities` with `include`/`exclude`, `get_config` | `Ha.qml` | Live: yes (2026-12-28, HA 2026.12.3, non-admin user). |
 | WS `subscribe_events` `lovelace_updated` | `Ha.qml` | Live: yes (2026-11-23, HA 192.168.7.240, temporary non-admin local-only user). `EVENT_LOVELACE_UPDATED` is in `SUBSCRIBE_ALLOWLIST`. |
 | WS `lovelace/config` | `main.qml` | Live: yes (2026-11-23, HA 192.168.7.240, temporary non-admin local-only user). Also for a dashboard with `require_admin: true`: that flag only hides it in the frontend. Only `lovelace/config/save`/`delete` need admin. |
 | WS `call_service` (tiles, gestures, `weather.get_forecasts`) | QML | Live: yes (2026-11-23, HA 192.168.7.240, temporary non-admin local-only user). (`weather.get_forecasts` reached entity validation, so it was authorized). |
