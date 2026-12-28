@@ -26,8 +26,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **A typo could leave the microphone, camera, alarm or locks open.** Only `0`, `off`, `false` and `no`
   locked, so `ALLOW_MIC=locked` did not. Now anything but a clear yes locks. A typo in
   `SECURITY_ACCESS` means view only.
-- **One damaged character in a settings file made the services ignore the whole file.** Now only its
-  line is skipped.
+- **One damaged character in a settings file made the services ignore the whole file.** Most now skip
+  only its line. The intercom, voice and capture stay off until the file is fixed.
 - **A load changed from always-on to switchable** could stay without a light in Home Assistant until
   MQTT reconnected. It is now noticed within a minute (`DIAG_SECS`).
 - **A first load changed to always-on** stopped the panel's motion and other readings in Home Assistant
