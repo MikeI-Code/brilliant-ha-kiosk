@@ -237,6 +237,16 @@ Window {
                       : "Set LAYOUT_DASHBOARD in kiosk.env to a Home Assistant dashboard, or add a layout.json." }
     }
 
+    // A tap on the tab that is already open scrolls its page back to the top.
+    function tapTab(index) {
+        if (index !== current) { current = index; return; }
+        var page = pages.currentItem ? pages.currentItem.item : null;     // null while it is still loading
+        if (!page || !(page.contentY > 0)) return;                        // at the top, or it does not scroll
+        page.cancelFlick();
+        toTop.target = page;
+        toTop.restart();
+    }
+    NumberAnimation { id: toTop; property: "contentY"; to: 0; duration: 250; easing.type: Easing.OutCubic }
     // Bottom tab bar
     Rectangle {
         id: tabs
@@ -259,7 +269,7 @@ Window {
                                 width: Math.min(implicitWidth, tabs.width / Math.max(1, win.allPages.length) - 4 * Theme.u)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: win.current = index }
+                    MouseArea { anchors.fill: parent; onClicked: win.tapTab(index) }
                 }
             }
         }

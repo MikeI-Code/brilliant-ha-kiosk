@@ -9,6 +9,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+### Added
+- **Tap the open tab to go back to the top of its page**
+  ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
+
 ### Fixed
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
   asked for every change of every entity in the home at once. While Home Assistant starts, that can be
