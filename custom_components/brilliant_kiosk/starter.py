@@ -14,17 +14,18 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import async_panel_exists
-from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.components.lovelace.dashboard import DashboardsCollection
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE, ConfigNotFound
+from homeassistant.components.lovelace.dashboard import DashboardsCollection, LovelaceConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_STARTER_DONE
+from .const import CONF_STARTER_DONE, DOMAIN
 
 if TYPE_CHECKING:
     from .coordinator import BrilliantKioskCoordinator
@@ -84,6 +85,59 @@ async def _async_ensure(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 return
             _LOGGER.info("Created the dashboard %s for the panel's screens", URL_PATH)
     hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_STARTER_DONE: True})
+
+
+async def async_create_dashboard(hass: HomeAssistant, asked: str | None) -> None:
+    """The button: make the dashboard, or fill it if it is there without a card.
+
+    ``asked`` is the panel's LAYOUT_DASHBOARD, None while it has no kiosk yet.
+    """
+    if asked is not None and asked != URL_PATH:  # it would make one this panel doesn't show
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="other_dashboard",
+            translation_placeholders={"dashboard": asked or "layout.json", "url": URL_PATH},
+        )
+    async with hass.data.setdefault(_LOCK, asyncio.Lock()):
+        if not async_panel_exists(hass, URL_PATH):
+            try:
+                await _async_create(hass)
+            except (AttributeError, KeyError, TypeError) as err:  # Home Assistant changed here
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="dashboard_failed",
+                    translation_placeholders={"help": HELP},
+                ) from err
+            return
+        found = hass.data[LOVELACE_DATA].dashboards.get(URL_PATH)
+        if found is None or found.mode != MODE_STORAGE or not await _async_is_empty(found):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="dashboard_in_use",
+                translation_placeholders={"url": URL_PATH},
+            )
+        await found.async_save(starter_config(hass))
+
+
+async def _async_is_empty(dashboard: LovelaceConfig) -> bool:
+    """Whether nobody has put anything on it: at most views and headings, as a new one has."""
+    try:
+        config = await dashboard.async_load(False)
+    except ConfigNotFound:
+        return True
+    if "strategy" in config:
+        return False
+    for view in config.get("views", []):
+        if "strategy" in view or view.get("badges"):
+            return False
+        cards = list(view.get("cards", []))
+        for section in view.get("sections", []):
+            if "strategy" in section:
+                return False
+            cards += section.get("cards", [])
+        if any(card.get("type") != "heading" for card in cards):
+            return False
+    return True
 
 
 async def _async_create(hass: HomeAssistant) -> None:

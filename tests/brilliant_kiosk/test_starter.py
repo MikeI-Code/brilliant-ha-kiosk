@@ -16,8 +16,9 @@ from custom_components.brilliant_kiosk.starter import (
 )
 from homeassistant.components.frontend import async_panel_exists
 from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EntityCategory
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STARTED, EntityCategory
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -26,7 +27,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from tests.test_kiosk_hardening import ROOT, _node
 
-from .conftest import SETTINGS, make_entry, setup_entry
+from .conftest import SETTINGS, entity_id, make_entry, setup_entry
 
 ASKS = {**SETTINGS, "LAYOUT_DASHBOARD": URL_PATH}
 COMMANDS = "websocket_api"
@@ -223,6 +224,102 @@ async def test_a_change_in_home_assistant_never_stops_a_panel(
     assert entry.state.name == "LOADED"
     assert CONF_STARTER_DONE not in entry.data
     assert caplog.text.count("Could not create the dashboard") == 1
+    with pytest.raises(HomeAssistantError) as failed:
+        await _press(hass)
+    assert failed.value.translation_key == "dashboard_failed"
+
+
+# ---------- the button ----------
+async def _press(hass: HomeAssistant) -> None:
+    button = entity_id(hass, "button", "create_dashboard")
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: button}, blocking=True)
+
+
+@pytest.mark.parametrize("settings", [ASKS, {}])
+async def test_the_button_makes_it_again_every_time(
+    hass: HomeAssistant,
+    hass_ws_client: Any,
+    panel: MagicMock,
+    releases: MagicMock,
+    settings: dict[str, str],
+) -> None:
+    panel.get_settings.return_value = settings
+    await setup_entry(hass, make_entry())
+    client = await hass_ws_client(hass)
+    if not settings:
+        await _press(hass)
+    for _ in range(3):
+        await client.send_json_auto_id(
+            {"type": "lovelace/dashboards/delete", "dashboard_id": "panel_layout"}
+        )
+        assert (await client.receive_json())["success"]
+        assert not async_panel_exists(hass, URL_PATH)
+        await _press(hass)
+        assert (await _saved(hass))["title"] == "Panel Layout"
+
+
+@pytest.mark.parametrize(
+    "empty",
+    [
+        None,
+        {},
+        {"views": []},
+        {"views": [{"title": "Home"}]},
+        {"views": [{"type": "sections", "sections": [{"cards": [{"type": "heading"}]}]}]},
+    ],
+)
+async def test_the_button_fills_an_empty_one(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, empty: dict[str, Any] | None
+) -> None:
+    panel.get_settings.return_value = ASKS
+    await setup_entry(hass, make_entry())
+    dashboard = hass.data[LOVELACE_DATA].dashboards[URL_PATH]
+    for _ in range(3):
+        if empty is None:
+            await dashboard.async_delete()
+        else:
+            await dashboard.async_save(empty)
+        await _press(hass)
+        assert (await _saved(hass))["title"] == "Panel Layout"
+
+
+CARD = {"type": "tile", "entity": "light.mine"}
+
+
+@pytest.mark.parametrize(
+    "mine",
+    [
+        {"views": [{"cards": [CARD]}]},
+        {"views": [{"title": "Home"}, {"sections": [{"cards": [{"type": "heading"}, CARD]}]}]},
+        {"views": [{"badges": [CARD]}]},
+        {"views": [{"strategy": {"type": "map"}}]},
+        {"views": [{"sections": [{"strategy": {"type": "x"}}]}]},
+        {"strategy": {"type": "original-states"}},
+    ],
+)
+async def test_the_button_never_changes_one_that_is_used(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, mine: dict[str, Any]
+) -> None:
+    panel.get_settings.return_value = ASKS
+    await setup_entry(hass, make_entry())
+    await hass.data[LOVELACE_DATA].dashboards[URL_PATH].async_save(mine)
+    for _ in range(3):
+        with pytest.raises(ServiceValidationError) as refused:
+            await _press(hass)
+        assert refused.value.translation_key == "dashboard_in_use"
+        assert await _saved(hass) == mine
+
+
+@pytest.mark.parametrize("other", ["", "my-own"])
+async def test_the_button_says_when_the_panel_shows_another(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, other: str
+) -> None:
+    panel.get_settings.return_value = {**SETTINGS, "LAYOUT_DASHBOARD": other}
+    await setup_entry(hass, make_entry())
+    with pytest.raises(ServiceValidationError) as refused:
+        await _press(hass)
+    assert refused.value.translation_key == "other_dashboard"
+    assert not async_panel_exists(hass, URL_PATH)
 
 
 # ---------- what is on it ----------
