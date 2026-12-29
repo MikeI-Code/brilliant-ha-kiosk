@@ -103,6 +103,21 @@ node id without an address. Or click **Add integration** and enter everything.
 The panel appears as a device named **"\<Room\> Brilliant kiosk"** (for example *Kitchen
 Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name for it.
 
+### Creating the screens
+
+A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. The
+integration does not create it, so do this once; all your panels can share it.
+
+1. Go to **Settings → Dashboards → Add dashboard** and choose **New dashboard from scratch**.
+2. Give it a title, such as *Panel Layout*, and set the **URL** to `panel-layout`.
+3. Open the new dashboard, click the pencil, add cards and press **Save**. The panels show the
+   change within about a second.
+
+Each view of the dashboard becomes a tab on the panel. The manual lists
+[which cards become what](MANUAL.md#4-editing-the-screens-in-home-assistant). To use a dashboard
+with another URL, or a different one for each panel, set `LAYOUT_DASHBOARD` to its URL with
+[`set_env`](#brilliant_kioskset_env-set-settings) and `restart: true`.
+
 ## Removal
 
 1. **Settings, Devices & services, Brilliant Kiosk**, three-dot menu of the panel,
@@ -657,6 +672,8 @@ hardware or adapter is needed.
 * **A discovered panel is not offered, or appears without an address.** Only a running kiosk is
   offered; the address needs a kiosk nightly newer than 20261109 and the default `MQTT_BASE`.
   Add the panel by hand otherwise.
+* **The panel says its dashboard has nothing to show yet, or you cannot find the dashboard to edit.**
+  Create it once: [Creating the screens](#creating-the-screens).
 * **An update failed.** The messages say which case it was: not verified (nothing installed),
   settings rejected (nothing changed), rolled back to the previous version (running again), or the
   stock screen restored (no earlier version could start; install the kiosk again).
