@@ -17,7 +17,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
 - **The integration creates the dashboard for the panels' screens** when there is none yet, with your
   weather, climate, lights by room and speakers. A **Create default dashboard** button does the same
-  later, or fills an empty one
+  later, or fills an empty one. In integration 0.5.12, which still installs kiosk v1.7.8
   ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
 - **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
   `CAMERA_POPUP_PAUSE`).

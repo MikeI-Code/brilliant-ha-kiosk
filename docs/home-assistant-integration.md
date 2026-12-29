@@ -105,8 +105,8 @@ Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name
 
 ### Creating the screens
 
-A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. Versions
-after 0.5.11 create it for you when the first panel is added: **Panel Layout** in the sidebar, with
+A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. From
+version 0.5.12, the integration creates it for you when there is none yet: **Panel Layout** in the sidebar, with
 your weather, climate, lights by room and speakers. Locks, doors, alarms and cameras are left for
 you to add. All your panels share it, and a dashboard that already exists is never changed.
 
