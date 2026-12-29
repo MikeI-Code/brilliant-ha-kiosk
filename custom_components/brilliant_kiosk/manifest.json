@@ -1,7 +1,7 @@
 {
   "domain": "brilliant_kiosk",
   "name": "Brilliant Kiosk",
-  "after_dependencies": ["hassio"],
+  "after_dependencies": ["frontend", "hassio", "lovelace", "websocket_api"],
   "codeowners": ["@MikeI-Code"],
   "config_flow": true,
   "dependencies": ["mqtt"],

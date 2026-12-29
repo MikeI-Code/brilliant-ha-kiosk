@@ -15,6 +15,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
   Unlocking takes two taps, and view-only panels don't show them
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
+- **The integration creates the dashboard for the panels' screens** when there is none yet, with your
+  weather, climate, lights by room and speakers
+  ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
 - **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
   `CAMERA_POPUP_PAUSE`).
 

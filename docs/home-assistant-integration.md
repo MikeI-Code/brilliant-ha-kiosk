@@ -105,13 +105,19 @@ Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name
 
 ### Creating the screens
 
-A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. The
-integration does not create it, so do this once; all your panels can share it.
+A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. Versions
+after 0.5.11 create it for you when the first panel is added: **Panel Layout** in the sidebar, with
+your weather, climate, lights by room and speakers. Locks, doors, alarms and cameras are left for
+you to add. All your panels share it, and a dashboard that already exists is never changed.
+
+To edit it, open it, click the pencil, change the cards and press **Save**. The panels show the
+change within about a second.
+
+With version 0.5.11 or older, or if you deleted it, create it yourself:
 
 1. Go to **Settings → Dashboards → Add dashboard** and choose **New dashboard from scratch**.
 2. Give it a title, such as *Panel Layout*, and set the **URL** to `panel-layout`.
-3. Open the new dashboard, click the pencil, add cards and press **Save**. The panels show the
-   change within about a second.
+3. Open the new dashboard, click the pencil, add cards and press **Save**.
 
 Each view of the dashboard becomes a tab on the panel. The manual lists
 [which cards become what](MANUAL.md#4-editing-the-screens-in-home-assistant). To use a dashboard
@@ -673,7 +679,7 @@ hardware or adapter is needed.
   offered; the address needs a kiosk nightly newer than 20261109 and the default `MQTT_BASE`.
   Add the panel by hand otherwise.
 * **The panel says its dashboard has nothing to show yet, or you cannot find the dashboard to edit.**
-  Create it once: [Creating the screens](#creating-the-screens).
+  See [Creating the screens](#creating-the-screens).
 * **An update failed.** The messages say which case it was: not verified (nothing installed),
   settings rejected (nothing changed), rolled back to the previous version (running again), or the
   stock screen restored (no earlier version could start; install the kiosk again).
