@@ -13,5 +13,5 @@ pytest-homeassistant-custom-component==0.13.375
 # which the plugin above patches for every test. Drop this pin when raising the plugin.
 habluetooth==9.0.0
 ruff==0.17.8
-mypy==2.4.1
+mypy==2.5.0
 -e lib/pybrilliantkiosk
