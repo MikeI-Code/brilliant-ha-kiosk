@@ -12,6 +12,11 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 ### Added
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
+- **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
+  Unlocking takes two taps, and view-only panels don't show them
+  ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
+- **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
+  `CAMERA_POPUP_PAUSE`).
 
 ### Fixed
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel

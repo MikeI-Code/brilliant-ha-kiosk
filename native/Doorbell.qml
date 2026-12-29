@@ -15,6 +15,9 @@
 //   DOORBELL_CAMERAS=          explicit pairs, e.g. event.front_door_ding=camera.front_door_live_view,...
 //                              (default: found automatically from the entity names)
 //   DOORBELL_LOCKS=            doorbell=lock name pairs for the lock button (default: the same name)
+//   CAMERA_LOCKS=              camera.x=lock.a+lock.b,... a button for each of these Home Assistant locks
+//   CAMERA_POPUP=              binary_sensor.x=camera.y,... pop up when a sensor (e.g. a person) turns on
+//   CAMERA_POPUP_PAUSE=120     seconds after a camera's view closed in which its sensors don't open it
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
 // Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
@@ -38,6 +41,11 @@ Rectangle {
     property int secs: 45
     property var manual: ({})          // DOORBELL_CAMERAS pairs
     property var lastSeen: ({})         // event entity -> last event timestamp handled
+    property var locks: ({})            // CAMERA_LOCKS: camera -> [lock entities]
+    property var sensors: ({})          // CAMERA_POPUP: sensor -> camera
+    property var sensorWas: ({})        // sensor -> its last state
+    property var closedAt: ({})         // camera -> when its view last closed
+    property int pause: 120
     property int tick: 0
     property bool frontIsA: true
     property var liveMap: ({})          // CAMERA_LIVE pairs
@@ -91,12 +99,49 @@ Rectangle {
         });
         manual = m;
         lockButton.pairs = lockButton.parsePairs(env("DOORBELL_LOCKS", ""));
+        locks = pairsOf("CAMERA_LOCKS", env("CAMERA_LOCKS", ""), /^camera\.[a-z0-9_]+$/, /^lock\.[a-z0-9_]+$/);
+        var s = pairsOf("CAMERA_POPUP", env("CAMERA_POPUP", ""), /^(?!event\.)[a-z_]+\.[a-z0-9_]+$/, /^camera\.[a-z0-9_]+$/);
+        for (var id in s) s[id] = s[id][0];
+        sensors = s;
+        var wait = parseInt(env("CAMERA_POPUP_PAUSE", "120"));
+        pause = isNaN(wait) ? 120 : Math.max(0, wait);
+        Ha.want(JSON.stringify(Object.keys(s)));           // with the first entities, not the last
+        rememberSensors();
         liveOn = env("CAMERA_LIVE_ON", "1") !== "0";
         var l = {};
         env("CAMERA_LIVE", "").split(",").forEach(function (p) {
             var i = p.indexOf("="); if (i > 0) l[p.slice(0, i).trim()] = p.slice(i + 1).trim();
         });
         liveMap = l;
+    }
+
+    // "a=b+c,d=e" as {a: [b, c], d: [e]}. A pair whose names are not of the right kind is left out.
+    function pairsOf(setting, text, left, right) {
+        var out = {};
+        text.split(",").forEach(function (p) {
+            if (!p.trim()) return;
+            var kv = p.split("="), key = kv[0].trim();
+            var to = kv.length === 2 ? kv[1].split("+").map(function (v) { return v.trim(); }) : [];
+            if (left.test(key) && to.length && to.every(function (v) { return right.test(v); })) out[key] = to;
+            else console.log("doorbell: " + setting + ": not understood: " + p.trim());
+        });
+        return out;
+    }
+
+    // ---- Sensors that open a camera (CAMERA_POPUP) ----
+    function rememberSensors() {
+        for (var id in sensors) sensorWas[id] = (Ha.get(id) || {}).state;
+    }
+    // Only a sensor seen going from off to on counts: not one that is on after a restart or a lost
+    // connection. An open view is never replaced (somebody may be about to tap a lock on it), and
+    // somebody who stays at the gate does not open it again and again.
+    function sensorChanged(id, now) {
+        var was = sensorWas[id], state = (Ha.get(id) || {}).state, cam = sensors[id];
+        sensorWas[id] = state;
+        if (was !== "off" || state !== "on" || active) return;
+        var ago = now - closedAt[cam];                     // NaN: not open before
+        if (ago >= 0 && ago < pause * 1000) return;
+        open(cam, niceName(cam), niceName(id) + " · " + Qt.formatTime(new Date(now), "h:mm AP"), true);
     }
 
     // An H.264 RTSP stream for this camera, or "" (stills).
@@ -179,6 +224,7 @@ Rectangle {
         if (img.status === Image.Ready && img !== (frontIsA ? imgA : imgB)) frontIsA = (img === imgA);
     }
     function open(cam, t, sub, wake) {
+        if (active) closedAt[camera] = Date.now();
         camera = cam || ""; title = t; subtitle = sub;
         console.log("doorbell: showing " + cam + " (" + t + ", " + sub + ")");
         imgA.source = ""; imgB.source = ""; frontIsA = false;
@@ -197,6 +243,7 @@ Rectangle {
         }
     }
     function close() {
+        if (active) closedAt[camera] = Date.now();
         active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
         stopVideo(); live = "";
     }
@@ -209,7 +256,9 @@ Rectangle {
     Connections {
         target: Ha
         function onEntityUpdated(id) {
-            if (!db.enabled_ || id.indexOf("event.") !== 0) return;
+            if (!db.enabled_) return;
+            if (db.sensors[id]) { db.sensorChanged(id, Date.now()); return; }
+            if (id.indexOf("event.") !== 0) return;
             var kind = db.kindOf(id); if (!kind) return;
             var s = Ha.get(id); if (!s) return;
             var t = Date.parse(s.state);                       // event entities: state = time of the event
@@ -220,6 +269,7 @@ Rectangle {
             db.open(cam, db.niceName(id), (kind === "motion" ? "Motion" : "Doorbell") + " · "
                     + Qt.formatTime(new Date(t), "h:mm AP"), true);
         }
+        function onStatesLoaded() { db.rememberSensors(); }
     }
     // Brilliant's own Ring integration (read through the bridge): doorbell presses and alarm mode.
     // The bridge has already woken the screen when a press arrives.
@@ -369,10 +419,28 @@ Rectangle {
             }
         }
     }
-    LockButton {
-        id: lockButton
+    Column {
         anchors { right: parent.right; bottom: parent.bottom; margins: 14 * Theme.u }
-        door: db.title; shown: db.active
-        onUsed: closeTimer.restart()
+        spacing: 12 * Theme.u
+        Repeater {
+            id: lockButtons
+            model: db.active ? db.locks[db.camera] || [] : []
+            EntityLockButton {
+                anchors.right: parent.right
+                entity: modelData; maxWidth: db.width - 28 * Theme.u
+                onUsed: { closeTimer.restart(); db.forgetTaps(index); }
+            }
+        }
+        LockButton {
+            id: lockButton
+            anchors.right: parent.right
+            door: db.title; shown: db.active
+            onUsed: { closeTimer.restart(); db.forgetTaps(-1); }
+        }
+    }
+    // A first tap on one lock must not be left waiting while another one is used.
+    function forgetTaps(but) {
+        for (var i = 0; i < lockButtons.count; i++) if (i !== but && lockButtons.itemAt(i)) lockButtons.itemAt(i).confirm = false;
+        if (but >= 0) lockButton.confirm = false;
     }
 }

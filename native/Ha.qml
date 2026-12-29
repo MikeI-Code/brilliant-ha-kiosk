@@ -23,6 +23,7 @@ Item {
     signal statesLoaded()
     signal lovelaceUpdated(string urlPath)   // a dashboard was saved in HA
     signal callFailed(int id, string message) // a service call was rejected by HA
+    signal callDone(int id)                   // a service call was carried out
 
     // Qt keeps about 25 KB of every XMLHttpRequest that failed until it is aborted, also after it has
     // ended. So every request goes through one of these two.
@@ -328,6 +329,7 @@ Item {
             if (cb) { delete _pending[m.id]; cb(m); }
             else if (!m.success) console.log("ha: call failed: " + JSON.stringify(m.error));
             if (svc && !m.success) callFailed(m.id, (m.error && m.error.message) || "Request failed");
+            else if (svc) callDone(m.id);
         }
     }
 

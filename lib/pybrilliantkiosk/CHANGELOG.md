@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `CAMERA_LOCKS`, `CAMERA_POPUP` and `CAMERA_POPUP_PAUSE` are known settings: Home Assistant locks on the
+  camera pop-up, and sensors that open it.
+
 ## 0.1.11
 
 - `DOORBELL_LOCKS` is a known setting (kiosk v1.7.7).
