@@ -277,9 +277,9 @@ so they have no effect with the kiosk installed.
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
-| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only, and turning it on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
-| **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service |
-| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
+| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
+| **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
+| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
@@ -318,13 +318,16 @@ than that: the panel's own `kiosk.env` has to allow them first.
 
 | In `kiosk.env` | Lets Home Assistant |
 |---|---|
+| `ALLOW_MIC=1` | turn on **Voice satellite**, **Intercom microphone**, and **Capture** |
 | `ALLOW_CAMERA=1` | turn on **Capture camera** |
 | `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
 | `ALLOW_FIRMWARE_BLOCK=1` | block Brilliant's firmware updates |
 
-The way back never needs one: the camera off, a folder inside the one in `kiosk.env`, or updates
-allowed again. Neither
-does what `kiosk.env` turns on itself. Without the permission a change is refused
+The way back never needs one: the microphone or the camera off, a folder inside the one in
+`kiosk.env`, or updates allowed again. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
+its voice satellite, and the switch works both ways. With the microphone locked (`ALLOW_MIC=0`),
+**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead. Without the
+permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
@@ -1124,7 +1127,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `UNLOCK_SECRET_PIN` | — (off) | A PIN of 4 to 8 digits that the panel asks for before it unlocks any lock. See the Security tab section |
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
-| `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_CAMERA=1`, written out, is also what lets Home Assistant turn on **Capture camera** |
+| `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_MIC=1` and `ALLOW_CAMERA=1`, written out, are also what lets Home Assistant turn on **Voice satellite**, **Intercom microphone**, and **Capture**, and **Capture camera** |
 | `ALLOW_FIRMWARE_BLOCK` | (unset) | `1` lets Home Assistant block Brilliant's firmware updates (the **Firmware updates** entity, section 2.7) |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |

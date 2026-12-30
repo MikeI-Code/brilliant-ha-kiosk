@@ -561,11 +561,11 @@ hand-written until they became its first lines, and these:
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
-| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1` | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
+| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
-| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-voice.service` |
+| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
 | `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
-| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-intercom.service` |
+| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
 | `slider_target_<n>` | text | `SLIDER_TARGET_<n>` | empty, `light\.[a-z0-9_]+`, or exactly the `display_name` of one of the panel's `gangbox_peripheral_N` as read from the bus at that moment (64 characters at most) that has an `on` variable: an always-on load is refused (`not_a_switchable_load`), because the slider service exits on it and every touch slider stops. A name also writes `SLIDER_GANG_<n>` (that load's gang) and empties a set `SLIDER_FEED_<n>` | `ha-kiosk-sliders.service` |
@@ -616,12 +616,15 @@ hand-written until they became its first lines, and these:
   `ha-kiosk-common.py`): never `ALLOW_MIC`, `ALLOW_CAMERA`, an address, a port, or a login. With
   none of those keys in the file their environment is `os.environ` itself. `install-local.sh`
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
-  (the locks from `kiosk.env` alone, and a `CAPTURE_VIDEO="1"` there only with `ALLOW_CAMERA`
-  as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
+  (the locks from `kiosk.env` alone, and a `"1"` there for the camera or a microphone only with
+  its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
   `KIOSK_INTERCOM`, from `overrides.env` first.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
-  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), and an `HA_PHOTO_FOLDER` outside the one in
-  `kiosk.env` (`ALLOW_ANY_PHOTO_FOLDER`). What `kiosk.env` itself has needs none. Without it the
+  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
+  `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
+  (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
+  instead, because the camera is then all it can turn on (`permission` there). What `kiosk.env`
+  itself has needs none. Without it the
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have
   `needs_permission` in `<key>/attributes` (the missing name, or empty), and the photo folder also

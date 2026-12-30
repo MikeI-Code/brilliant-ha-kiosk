@@ -16,6 +16,9 @@ from tests.test_kiosk_overrides import _setup_tool, mqtt_mod  # noqa: F401  (fix
 # (entity, what it needs to be set at all, what takes a permission, the permission, the way back)
 GUARDED = [
     ("capture_video", "KIOSK_CAPTURE=1\n", "ON", "ALLOW_CAMERA", "OFF"),
+    ("kiosk_voice", "", "ON", "ALLOW_MIC", "OFF"),
+    ("intercom_mic", "KIOSK_INTERCOM=1\n", "ON", "ALLOW_MIC", "OFF"),
+    ("kiosk_capture", "", "ON", "ALLOW_MIC", "OFF"),
     ("ha_photo_folder", "HA_PHOTO_FOLDER=Kitchen\n", "Office", "ALLOW_ANY_PHOTO_FOLDER", "Kitchen"),
 ]
 
@@ -71,6 +74,8 @@ def test_a_permission_that_came_over_mqtt_is_none(
 def test_only_a_plain_yes_is_one(panel: Any, word: str) -> None:
     for var, value, permission in (
         ("CAPTURE_VIDEO", "1", "ALLOW_CAMERA"),
+        ("KIOSK_VOICE", "1", "ALLOW_MIC"),
+        ("INTERCOM_MIC", "1", "ALLOW_MIC"),
         ("HA_PHOTO_FOLDER", "Office", "ALLOW_ANY_PHOTO_FOLDER"),
     ):
         base = {permission: word, "HA_PHOTO_FOLDER": "Kitchen"}
@@ -78,19 +83,60 @@ def test_only_a_plain_yes_is_one(panel: Any, word: str) -> None:
         assert panel.mod.common.may_set({**base, permission: " Yes "}, var, value)
 
 
-def test_what_the_panels_own_file_turns_on_needs_no_permission(panel: Any) -> None:
-    panel.kiosk_env.write_text("KIOSK_CAPTURE=1\nCAPTURE_VIDEO=1\n")
+@pytest.mark.parametrize("key", ["capture_video", "kiosk_voice", "intercom_mic", "kiosk_capture"])
+def test_what_the_panels_own_file_turns_on_needs_no_permission(panel: Any, key: str) -> None:
+    panel.kiosk_env.write_text(
+        "KIOSK_CAPTURE=1\nCAPTURE_VIDEO=1\nKIOSK_VOICE=1\nKIOSK_INTERCOM=1\nINTERCOM_MIC=1\n"
+    )
+    assert _state(panel, key) == "ON"
     for payload in ("OFF", "ON"):
-        _send(panel, "capture_video", payload)
+        _send(panel, key, payload)
         assert _change(panel)[0] == "applied"
-        assert _state(panel, "capture_video") == payload
+        assert _state(panel, key) == payload
 
 
 def test_a_setting_without_a_permission_is_anyones_to_set(panel: Any) -> None:
     common = panel.mod.common
     assert common.may_set({}, "DAY_LEVEL", "9")
-    assert common.may_set({"ALLOW_CAMERA": "0"}, "KIOSK_CAPTURE", "1")
+    assert common.may_set(
+        {"ALLOW_MIC": "0"}, "KIOSK_INTERCOM", "1"
+    )  # it only listens to other panels
     assert common.with_overrides({"A": "1"}, {"A": "2", "CAPTURE_VIDEO": "1"}) == {"A": "2"}
+
+
+@pytest.mark.parametrize("word", ["0", "off", "no", "", "locked", "maybe"])
+def test_capture_takes_the_microphones_permission(panel: Any, word: str) -> None:
+    """It records sound as soon as it is on, with or without its camera."""
+    common = panel.mod.common
+    base = {"ALLOW_MIC": word} if word else {}
+    locked = common.denied(word)
+    assert common.permission(base, "KIOSK_CAPTURE") == ("ALLOW_CAMERA" if locked else "ALLOW_MIC")
+    assert not common.may_set(base, "KIOSK_CAPTURE", "1")
+    assert not common.may_set({**base, "CAPTURE_VIDEO": "1"}, "KIOSK_CAPTURE", "1")
+    assert common.may_set(base, "KIOSK_CAPTURE", "0")
+    assert common.may_set({**base, "KIOSK_CAPTURE": "1"}, "KIOSK_CAPTURE", "1")
+
+
+def test_with_the_microphone_locked_capture_takes_the_cameras_permission(panel: Any) -> None:
+    """Capture then has only the camera to turn on, and ALLOW_MIC cannot lock and say yes at once."""
+    panel.kiosk_env.write_text("ALLOW_MIC=0\nCAPTURE_VIDEO=1\n")
+    panel._poll_settings()
+    assert json.loads(panel.last["kiosk_capture/attributes"])["needs_permission"] == "ALLOW_CAMERA"
+    _send(panel, "kiosk_capture", "ON")
+    assert _change(panel) == ("refused", "kiosk_capture", "not_allowed_on_this_panel")
+    assert (_state(panel, "kiosk_capture"), _overrides(panel), panel.mod.restarts) == (
+        "OFF",
+        {},
+        [],
+    )
+    panel.kiosk_env.write_text("ALLOW_MIC=0\nCAPTURE_VIDEO=1\nALLOW_CAMERA=1\n")
+    _send(panel, "kiosk_capture", "ON")
+    assert _change(panel) == ("applied", "kiosk_capture", None)
+    assert _state(panel, "kiosk_capture") == "ON"
+    assert json.loads(panel.last["kiosk_capture/attributes"])["needs_permission"] == ""
+    panel.kiosk_env.write_text("ALLOW_MIC=0\nALLOW_CAMERA=0\nCAPTURE_VIDEO=1\n")  # both locked
+    panel._poll_settings()
+    assert json.loads(panel.last["kiosk_capture/attributes"])["needs_permission"] == ""
 
 
 @pytest.mark.parametrize(
@@ -138,6 +184,31 @@ def test_a_locked_camera_is_not_one_that_lacks_a_permission(panel: Any) -> None:
     assert json.loads(panel.last["capture_video/attributes"])["needs_permission"] == ""
     _send(panel, "capture_video", "ON")
     assert _change(panel) == ("refused", "capture_video", "locked_by_allow_camera")
+
+
+@pytest.mark.parametrize("key", ["kiosk_voice", "intercom_mic"])
+def test_a_locked_microphone_is_not_one_that_lacks_a_permission(panel: Any, key: str) -> None:
+    panel.kiosk_env.write_text("KIOSK_INTERCOM=1\nALLOW_MIC=0\n")
+    panel._poll_settings()
+    assert json.loads(panel.last[f"{key}/attributes"])["needs_permission"] == ""
+    _send(panel, key, "ON")
+    assert _change(panel) == ("refused", key, "locked_by_allow_mic")
+
+
+def test_a_microphone_that_was_never_allowed_is_dropped_when_the_kiosk_starts(
+    panel: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    over = 'KIOSK_VOICE="1"\nINTERCOM_MIC="1"\nKIOSK_CAPTURE="1"\nKIOSK_INTERCOM="1"\n'
+    file = Path(panel.mod.OVERRIDES)
+    file.write_text(over)
+    panel.kiosk_env.write_text("KIOSK_VOICE=1\n")  # its own stays, and so does what needs none
+    panel.mod.drop_not_allowed()
+    assert _overrides(panel) == {"KIOSK_VOICE": "1", "KIOSK_INTERCOM": "1"}
+    assert "INTERCOM_MIC, KIOSK_CAPTURE: set from Home Assistant" in capsys.readouterr().out
+    file.write_text(over)
+    panel.kiosk_env.write_text("ALLOW_MIC=1\n")
+    panel.mod.drop_not_allowed()
+    assert len(_overrides(panel)) == 4
 
 
 def test_what_was_never_allowed_is_dropped_when_the_kiosk_starts(
