@@ -5,6 +5,7 @@
 - `CAMERA_LOCKS`, `CAMERA_POPUP` and `CAMERA_POPUP_PAUSE` are known settings: Home Assistant locks on the
   camera pop-up, and sensors that open it.
 - `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
+- `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB`, and `CAPTURE_HIDE_TAB` are accepted: tabs that a panel leaves out.
 - Every key in the panel's `overrides.env` is now treated as a runtime override: `get_settings`
   and `poll` show it, and `set_env` purges it when that key is set. Before, only the keys
   listed in `OVERRIDE_KEYS` were, so a setting changed from Home Assistant over MQTT, such as

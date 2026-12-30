@@ -26,11 +26,36 @@ Window {
     property bool securityEnabled: false
     readonly property bool securityAllowed: !/^\s*SECURITY_TAB\s*=\s*"?(0|off|false|no)/mi.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))
     Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && win.securityAllowed) win.securityEnabled = true; } }
-    readonly property int securityIndex: securityEnabled ? (layout.pages || []).length : -1
+    readonly property int securityIndex: tabAt("security")
+    readonly property var securityTab: ({ type: "security", title: "Security", icon: "shield-home" })
+    readonly property var captureTab: ({ type: "capture", title: "Capture", icon: "microphone" })
     readonly property var allPages: (layout.pages || [])
-        .concat(securityEnabled ? [{ type: "security", title: "Security", icon: "shield-home" }] : [])
-        .concat(captureEnabled ? [{ type: "capture", title: "Capture", icon: "microphone" }] : [])
-    readonly property int captureIndex: captureEnabled ? (layout.pages || []).length + (securityEnabled ? 1 : 0) : -1
+        .concat(securityEnabled ? [securityTab] : [])
+        .concat(captureEnabled ? [captureTab] : [])
+        .filter(function (p) { return win.hiddenTabs.indexOf(LovelaceLayout.tabKind(p)) < 0; })
+    readonly property int captureIndex: tabAt("capture")
+    function tabAt(type) {
+        return (allPages || []).findIndex(function (p) { return p.type === type; });
+    }
+
+    // MUSIC_HIDE_TAB, CAMERA_HIDE_TAB, SECURITY_HIDE_TAB, CAPTURE_HIDE_TAB (1 = no such tab, and its page
+    // is not made). Read with TEXT_SCALE below, so a change needs no restart.
+    property var hiddenTabs: []
+    readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
+    function readHidden() {
+        var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
+        hideTabs(["music", "camera", "security", "capture"].filter(function (kind) {
+            var re = new RegExp("^[ \\t]*" + kind.toUpperCase() + "_HIDE_TAB[ \\t]*=.*$", "gm");   // the last line counts
+            return /=\s*["']?1["']?\s*$/.test((over.match(re) || env.match(re) || [""]).pop());
+        }));
+    }
+    // The page that is open stays open. Where it is the one that goes, Home (the first tab) opens.
+    function hideTabs(kinds) {
+        if (kinds.join() === hiddenTabs.join()) return;
+        var open = allPages[current];
+        hiddenTabs = kinds;              // makes allPages anew, and the list of pages goes to its first
+        current = Math.max(0, allPages.indexOf(open));
+    }
     Connections { target: Panel; function onShowSecurity() { if (win.securityIndex >= 0) win.current = win.securityIndex; } }
     property double captureProbeStart: 0
     function captureStatus(cb) {
@@ -60,7 +85,7 @@ Window {
     // while on screen, so this light 3 s check runs only while awake and on another tab).
     Timer {
         interval: 3000; repeat: true
-        running: win.captureEnabled && win.displayState === "awake" && win.current !== win.captureIndex
+        running: win.captureIndex >= 0 && win.displayState === "awake" && win.current !== win.captureIndex
         onTriggered: win.captureStatus(function (s) {
             if (!s || s.state !== "recording" || s.source !== "ha") return;
             win.current = win.captureIndex; idleHome.restart();
@@ -79,7 +104,7 @@ Window {
         if (!l.pages || l.pages.length === 0) return false;
         Ha.want(txt);                    // before what shows them is made
         layoutJson = txt; layout = l;
-        if (current >= l.pages.length + (captureEnabled ? 1 : 0)) current = 0;
+        if (current >= allPages.length) current = 0;
         console.log("native: layout from " + from + ", " + l.pages.length + " pages");
         return true;
     }
@@ -109,6 +134,7 @@ Window {
         Theme.u = Math.max(1, Math.min(width, height) / 360);
         var m = /^\s*LAYOUT_DASHBOARD\s*=\s*"?([A-Za-z0-9_-]+)/m.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
         layoutDashboard = m ? m[1] : "";
+        readHidden();                    // before the pages are made
         if (!(layoutDashboard && setLayout(Ha.readFile(cachePath), "cache")))
             setLayout(Ha.readUrl(Qt.resolvedUrl("layout.json")), "layout.json");
         console.log("native: u=" + Theme.u + (layoutDashboard ? ", layout dashboard: " + layoutDashboard : ""));
@@ -166,6 +192,7 @@ Window {
     // Re-read so a change from HA applies without restarting the UI.
     Timer { interval: 5000; running: !pages.moving; repeat: true; triggeredOnStart: true
         onTriggered: {
+            win.readHidden();
             var re = /^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m, v = 1;
             var m = re.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || re.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
             if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
@@ -225,13 +252,15 @@ Window {
         anchors.centerIn: pages
         width: parent.width - 48 * Theme.u
         spacing: 10 * Theme.u
-        visible: (win.layout.pages || []).length === 0
+        visible: (win.layout.pages || []).length === 0 || win.allHidden
         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 48; name: "view-dashboard-outline"; color: Theme.textDim }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 18; font.weight: Font.DemiBold
-                text: win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
+                text: win.allHidden ? "Every tab is hidden"
+                    : win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
                                           : "No dashboard set up" }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; size: 13; color: Theme.textDim
-                text: win.layoutDashboard
+                text: win.allHidden ? "Turn one back on with this panel's switches in Home Assistant, or in its kiosk.env."
+                    : win.layoutDashboard
                       ? (Ha.connected ? "Add cards to it in Home Assistant; this panel updates when you save."
                                       : "Waiting for Home Assistant at " + (Ha.baseUrl || "(no HA_URL)") + ".")
                       : "Set LAYOUT_DASHBOARD in kiosk.env to a Home Assistant dashboard, or add a layout.json." }
@@ -436,7 +465,10 @@ Window {
         MouseArea { anchors.fill: parent }
     }
     // After waking from night/dim, go back to Home.
-    onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
+    onCurrentChanged: {
+        if (current > 0 && current >= allPages.length) current = 0;     // page:<n> of a tab that is hidden now
+        else if (pages.currentIndex !== current) pages.currentIndex = current;
+    }
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
         if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }

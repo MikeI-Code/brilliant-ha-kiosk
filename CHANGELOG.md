@@ -18,6 +18,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   or with `CAMERA_WIFI_FIRST=1`.
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
+- **Hide tabs you don't use on a panel**: the Music, Cameras, Security, or Capture tab, each with a switch of the panel in Home Assistant or in `kiosk.env` (`MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB`, `CAPTURE_HIDE_TAB`). The screen follows within a few seconds, without a restart. Without the Capture tab the panel records nothing, also not for Home Assistant.
 - **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
   Unlocking takes two taps, and view-only panels don't show them
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).

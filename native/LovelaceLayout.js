@@ -122,6 +122,16 @@ function itemsOf(card) {
     return [it];
 }
 
+// Which of the tabs that a setting can hide a page is ("music", "camera", "security", "capture"), else "".
+// The Cameras tab is a view with that URL, or a page that shows cameras and nothing else.
+function tabKind(page) {
+    if (page.type === "music" || page.type === "sonos") return "music";
+    if (page.type) return page.type;
+    var items = [];
+    (page.sections || []).forEach(function (s) { items = items.concat(s.type === "hero" ? s : s.items || []); });
+    return items.length > 0 && items.every(function (it) { return it.type === "camera"; }) ? "camera" : "";
+}
+
 // Lovelace config -> { weather, insideTemp, pages: [...] }. nameOf(entity) gives HA friendly names.
 function convert(config, nameOf) {
     var layout = { weather: "", insideTemp: "", pages: [], source: "ha" };
@@ -146,6 +156,7 @@ function convert(config, nameOf) {
             return;
         }
 
+        if (vpath === "cameras" || vpath === "camera") page.type = "camera";     // a page like any other, but see tabKind
         page.sections = [];
         groups.forEach(function (g) {
             var items = [];

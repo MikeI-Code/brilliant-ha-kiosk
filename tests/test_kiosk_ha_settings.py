@@ -43,9 +43,10 @@ OFFICE = {
     "gangbox_peripheral_1": {**DIMMER, "display_name": "Office"},
 }
 # Never to be set from Home Assistant: connection, secrets, who may reach the panel, the locks.
+# (SECURITY_HIDE_TAB may: it only takes the tab away, and brings back none that SECURITY_TAB=0 hides.)
 NEVER = re.compile(
     r"HA_URL|TOKEN|MQTT_.*|KIOSK_MQTT|TZ|TZ_LOCAL|ALLOW_.*|.*_ALLOW|.*_PORT|.*_BIND|PANEL_GROUP"
-    r"|SECURITY_.*|.*_DIRS?|TOUCH_DEVICE"
+    r"|SECURITY_(?!HIDE_TAB$).*|.*_DIRS?|TOUCH_DEVICE"
 )
 needs_node = pytest.mark.skipif(NODE_JS is None, reason="node is not installed")
 
@@ -204,6 +205,10 @@ UNSET = {
     "light_sensor": "",
     "text_scale": "1.0",
     "tab_labels": "auto",
+    "music_hide_tab": "OFF",
+    "camera_hide_tab": "OFF",
+    "security_hide_tab": "OFF",
+    "capture_hide_tab": "OFF",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
     "dim_level": "4",
@@ -235,6 +240,10 @@ RUNS = {
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
     "text_scale": [DISPLAY],
     "tab_labels": [DISPLAY],
+    "music_hide_tab": [],  # the UI reads these every 5 seconds
+    "camera_hide_tab": [],
+    "security_hide_tab": [],
+    "capture_hide_tab": off("capture"),  # KIOSK_CAPTURE is not on
     "idle_dim_secs": [DISPLAY],
     "night_wake_secs": [DISPLAY],
     "dim_level": [DISPLAY],
@@ -976,7 +985,7 @@ def test_several_settings_are_written_together_or_not_at_all(
 @pytest.mark.parametrize(
     ("filename", "keys"),
     [
-        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO"),
+        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO CAPTURE_HIDE_TAB"),
         ("ha-kiosk-voice.py", "KIOSK_VOICE"),
         ("ha-kiosk-intercom.py", "KIOSK_INTERCOM INTERCOM_MIC"),
     ],

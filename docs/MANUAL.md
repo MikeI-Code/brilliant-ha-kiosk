@@ -273,6 +273,7 @@ so they have no effect with the kiosk installed.
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
+| **Disable Music tab**, **Disable Cameras tab**, **Disable Security tab**, **Disable Capture tab** | `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB`, and `CAPTURE_HIDE_TAB`: take that tab off the panel's screen (section 4, *Hiding tabs*). **Disable Capture tab** also restarts the capture service |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
@@ -927,6 +928,28 @@ Every Material Design icon (`mdi:…`) from HA's icon picker works.
 behind a Universal Devices eisy/Polisy/ISY hub appear as normal entities once Home Assistant's
 *Universal Devices ISY/IoX* integration is added (section 2.8), and their scenes work well as tiles.
 
+### Hiding tabs
+
+All panels build their tabs from the same dashboard. A panel that does not need one of these tabs can
+leave it out, with a switch of its Home Assistant device or in its own `kiosk.env`:
+
+| Switch | Setting | What goes, and what stays |
+|---|---|---|
+| **Disable Music tab** | `MUSIC_HIDE_TAB=1` | The view with the URL `music` or `sonos`. Media tiles on other tabs stay |
+| **Disable Cameras tab** | `CAMERA_HIDE_TAB=1` | A view with the URL `cameras` or `camera`, and every view that has cameras on it and nothing else. Camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
+| **Disable Security tab** | `SECURITY_HIDE_TAB=1` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. The switch cannot bring back a tab that `SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides |
+| **Disable Capture tab** | `CAPTURE_HIDE_TAB=1` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
+
+The screen follows within a few seconds, without a restart, and the page of a hidden tab is not
+loaded. If the tab that is open gets hidden, Home (the first tab) opens; any
+other tab stays open. If every tab is hidden, the screen says so and how to turn one back on. `page:<n>`
+in a gesture counts the tabs that are shown, so check those after hiding one; a number with no tab
+opens Home.
+
+This tidies the screen. It is not a lock: anyone who can change the panel's device in Home Assistant can
+turn a tab back on. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
+(section 2.13).
+
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
 > `native/layout.example.json`), then re-run `scripts/install.sh`.
 
@@ -1013,7 +1036,7 @@ GESTURE_3_SWIPE_LEFT=page:3
 | Action | Meaning |
 |---|---|
 | `load.toggle`, `load.on`, `load.off` | This switch's wired load |
-| `page:<n>` | Jump to tab *n* (0 = first) |
+| `page:<n>` | Jump to tab *n* (0 = first), counting the tabs that are shown |
 | `<domain>.<service>` | Any HA action with no target, e.g. `script.turn_on` |
 | `<domain>.<service>:<entity_id>` | Any HA action on an entity, e.g. `light.turn_off:all` |
 
@@ -1100,6 +1123,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
+| `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB` | `0` | `1` = no Music, Cameras, or Security tab on this panel (section 4, *Hiding tabs*). Also the panel's **Disable Music tab**, **Disable Cameras tab**, and **Disable Security tab** switches |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
@@ -1211,6 +1235,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 |---|---|---|
 | `KIOSK_CAPTURE` | `0` | `1` = Capture screen and clip API (§2.11) |
 | `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips |
+| `CAPTURE_HIDE_TAB` | `0` | `1` = no Capture tab on the panel, and recordings started by Home Assistant are refused (section 4, *Hiding tabs*) |
 | `CAPTURE_PORT` | `10720` | LAN port serving clips; local control port is this + 1 |
 | `CAPTURE_ALLOW` | host in `HA_URL` | Addresses allowed to download clips |
 | `CAPTURE_BIND` | auto | LAN address the clip server listens on |
@@ -1432,7 +1457,7 @@ file first.
 | **Intercom**: no microphone button | It needs `KIOSK_INTERCOM=1` **and** `INTERCOM_MIC=1` on this panel, and at least one other intercom panel online. `journalctl -u ha-kiosk-intercom` lists `peers: …`. |
 | **Intercom**: the other panel stays silent | Press **Intercom test tone**. The receiving panel's log should show `listening to <room>`; if not, check that both panels reach each other on UDP `INTERCOM_PORT`. Check its speaker volume. |
 | **Capture**: clip URL gives 403 | The downloading host is not in `CAPTURE_ALLOW` (default: the host in `HA_URL`). |
-| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off`. |
+| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off` / `SECURITY_HIDE_TAB=1`. |
 | The stock UI came back after a firmware update | `/var/lib/ha-kiosk/ha-kiosk-setup reapply` on the panel. |
 | Want the stock UI back | `scripts/uninstall.sh panel1` |
 

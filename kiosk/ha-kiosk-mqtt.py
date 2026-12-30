@@ -249,6 +249,21 @@ SETTINGS = (
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
             says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more.")),
+    # Tabs that are not wanted on this panel. The UI reads them every 5 seconds (readHidden in main.qml).
+    _switch("music_hide_tab", "MUSIC_HIDE_TAB", "Disable Music tab", "mdi:tab-remove", (),
+            says=("Takes the Music tab off the panel's screen. What plays still shows on Home, where the "
+                  "dashboard has a tile for it.")),
+    _switch("camera_hide_tab", "CAMERA_HIDE_TAB", "Disable Cameras tab", "mdi:tab-remove", (),
+            says=("Takes the Cameras tab off the panel's screen: a view of the dashboard with the URL cameras, or "
+                  "one with nothing but cameras on it. Doorbell and camera pop-ups stay.")),
+    # Only takes the tab away: SECURITY_TAB=0 and SECURITY_ACCESS, in kiosk.env alone, still count.
+    _switch("security_hide_tab", "SECURITY_HIDE_TAB", "Disable Security tab", "mdi:tab-remove", (),
+            says=("Takes the Security tab off the panel's screen, and with it arming, disarming, and the locks "
+                  "there. The status on Home and the doorbell pop-up stay.")),
+    # The capture service reads it too: without the tab it refuses recordings from Home Assistant.
+    _switch("capture_hide_tab", "CAPTURE_HIDE_TAB", "Disable Capture tab", "mdi:tab-remove", (CAPTURE_UNIT,),
+            says=("Takes the Capture tab off the panel's screen. The panel then records nothing, also not for Home "
+                  "Assistant, because nothing on the screen would show it.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "
