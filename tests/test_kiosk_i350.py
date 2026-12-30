@@ -335,7 +335,8 @@ def _as_javascript_reads_it(code: str) -> str:
 def _decoders() -> dict[str, list[str]]:
     match = re.search(r"readonly property var decoders: \((\{.*?\})\)", DOORBELL, re.S)
     assert match, "decoders table not found"
-    table: dict[str, list[str]] = ast.literal_eval(_as_javascript_reads_it(match.group(1)))
+    code = re.sub(r"\bv4l2Decoder \+ \"", '"<v4l2Decoder>', match.group(1))
+    table: dict[str, list[str]] = ast.literal_eval(_as_javascript_reads_it(code))
     return table
 
 
@@ -362,7 +363,7 @@ def test_the_imx6_pipeline_is_what_it_always_was() -> None:
 def test_the_i350_passes_frames_from_decoder_to_converter_as_dmabufs() -> None:
     """v4l2h264dec only offers NV12_16L32S, which Qt's video sink does not take: without the
     converter the pipeline does not link ("could not link v4l2h264dec0 to qgstvideorenderersink")."""
-    decode = "v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! "
+    decode = "<v4l2Decoder>v4l2convert output-io-mode=dmabuf-import ! "
     assert _pipeline("v4l2", scale=False) == HEAD + decode + "video/x-raw,format=NV12 ! " + SINK
     assert _pipeline("v4l2", scale=True) == (
         HEAD + decode + "video/x-raw,format=NV12,width=720,height=720 ! " + SINK

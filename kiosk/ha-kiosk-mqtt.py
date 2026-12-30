@@ -393,6 +393,11 @@ class KioskMqtt:
                                 ("smart_dim", "Smart dimming", "mdi:brightness-auto")):
             self._cfg("switch", key, {"name": name, "icon": icon, "state_topic": f"{b}/{key}",
                                       "command_topic": f"{b}/{key}/set", "entity_category": "config"})
+        if common.backlight_max(BL) > common.LEVEL_MAX:     # an i350: only there it makes a difference
+            self._cfg("switch", "camera_wifi_first", {
+                "name": "Prioritize Wi-Fi during live video", "icon": "mdi:wifi-arrow-up",
+                "state_topic": f"{b}/camera_wifi_first", "command_topic": f"{b}/camera_wifi_first/set",
+                "entity_category": "config"})
         self._cfg("number", "day_level", {"name": "Day brightness", "icon": "mdi:brightness-7",
                                           "min": 1, "max": 15, "step": 1, "mode": "slider",
                                           "state_topic": f"{b}/day_level",
@@ -489,11 +494,13 @@ class KioskMqtt:
                 key = topic[len(self.base) + 1:-len("/set")]
                 var = {"screensaver": "SCREENSAVER", "night_mode": "NIGHT_MODE",
                        "motion_wake": "MOTION_WAKE", "smart_dim": "SMART_DIM",
-                       "motion_ends_screensaver": "MOTION_ENDS_SCREENSAVER"}.get(key)
+                       "motion_ends_screensaver": "MOTION_ENDS_SCREENSAVER",
+                       "camera_wifi_first": "CAMERA_WIFI_FIRST"}.get(key)
                 if var:
                     on = payload.upper() == "ON"
                     value = ("day" if on else "off") if var == "MOTION_WAKE" else ("1" if on else "0")
-                    set_override(var, value)
+                    # The bridge reads CAMERA_WIFI_FIRST while live video is open: nothing to restart.
+                    set_override(var, value, restart=var != "CAMERA_WIFI_FIRST")
         except Exception as e:
             print(f"mqtt: {topic}: {e}", flush=True)
 
@@ -697,6 +704,8 @@ class KioskMqtt:
         self._pub("smart_dim", "ON" if cfg.get("SMART_DIM", "1") == "1" else "OFF")
         self._pub("motion_ends_screensaver",
                   "ON" if cfg.get("MOTION_ENDS_SCREENSAVER", "0") == "1" else "OFF")
+        if common.backlight_max(BL) > common.LEVEL_MAX:
+            self._pub("camera_wifi_first", "ON" if cfg.get("CAMERA_WIFI_FIRST", "0") == "1" else "OFF")
         self._pub("day_level", cfg.get("DAY_LEVEL", "15"))
         tl = cfg.get("TAB_LABELS", "auto")
         self._pub("tab_labels", tl if tl in TAB_LABELS else "auto")
@@ -718,8 +727,8 @@ def safe_override(var, value):
     )
 
 
-def set_override(var, value):
-    """Persist a runtime setting and restart the display service so it takes effect.
+def set_override(var, value, restart=True):
+    """Persist a runtime setting and restart the display service so it takes effect (unless not `restart`).
 
     An unsafe key or value is refused and logged; unsafe entries already in the file (written by
     hand or by an older version) are dropped on the rewrite instead of being copied over.
@@ -740,4 +749,5 @@ def set_override(var, value):
             f.write(f'{k}="{v}"\n')
     os.replace(OVERRIDES + ".tmp", OVERRIDES)
     print(f"mqtt: {var}={value}", flush=True)
-    subprocess.run(["systemctl", "restart", "ha-kiosk-display"], check=False)
+    if restart:
+        subprocess.run(["systemctl", "restart", "ha-kiosk-display"], check=False)

@@ -380,7 +380,7 @@ DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VO
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT
@@ -461,6 +461,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/backlight` (diagnostic) | kiosk | `backlight` 0-15 | |
 | `sensor/room_light` (%) | kiosk | `room_light` | |
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF` |
+| `switch/camera_wifi_first` (config) | kiosk, only on an i350 | same name, `ON`/`OFF` | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
@@ -517,6 +518,7 @@ The bridge handles these commands by writing `/var/lib/ha-kiosk/overrides.env` a
 | `<base>/motion_wake/set` | `ON`/`OFF` | `MOTION_WAKE="day"`/`"off"` |
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
+| `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/wake/press` | any | none; `ha-kiosk-display.service` gets SIGUSR1 |
 

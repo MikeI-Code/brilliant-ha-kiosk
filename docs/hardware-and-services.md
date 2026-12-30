@@ -49,6 +49,13 @@ The original survey is in [device-survey.md](device-survey.md); measurements are
 
 The kiosk plays live H.264 RTSP the same way (see `native/Doorbell.qml`): 720p at ~10% CPU.
 
+On an i350 panel (GStreamer 1.20.7 with MediaTek's patches):
+
+| Subject | Finding |
+|---|---|
+| Size changes | `v4l2h264dec` stops for good when the size of the picture changes mid-stream: its log says `enter resolution change flow`, then `gst_v4l2_object_get_crop failed`, and its output thread ends with `custom-success`. That is no error to the pipeline, so `rtspsrc` stops reading without a message. Other options of the decoder, and `GST_V4L2_FORCE_DRAIN`, make no difference. Another profile at the same size, and damaged or missing slices, are no problem. `switchbin` with a decoder for each range of heights plays on. `imxvpudec_h264` on an i.MX6 panel plays on by itself through the same changes |
+| Wi-Fi and Bluetooth | They share a chip (MT7663) and the 2.4 GHz antenna. Brilliant's software keeps Bluetooth listening 11.25 of every 22.5 ms. Measured from a wired computer to the panel: 2-16 Mbit/s with that, 25-103 without, and 78 when it listens 10 of every 100 ms (`CAMERA_WIFI_FIRST=1` does that during live video). On an i.MX6 panel it made no clear difference |
+
 ---
 
 ## 2. Motion & Light Sensing

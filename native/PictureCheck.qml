@@ -8,11 +8,11 @@ Item {
     property var cb: null
     property var grab: null              // keeps the copy alive until it has been read
 
-    // cb(ready) is called once; false when the item can't be copied.
+    // cb(ready) is called once; null when the item can't be copied.
     function check(item, done) {
         cb = done;
         if (!canvas.available || !item || !item.grabToImage(function (r) { pc.grab = r; canvas.loadImage(r.url); if (canvas.isImageLoaded(r.url)) pc.read(); }, Qt.size(16, 16)))
-            finish(false);
+            finish(null);
     }
     function finish(ready) { var f = cb; cb = null; if (f) f(ready); }
     function read() {

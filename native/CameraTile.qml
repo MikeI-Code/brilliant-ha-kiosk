@@ -13,9 +13,10 @@ Tile {
     readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0) : ""
     onTapped: Panel.showCamera(entity, name)
 
-    // Refresh every 20 s, only while this tile is actually on screen.
+    // Refresh every 20 s, only while this tile is actually on screen. Under the full-screen view the
+    // network is for the live video alone: it can be too slow for both.
     // Cameras that need a running stream for stills: keep it warm and refresh faster.
-    Timer { interval: t.warm ? 8000 : 20000; repeat: true; running: t.visible && t.pic !== ""
+    Timer { interval: t.warm ? 8000 : 20000; repeat: true; running: t.visible && !Panel.cameraOpen && t.pic !== ""
             onTriggered: { Ha.keepWarm(t.entity); t.tick++ } }
 
     Rectangle {
@@ -29,7 +30,7 @@ Tile {
             sourceSize.width: width
             source: t.pic && t.visible ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
             visible: status === Image.Ready
-            onStatusChanged: if (status === Image.Error) { t.warm = true; Ha.stillFailed(t.entity) }
+            onStatusChanged: if (status === Image.Error) { t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity) }
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
         Rectangle {                     // age of an old still (solid, no translucency)
