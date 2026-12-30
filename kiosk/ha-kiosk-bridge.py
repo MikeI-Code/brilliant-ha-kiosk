@@ -91,16 +91,19 @@ class LoadControl:
     def mesh(self):
         """Brilliant's Smart Dimmers and Smart Plugs. They belong to no panel:
         every panel reaches them over Bluetooth mesh. {id: {variable: value}} of those that can be
-        switched, with "is_plug" added. Read-only: nothing is sent to the devices."""
+        switched, with "is_plug" added. None when the bus has no mesh device to read: that is not
+        the same as a mesh device that lists none. Read-only: nothing is sent to the devices."""
         dev = self.device(MESH_DEVICE)
+        if dev is None:
+            return None
         found = {name: {**{k: x.value for k, x in (p.variables or {}).items()},
                         "is_plug": p.peripheral_type == SMART_PLUG}
-                 for name, p in ((dev.peripherals if dev else None) or {}).items() if p}
+                 for name, p in (dev.peripherals or {}).items() if p}
         return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
 
     def apply_mesh(self, req, switch):
         """Switch or dim one of them (its id), with the requests apply() takes."""
-        v = self.mesh()[switch]
+        v = (self.mesh() or {})[switch]
         top = common.mesh_level_max(v)
         cur = {"on": v["on"] == "1", "brightness": round(100 * int(v.get("intensity") or 0) / top),
                "has_level": "intensity" in v, "max_level": top}

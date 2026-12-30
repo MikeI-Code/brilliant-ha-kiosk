@@ -105,6 +105,7 @@ MESH_REFRESH = 600      # s after which the serving panel says again what there 
 MESH_BEAT = 5           # s between a panel's words that it still offers to serve them
 MESH_STALE = 20         # s without that word after which its offer does not count any more
 MESH_GONE = 30          # good looks in a row a device is missing from before it is taken away
+MESH_NONE = 600         # s the bus must list none at all before those that were served are taken away
 MESH_OFF = {"off", "0", "false", "no"}      # what MESH_LIGHTS says to keep a panel out of it
 MESH_ADDED = "/var/lib/ha-kiosk/mesh-added"     # the ids of the devices that were added, one a line
 MESH_MOST = 256         # at most this many are remembered as added
@@ -1236,6 +1237,8 @@ class KioskMqtt:
     mesh_wait = 0.0          # a panel that cannot read them looks again at this time, not every second
     mesh_said = None         # {id or id/added: what was last published}; not in self.last, which is _poll_loop's
     mesh_added = None        # the ids of those that were added (read from MESH_ADDED at first use)
+    mesh_left = None         # what it served when a look showed none at all: {id: (name, kind, added)}
+    mesh_left_since = 0.0    # since when the bus lists none and no other panel offers to serve them
     peers_online = None      # {panel: connected?}, as the panels' availability says
     peers_offer = None       # {panel: when its offer was last heard}
 
@@ -1347,6 +1350,31 @@ class KioskMqtt:
         except Exception as e:  # noqa: BLE001 - the next look may go well
             print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
 
+    def _mesh_none(self, now, others, empty):
+        """A look that showed no device. `empty`: the bus was read and its mesh device lists none.
+        A home looks like that after its last one was removed in Brilliant's app, and a bus may
+        look like that for a moment. So the panel steps back as for any failed look, remembers
+        what it served, and takes that out of Home Assistant only when the bus has listed none for
+        MESH_NONE seconds on end and no other panel offered to serve them in that time: a panel
+        that offers can read them. A look that could not read the bus says nothing either way, so
+        the time starts anew. Their "Add" switches' words stay, as for one device that was removed."""
+        if self.mesh_fails >= MESH_FAILS:
+            if self.mesh and self.mesh_left is None:
+                self.mesh_left, self.mesh_left_since = dict(self.mesh), now
+            self._mesh_offer(False, now)
+            self._mesh_leave(others)
+            self.mesh_wait = now + MESH_STALE
+        if others or not empty:
+            self.mesh_left_since = now
+        if self.mesh_left and now - self.mesh_left_since >= MESH_NONE:
+            for i, (_name, kind, picked) in self.mesh_left.items():
+                self.c.publish(self._mesh_topic(i, "add"), "", retain=True)
+                if picked:
+                    self.c.publish(self._mesh_topic(i, kind), "", retain=True)
+            print(f"mqtt: Smart Dimmers and Smart Plugs: none left, {len(self.mesh_left)} taken out"
+                  " of Home Assistant", flush=True)
+            self.mesh_left = None
+
     def _poll_mesh(self):
         now = time.monotonic()
         if now - self.mesh_connected < MESH_SETTLE:
@@ -1355,6 +1383,7 @@ class KioskMqtt:
         if not self._mesh_wanted():
             self._mesh_offer(False, now)
             self._mesh_leave(others)
+            self.mesh_left = None
             return
         if self.mesh_offered and not serving:
             self._mesh_offer(True, now)     # still there, should the serving panel go
@@ -1362,25 +1391,30 @@ class KioskMqtt:
             return
         if not self.mesh_offered and now < self.mesh_wait:
             return
+        seen = None
         try:
-            found = mesh_switches(self.control.mesh())
+            seen = self.control.mesh()      # None: the bus has no mesh device to read
+            found = mesh_switches(seen or {})
             if not found:
-                raise LookupError("none found")     # the bus has none to show just now: not "all were removed"
+                # The bus has none to show just now: not "all were removed", unless it goes on (_mesh_none)
+                raise LookupError("none found")
         except Exception as e:  # noqa: BLE001 - after MESH_FAILS another panel gets the turn
             # Said once. A home without any stays quiet.
             if not self.mesh_fails and (self.mesh_offered or not isinstance(e, LookupError)):
                 print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
             self.mesh_fails += 1
-            if self.mesh_fails >= MESH_FAILS:
-                self._mesh_offer(False, now)
-                self._mesh_leave(others)
-                self.mesh_wait = now + MESH_STALE
+            self._mesh_none(now, others, seen is not None and isinstance(e, LookupError))
             return
         self.mesh_fails = 0
         offered = self.mesh_offered
         self._mesh_offer(True, now)
         if not offered:                 # it reads them: in line, and it serves from the next look on if it is its turn
             return
+        if self.mesh_left:
+            # It serves again after a time with none to see. Those it served before and does not
+            # find now are counted as missing from here on, and go after MESH_GONE looks.
+            self.mesh = {**self.mesh_left, **self.mesh}
+            self.mesh_left, self.mesh_again = None, 0.0     # and all of it is said again
         # One that a look does not show stays for MESH_GONE looks: only then was it taken out of the home.
         missed = self.mesh_missed if self.mesh_missed is not None else {}
         for i in set(self.mesh) - set(found):
@@ -1482,6 +1516,7 @@ class KioskMqtt:
         # what was added, commands.
         self.peers_online, self.peers_offer = {}, {}
         self.mesh, self.mesh_missed, self.mesh_offered = {}, None, False
+        self.mesh_left_since = time.monotonic()         # nothing was heard of the others meanwhile
         client.publish(f"{self.mroot}/offers/{self.node}", "", retain=True)
         self._mesh_serving(False)
         if self._mesh_wanted():

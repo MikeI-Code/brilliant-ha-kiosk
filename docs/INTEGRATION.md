@@ -508,6 +508,14 @@ the panel that serves it is connected and that panel's retained `<base>/mesh_ser
 serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
 the discovery anew, with its own availability topics.
 
+A device that the serving panel no longer finds, while it still finds another, is withdrawn after
+30 looks in a row (an empty discovery config for its "Add" switch and its light or outlet). When
+`ble_mesh` lists none at all, the panel withdraws its offer as above, remembers what it served,
+and withdraws those entities once `ble_mesh` has listed none for 600 s on end with no other panel
+offering in that time. A look that cannot read `ble_mesh` starts that time anew. This is kept in
+memory only: a bridge that restarts meanwhile leaves the entities in place, unavailable. The
+retained `mesh/<id>/added` stays, so a device that is set up again is still added.
+
 What was added is the retained `mesh/<id>/added`, which only the serving panel writes. The other
 panels follow it, and each keeps the ids in `/var/lib/ha-kiosk/mesh-added`. A panel that starts to
 serve uses what the broker kept and, for a broker that kept nothing, its own file. These discovery

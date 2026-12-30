@@ -366,7 +366,11 @@ Smart Switches**:
 - Your choices are kept on the MQTT broker for the whole home, and each panel keeps a copy.
 - Without Home Assistant: publish `ON` or `OFF` to `<MQTT_BASE>/mesh/<id>/added/set`. The retained
   `<MQTT_BASE>/mesh/<id>/added` topics show what was found.
-- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds.
+- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds. The last
+  one in the home takes about 10 minutes, and shows as unavailable until then: an empty list can
+  also mean that the panel has nothing to show for a moment. If the kiosk on the serving panel
+  restarts in that time, the entities stay. Delete the **Brilliant Smart Switches** device in Home
+  Assistant then.
 - `MESH_LIGHTS=off` in a panel's `kiosk.env` keeps that panel out of it, for example one that is
   too far from the devices. With `KIOSK_MQTT=kiosk`, a panel takes no part: brilliant-mqtt
   publishes these devices itself.
