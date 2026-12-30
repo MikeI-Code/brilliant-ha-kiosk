@@ -294,6 +294,7 @@ so they have no effect with the kiosk installed.
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
+| **Lights gestures** | `GESTURE_LIGHTS`: the lights that a two-finger tap switches and a two-finger slide dims (section 5), as a comma-separated list of up to eight light entities, without spaces. They can be lights wired to this panel or any other Home Assistant light. Empty = the lights wired to the panel. Changing it restarts the panel's UI |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
@@ -1063,19 +1064,39 @@ panel's own wired load **directly**: about 0.1 s per change, with no Home Assist
 It listens on `127.0.0.1:8765` only. A request that changes something needs the header `X-Kiosk: 1`.
 
 Set `LOAD_ENTITY` to the HA entity of that load (section 2.5). Tiles for it then use local control
-and show **"this switch"**.
+and show **"this switch"**. On a panel with several wired loads, `LOAD_ENTITIES` names the HA light
+of each, in gang order (`LOAD_ENTITIES=light.back_steps,light.office_ceiling`; an empty entry skips
+a gang), and the tiles for all of them use local control.
 
 **Gestures** work anywhere on the screen (it tracks up to 10 fingers):
 
 | Gesture | Default action |
 |---|---|
-| **Two fingers up / down** | Dim this switch's light, with a live percentage on screen |
-| **Two-finger tap** | Toggle this switch's light (`GESTURE_2_TAP=load.toggle`) |
+| **Two fingers up / down** | Dim the gesture lights, with a live percentage on screen |
+| **Two-finger tap** | Toggle the gesture lights (`GESTURE_2_TAP=load.toggle`) |
 | **Three fingers up / down** | Volume of the room's Sonos speakers (`ROOM_SPEAKERS`). Each speaker moves by the same amount, keeping their balance. |
 | Three-finger tap, two/three-finger swipes left or right | Unassigned; set your own |
 
 While two or more fingers are down, taps, brightness bars and scrolling ignore the touch, so a
 gesture never presses the tile under your fingers.
+
+**The gesture lights** are this switch's light unless you choose others. `GESTURE_LIGHTS` (or
+**Lights gestures** in Home Assistant, section 2.7) takes up to eight lights, such as the ceiling
+light and a lamp (`GESTURE_LIGHTS=light.office_ceiling,light.desk_lamp`). A light that `LOAD_ENTITY`
+or `LOAD_ENTITIES` names as wired to this panel is switched locally, and any other light through
+Home Assistant. Left empty, the gestures are about every load in `LOAD_ENTITIES`, and without that
+about the panel's own load.
+
+- **Dimming** moves every light by the same amount from where it was, so they keep their balance.
+  The percentage on screen is that of the brightest one. A light that reaches the bottom is
+  switched off.
+- **A tap** switches all of them off when any is on, and all of them on when none is.
+- **A light that can't be reached** (unavailable, or Home Assistant is away) is left out, and the
+  others still work. With none left, two fingers up or down do nothing.
+- **A light that can't dim** counts as fully on. It is switched on as soon as the slide brings it
+  above zero, and off when the slide reaches the bottom.
+- Wired lights are sent a new level every 150 ms. When one of the lights goes through Home
+  Assistant, all of them get it every 300 ms.
 
 **Custom gestures**: add lines like these to `kiosk.env` (or a panel's `.kiosk.env`):
 
@@ -1088,7 +1109,7 @@ GESTURE_3_SWIPE_LEFT=page:3
 
 | Action | Meaning |
 |---|---|
-| `load.toggle`, `load.on`, `load.off` | This switch's wired load |
+| `load.toggle`, `load.on`, `load.off` | The gesture lights: this switch's wired load unless `GESTURE_LIGHTS` or `LOAD_ENTITIES` is set |
 | `page:<n>` | Jump to tab *n* (0 = first) |
 | `<domain>.<service>` | Any HA action with no target, e.g. `script.turn_on` |
 | `<domain>.<service>:<entity_id>` | Any HA action on an entity, e.g. `light.turn_off:all` |
@@ -1373,6 +1394,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | Setting | Default | Meaning |
 |---|---|---|
 | `LOAD_ENTITY` | — | HA entity of the panel's own wired load (local control + gestures) |
+| `LOAD_ENTITIES` | — | On a panel with several wired loads: the HA light of each, comma-separated in gang order (an empty entry skips one). Tiles for all of them use local control, and the gestures act on all of them unless `GESTURE_LIGHTS` names others |
+| `GESTURE_LIGHTS` | — | Lights the two-finger tap and dim act on, comma-separated, up to eight: wired loads of this panel or any other Home Assistant light. Empty = every load in `LOAD_ENTITIES`, else the panel's own load |
 | `ROOM_SPEAKERS` | — | Comma-separated Sonos `media_player`s for three-finger volume |
 | `GESTURE_2_TAP` | `load.toggle` | Two-finger tap |
 | `GESTURE_3_TAP` | — | Three-finger tap |

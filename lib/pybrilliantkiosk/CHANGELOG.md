@@ -31,6 +31,7 @@
 - `LOAD_POLL_SECS` is a known setting: seconds between fallback polls of the wired loads.
 - `BRILLIANT_LOCKS` is a known setting: `0` turns the check for Brilliant's lock integration off.
 - `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
+- `LOAD_ENTITIES` and `GESTURE_LIGHTS` are known settings: the Home Assistant light of each wired load, and the lights the two-finger gestures control.
 
 ## 0.1.11
 

@@ -405,7 +405,7 @@ Window {
     // Multi-touch gestures (see Panel.qml for the settings). Five passive PointHandlers each follow
     // one finger without taking the touch away from the tiles underneath; while 2+ fingers are down,
     // Panel.multi is set so tiles/bars/scrolling ignore the touch.
-    //   2 fingers up/down: dim this panel's load (live), unless GESTURE_2_SWIPE_UP/DOWN are set
+    //   2 fingers up/down: dim the gesture lights (live), unless GESTURE_2_SWIPE_UP/DOWN are set
     //   3 fingers up/down: volume of this room's speakers (ROOM_SPEAKERS), unless GESTURE_3_SWIPE_UP/DOWN are set
     //   N-finger tap / swipe: GESTURE_<N>_TAP, GESTURE_<N>_SWIPE_<LEFT|RIGHT|UP|DOWN>
     Item {
@@ -426,8 +426,7 @@ Window {
         property real sent: -1
         property string toast: ""
         readonly property var handlers: [p1, p2, p3, p4, p5]
-        readonly property bool dimGesture: Panel.available
-            && !Panel.gestures.GESTURE_2_SWIPE_UP && !Panel.gestures.GESTURE_2_SWIPE_DOWN
+        readonly property bool dimGesture: !Panel.gestures.GESTURE_2_SWIPE_UP && !Panel.gestures.GESTURE_2_SWIPE_DOWN
         readonly property bool volumeGesture: Panel.speakers.length > 0
             && !Panel.gestures.GESTURE_3_SWIPE_UP && !Panel.gestures.GESTURE_3_SWIPE_DOWN
 
@@ -443,15 +442,16 @@ Window {
             curBefore = cur;
             if (maxFingers >= 2) { Panel.multi = true; reset.stop(); }
 
-            // Live sliders: 2 fingers = dim this switch's load, 3 fingers = room speaker volume.
+            // Live sliders: 2 fingers = dim the gesture lights, 3 fingers = room speaker volume.
             var mode = maxFingers === 2 && dimGesture ? "dim" : (maxFingers === 3 && volumeGesture ? "volume" : "");
             if (sliding && sliding !== mode) { sliding = ""; send.stop(); }   // a finger joined: drop the 2-finger slide
             if (mode && n === maxFingers && !ended) {
                 var dy = start.y - cur.y, dx = cur.x - start.x;
                 if (!sliding && Date.now() - tCount > 150
-                        && Math.abs(dy) > 28 * Theme.u && Math.abs(dy) > 1.5 * Math.abs(dx)) {
+                        && Math.abs(dy) > 28 * Theme.u && Math.abs(dy) > 1.5 * Math.abs(dx)
+                        && (mode !== "dim" || Panel.captureLights())) {      // no light to reach: it stays a swipe
                     sliding = mode; start = cur; sent = -1;
-                    if (mode === "dim") slideStart = Panel.on ? Panel.level : 0;
+                    if (mode === "dim") slideStart = Panel.lightsLevel();
                     else { Panel.captureVolumes(); slideStart = Panel.speakerVolume(); }
                 }
                 if (sliding) slideValue = Math.max(0, Math.min(1, slideStart + (start.y - cur.y) / (gest.height * 0.55)));
@@ -464,7 +464,7 @@ Window {
         function push() {
             if (Math.abs(slideValue - sent) < 0.01) return;
             sent = slideValue;
-            if (sliding === "dim") Panel.setLevel(slideValue);
+            if (sliding === "dim") Panel.setLightsDelta(slideValue - slideStart);
             else if (sliding === "volume") Panel.setVolumeDelta(slideValue - slideStart);
         }
 
@@ -479,14 +479,14 @@ Window {
                     key = "GESTURE_" + maxFingers + "_SWIPE_" + (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "RIGHT" : "LEFT") : (dy > 0 ? "DOWN" : "UP"));
                 if (key) Panel.report(key);   // to HA as an MQTT event (automation trigger)
                 var act = key ? Panel.gestures[key] : "";
-                if (act && Panel.run(act, win)) { toast = act === "load.toggle" ? (Panel.name || "Light") : act.replace(/^.*[.:]/, "").replace(/_/g, " "); toastTimer.restart(); }
+                if (act && Panel.run(act, win)) { toast = act === "load.toggle" ? Panel.lightsName() : act.replace(/^.*[.:]/, "").replace(/_/g, " "); toastTimer.restart(); }
                 else if (key) console.log("gesture: " + key + " (not set)");
             }
             reset.restart();
         }
         Timer { id: reset; interval: 250; onTriggered: Panel.multi = false }
-        // Light: every 150 ms. Speakers go through HA, so a little slower.
-        Timer { id: send; interval: gest.sliding === "volume" ? 300 : 150; repeat: true; running: gest.sliding !== ""
+        // A wired light: every 150 ms. Speakers and other lights go through HA, so a little slower.
+        Timer { id: send; interval: gest.sliding === "volume" || !Panel.lightsLocal ? 300 : 150; repeat: true; running: gest.sliding !== ""
                 onTriggered: gest.push() }
         Timer { id: toastTimer; interval: 1200; onTriggered: gest.toast = "" }
 
@@ -512,7 +512,7 @@ Window {
                         text: gest.sliding ? (gest.slideValue > 0.01 ? Math.round(gest.slideValue * 100) + "%" : (gest.sliding === "volume" ? "0%" : "Off"))
                                            : gest.toast }
                 Label { anchors.horizontalCenter: parent.horizontalCenter; visible: gest.sliding !== ""; size: 13; color: Theme.textDim
-                        text: gest.sliding === "volume" ? "Speakers" : Panel.name }
+                        text: gest.sliding === "volume" ? "Speakers" : (gest.sliding ? Panel.lightsName() : "") }
             }
         }
     }

@@ -4,17 +4,25 @@ pragma Singleton
 //
 // kiosk.env:
 //   LOAD_ENTITY=light.kitchen_table   HA entity of this panel's load; tiles for it use local control
+//   LOAD_ENTITIES=light.a,light.b     on a panel with several wired loads: the HA entity of each, in
+//                                     gang order (an empty entry skips one); tiles for all use local control.
+//                                     Without LOAD_ENTITY the first of them is this panel's load
 //   ROOM_SPEAKERS=media_player.kitchen  this room's speakers; three fingers up/down sets their volume
+//   GESTURE_LIGHTS=light.a,light.b    the lights the load.* actions and the two-finger dim are about, up to
+//                                     eight: wired loads of this panel (local control) or any HA light.
+//                                     Empty: every load in LOAD_ENTITIES, else the panel's own load
 //   GESTURE_2_TAP=load.toggle         two-finger tap
 //   GESTURE_3_TAP=…                   three-finger tap
-//   GESTURE_<2|3>_SWIPE_<LEFT|RIGHT|UP|DOWN>=…   (two-finger up/down = dim the load unless set)
+//   GESTURE_<2|3>_SWIPE_<LEFT|RIGHT|UP|DOWN>=…   (two-finger up/down = dim the lights unless set)
 // Actions: load.toggle | load.on | load.off | page:<n> | <domain>.<service>[:<entity_id>]
 import QtQuick 2.15
 import "."
 
 Item {
     id: panel
-    readonly property string bridge: "http://127.0.0.1:8765/load"
+    readonly property string loadUrl: "http://127.0.0.1:8765/load"
+    // The panel's own load: the bridge's (BRIDGE_LOAD), or the gang LOAD_ENTITY has in LOAD_ENTITIES.
+    readonly property string bridge: ownN >= 0 ? loadUrl + "?n=" + ownN : loadUrl
     property bool available: false
     property bool wired: true            // false: the bridge says this panel has no load it can switch
     property int noLoad: 0               // how many times in a row it said so
@@ -23,11 +31,26 @@ Item {
     property bool dims: true             // false for an on/off load (the bridge reports has_level)
     property string name: ""
     property string loadEntity: ""
+    property var loadEntities: []        // LOAD_ENTITIES: by gang number, "" where none is given
+    readonly property int ownN: loadEntity ? loadEntities.indexOf(loadEntity) : -1    // its gang there, or -1
+    // The other loads in LOAD_ENTITIES, and what is known of each by its entity:
+    // {wired, none, available, on, level, dims, name} (none: answers in a row without a load).
+    readonly property var others: loadEntities.filter(function (e, i, all) { return e && e !== loadEntity && all.indexOf(e) === i; })
+    property var loads: ({})
+    property int _looks: 0
+    // Is `entity` a wired load of this panel, switched through the bridge? The panel's own load is
+    // `loadEntity`, which is "" where the settings name none.
+    function isLoad(entity) { return entity === loadEntity || others.indexOf(entity) >= 0; }
+    // What is known of it: {available, on, level, dims, name}, or null.
+    function loadState(entity) {
+        if (entity === loadEntity) return { available: available, on: on, level: level, dims: dims, name: name };
+        return isLoad(entity) ? loads[entity] || null : null;
+    }
     property var gestures: ({})
     property bool multi: false           // a gesture with 2+ fingers is in progress
     // Change notifications from the bridge. GET /changes is a long poll: the bridge answers when a
     // counter changes. It replaces polling for the display's state and the settings files (main.qml),
-    // this panel's load (below), and the alarm, the locks, and the doorbell (Doorbell.qml). `told` says
+    // this panel's loads (below), and the alarm, the locks, and the doorbell (Doorbell.qml). `told` says
     // for each kind whether the bridge gets notifications for it. Kinds without notifications, and
     // every kind while the bridge does not answer, are polled on timers as before.
     property var told: ({})
@@ -134,7 +157,34 @@ Item {
         x.setRequestHeader("X-Kiosk", "1");
         x.send(body ? JSON.stringify(body) : null);
     }
-    function refresh() { _req("GET"); }
+    // The same for one of the others. Its answer is kept in `loads`.
+    function _other(entity) {
+        return loads[entity] || { wired: true, none: 0, available: false, on: false, level: 0, dims: true, name: "" };
+    }
+    function _reqOther(method, body, entity) {
+        if (body && !_other(entity).wired) return;               // nothing to switch
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function () {
+            if (!Ha.answered(x)) return;
+            var was = _other(entity), now = { wired: was.wired, none: 0, available: false,
+                                              on: was.on, level: was.level, dims: was.dims, name: was.name };
+            if (x.status === 200) {
+                var s = JSON.parse(x.responseText);
+                now.wired = now.available = s.load !== false;
+                if (now.wired) { now.on = s.on; now.level = s.on ? s.brightness / 100 : 0; now.dims = s.has_level !== false; now.name = s.name || was.name; }
+                else { now.none = was.none + 1; now.on = false; now.level = 0; }
+            } else if (x.status > 0 && x.status < 500) return;   // nothing is known from that
+            if (JSON.stringify(now) === JSON.stringify(was)) return;     // tiles are not told of nothing
+            var all = {};
+            for (var e in loads) all[e] = loads[e];
+            all[entity] = now;
+            loads = all;
+        };
+        x.open(method, loadUrl + "?n=" + loadEntities.indexOf(entity));
+        x.setRequestHeader("X-Kiosk", "1");
+        x.send(body ? JSON.stringify(body) : null);
+    }
+    function refresh() { _req("GET"); refreshOthers(); }      // every wired load of this panel
     function listen() {
         var x = new XMLHttpRequest(), known = [];
         for (var k in counts) known.push(k + "=" + counts[k]);
@@ -167,6 +217,14 @@ Item {
         loadSoon.restart();
     }
     onKindChanged: if (kind === "load") loadChanged()
+    // One that has no load to switch is asked once a minute after a while, like the panel's own. While the
+    // bridge gets notifications (Panel.told), this runs on a change or once a minute, and asks for all.
+    function refreshOthers() {
+        _looks++;
+        others.forEach(function (e) {
+            if (told.load || !loads[e] || loads[e].none < 40 || _looks % 20 === 0) _reqOther("GET", null, e);
+        });
+    }
     // Tell the bridge about a gesture ("GESTURE_3_TAP" -> "3_tap") so HA automations can use it.
     function report(key) {
         var x = new XMLHttpRequest();
@@ -175,16 +233,88 @@ Item {
         x.setRequestHeader("X-Kiosk", "1");
         x.send(JSON.stringify({ name: key.replace(/^GESTURE_/, "").toLowerCase() }));
     }
-    function setLoad(body) { _req("POST", body); }
-    function toggle() { setLoad({ toggle: true }); }
-    function setLevel(v) { setLoad(v < 0.02 ? { on: false } : { brightness: Math.round(v * 100) }); }
+    // `entity` is one that isLoad() knows.
+    function setLoad(body, entity) { if (entity === loadEntity) _req("POST", body); else _reqOther("POST", body, entity); }
+    function toggle(entity) { setLoad({ toggle: true }, entity); }
+    function setLevel(v, entity) { setLoad(v < 0.02 ? { on: false } : { brightness: Math.round(v * 100) }, entity); }
+    // The same for a light that goes through Home Assistant.
+    function setHaLevel(v, entity) {
+        return v < 0.02 ? Ha.callService("light", "turn_off", null, entity)
+                        : Ha.callService("light", "turn_on", { brightness_pct: Math.round(v * 100) }, entity);
+    }
+    // Can a Home Assistant light dim? By its attributes: an on/off light has no level (#31).
+    function haDims(attrs) {
+        var m = attrs.supported_color_modes;
+        return !(m && m.length === 1 && m[0] === "onoff");
+    }
+
+    // ---- the lights the two-finger gestures are about (GESTURE_LIGHTS)
+    property var gestureLights: []       // entity ids; []: the panel's wired loads
+    readonly property var gestureTargets: {
+        var ids = gestureLights.length ? gestureLights : loadEntities.filter(function (e, i, all) { return e && all.indexOf(e) === i; });
+        return ids.length ? ids : [loadEntity];                  // a one-load panel, as ever
+    }
+    readonly property bool lightsLocal: gestureTargets.every(function (e) { return isLoad(e); })   // none goes through HA
+    property var _dimStart: ({})         // entity -> its level when the slide began
+    property var _dimSent: ({})          // entity -> the percentage it was sent last
+    function _targetLevel(entity) {      // 0..1, 0 when off; -1 when it cannot be controlled now
+        if (isLoad(entity)) { var s = loadState(entity); return s && s.available ? (s.on ? s.level : 0) : -1; }
+        var h = Ha.connected ? Ha.get(entity) : null;            // away: what is known of it is old
+        if (!h || h.state === "unavailable" || h.state === "unknown") return -1;
+        if (h.state !== "on") return 0;
+        var b = h.attributes.brightness;
+        return b !== undefined && b !== null ? b / 255 : 1;
+    }
+    function _targetSet(entity, v) {     // v 0..1; below 2 % is off
+        if (isLoad(entity)) return setLevel(v, entity);
+        var h = Ha.get(entity), on = v >= 0.02;
+        if (!h || haDims(h.attributes)) setHaLevel(v, entity);
+        else if (on !== (h.state === "on")) Ha.callService("light", on ? "turn_on" : "turn_off", null, entity);
+    }
+    function lightsLevel() {             // the brightest of them
+        return gestureTargets.reduce(function (v, e) { return Math.max(v, _targetLevel(e)); }, 0);
+    }
+    function lightsName() {
+        if (gestureTargets.length > 1) return "Lights";
+        var e = gestureTargets[0], s = isLoad(e) ? loadState(e) : (Ha.get(e) || {}).attributes;
+        return (s && (s.name || s.friendly_name)) || "Light";
+    }
+    // A slide begins: false when no light can be reached. One that cannot be is left out of it.
+    function captureLights() {
+        var m = {};
+        gestureTargets.forEach(function (e) { var v = _targetLevel(e); if (v >= 0) m[e] = v; });
+        _dimStart = m; _dimSent = {};
+        return Object.keys(m).length > 0;
+    }
+    // Move every gesture light by the same amount from where it started, keeping their balance.
+    function setLightsDelta(delta) {
+        for (var e in _dimStart) {
+            var v = Math.max(0, Math.min(1, _dimStart[e] + delta)), pct = v < 0.02 ? 0 : Math.round(v * 100);
+            if (_dimSent[e] === pct) continue;                   // it is at its end already
+            _dimSent[e] = pct;
+            _targetSet(e, v);
+        }
+    }
+    function setLights(on) {
+        var ha = [];                     // while Home Assistant is away it is asked all the same, for its message on the screen
+        gestureTargets.forEach(function (e) {
+            if (isLoad(e)) setLoad({ on: on }, e);
+            else if (!Ha.connected || _targetLevel(e) >= 0) ha.push(e);
+        });
+        if (ha.length) Ha.callService("light", on ? "turn_on" : "turn_off", null, ha);
+    }
+    function toggleLights() {
+        var e = gestureTargets[0];
+        if (gestureTargets.length === 1 && isLoad(e)) toggle(e);   // the bridge asks the load itself: never out of date
+        else setLights(lightsLevel() <= 0);                        // any on: all off
+    }
 
     // Run a configured action string.
     function run(action, win) {
         if (!action) return false;
-        if (action === "load.toggle") toggle();
-        else if (action === "load.on") setLoad({ on: true });
-        else if (action === "load.off") setLoad({ on: false });
+        if (action === "load.toggle") toggleLights();
+        else if (action === "load.on") setLights(true);
+        else if (action === "load.off") setLights(false);
         else if (action.indexOf("page:") === 0) win.current = parseInt(action.substr(5)) || 0;
         else {
             var m = /^([a-z_]+)\.([a-z_]+)(?::(.+))?$/.exec(action);
@@ -197,13 +327,31 @@ Item {
         return true;
     }
 
+    // What a settings file says for `key`, or null. Its last line counts: kiosk.env can be several
+    // files put together.
+    function _last(text, key) {
+        var re = new RegExp("^[ \\t]*" + key + "[ \\t]*=[ \\t]*[\"']?([^\"'\\n#]*)", "gm"), found = null, f;
+        while ((f = re.exec(text)) !== null) found = f[1];
+        return found;
+    }
+    // The light entity ids in a comma-separated list, each once. With `gaps` an entry that is none
+    // stays as "", so that the others keep their place (LOAD_ENTITIES).
+    function _lights(text, gaps) {
+        return (text || "").split(",").map(function (x) { x = x.trim(); return /^light\.[a-z0-9_]+$/.test(x) ? x : ""; })
+            .filter(function (x, i, all) { return gaps || (x && all.indexOf(x) === i); });
+    }
     Component.onCompleted: {
         var env = Ha.readFile("/etc/ha-kiosk/kiosk.env"), g = {}, re = /^\s*(GESTURE_[A-Z0-9_]+)\s*=\s*"?([^"\n#]*)"?/gm, m;
         while ((m = re.exec(env)) !== null) g[m[1]] = m[2].trim();
         if (g.GESTURE_2_TAP === undefined) g.GESTURE_2_TAP = "load.toggle";
         gestures = g;
         var le = /^\s*LOAD_ENTITY\s*=\s*"?([a-z_]+\.[A-Za-z0-9_]+)/m.exec(env);
-        loadEntity = le ? le[1] : "";
+        loadEntities = _lights(_last(env, "LOAD_ENTITIES"), true);
+        loadEntity = le ? le[1] : loadEntities.filter(function (e) { return e; })[0] || "";
+        // Home Assistant can set this one ("Lights gestures"): it writes it to overrides.env, where a
+        // value wins over kiosk.env. Changing it there restarts the screen.
+        var gl = _last(Ha.readFile("/var/lib/ha-kiosk/overrides.env"), "GESTURE_LIGHTS");
+        gestureLights = _lights(gl !== null ? gl : _last(env, "GESTURE_LIGHTS")).slice(0, 8);
         var sp = /^\s*ROOM_SPEAKERS\s*=\s*"?([^"\n#]*)/m.exec(env);
         speakers = sp ? sp[1].split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : [];
         var cc = /^\s*CLIMATE_CONTROLLER\s*=\s*"?(climate\.[A-Za-z0-9_]+)/m.exec(env);
@@ -211,6 +359,7 @@ Item {
         var ct = /^\s*CLIMATE_THERMOSTATS\s*=\s*"?([^"\n#]*)/m.exec(env);
         climateThermostats = ct ? ct[1].split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : [];
         Ha.want(JSON.stringify(speakers.concat(climateController)));   // used without being on a dashboard
+        Ha.want(JSON.stringify(gestureLights));
         refresh();
         listen();
     }
@@ -219,4 +368,6 @@ Item {
     // minute: an always-on load can still be made switchable in Brilliant's settings.
     // While the bridge gets notifications for the load (Panel.told), this timer only runs once a minute.
     Timer { interval: panel.noLoad < 40 && !panel.told.load ? 3000 : 60000; running: true; repeat: true; onTriggered: panel.refresh() }
+    // It asks for the other loads too. Where only the panel's own has nothing to switch, they stay at 3 seconds.
+    Timer { interval: 3000; running: panel.others.length > 0 && panel.noLoad >= 40 && !panel.told.load; repeat: true; onTriggered: panel.refreshOthers() }
 }

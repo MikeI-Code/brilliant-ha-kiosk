@@ -7,6 +7,8 @@ HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
 
   GET  /load                      -> {"on": true, "brightness": 70, "power": 189, "name": "Kitchen Table"}
                                      {"load": false} on a panel without a load it can switch
+       /load?n=<gang>                the same, GET and POST, for the wired load of that gang (0-99):
+                                     gangbox_peripheral_<gang>. Plain /load is BRIDGE_LOAD's
   POST /gesture {"name": "3_tap"}    (forwarded to Home Assistant as an MQTT event)
   POST /load {"on": false}        |  {"toggle": true}  |  {"brightness": 40}  |  {"step": -10}
        brightness/step are percent (1-100); brightness also turns the load on
@@ -143,11 +145,11 @@ class LoadControl:
         """Names of all peripherals on this panel (read-only)."""
         return sorted(self._with_bus(lambda b: b.device().peripherals) or {})
 
-    def has_load(self):
-        """LOAD is a load this bridge can switch. Brilliant runs an always-on (smart bulb) load
-        either without the peripheral or, on some panels, as the same peripheral with power
-        metering only (no `on` or `intensity` variable)."""
-        return LOAD in self.peripherals() and "on" in self.variables(LOAD)
+    def has_load(self, peripheral=LOAD):
+        """LOAD (or the gang that is named) is a load this bridge can switch. Brilliant runs an
+        always-on (smart bulb) load either without the peripheral or, on some panels, as the same
+        peripheral with power metering only (no `on` or `intensity` variable)."""
+        return peripheral in self.peripherals() and "on" in self.variables(peripheral)
 
     def info(self):
         def get(b):
@@ -764,13 +766,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0] == "/changes":   # held open until one of the UI's counts has moved
             seen = {k: int(v) for k, v in re.findall(r"[?&]([a-z]+)=(\d{1,12})(?=&|$)", self.path)}
             return self._held(lambda: changes.ui(seen))
-        if self.path != "/load":
+        load = load_of(self.path)
+        if not load:
             return self._reply(404, {"error": "not found"})
         try:
-            self._reply(200, control.state())
+            self._reply(200, control.state(load))
         except Exception as e:
             try:
-                none = not control.has_load()
+                none = not control.has_load(load)
             except Exception:                 # the bus is away: not known
                 none = False
             if none:                          # a normal answer, so the UI stops asking every 3 s
@@ -822,16 +825,26 @@ class Handler(BaseHTTPRequestHandler):
             if mqtt_link:
                 mqtt_link.gesture(name)
             return self._reply(200, {"ok": True})
-        if self.path != "/load":
+        load = load_of(self.path)
+        if not load:
             return self._reply(404, {"error": "not found"})
         try:
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-            self._reply(200, control.apply(req))
+            self._reply(200, control.apply(req, load))
         except Exception as e:
             self._reply(503, {"error": str(e)})
 
     def log_message(self, fmt, *args):   # quiet; errors are in the replies
         pass
+
+
+def load_of(path):
+    """The wired load a /load request is about: LOAD for plain `/load`, the gang numbered in
+    `/load?n=<0-99>` (every load of the panel is reached the same way), None for anything else."""
+    if path == "/load":
+        return LOAD
+    m = re.fullmatch(r"/load\?n=([0-9]{1,2})", path)
+    return f"gangbox_peripheral_{int(m.group(1))}" if m else None
 
 
 # Ring Alarm modes (Brilliant's security_system.SystemMode) -> HA-style state names.

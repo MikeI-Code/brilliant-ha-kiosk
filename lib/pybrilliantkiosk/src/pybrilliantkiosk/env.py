@@ -112,6 +112,8 @@ KNOWN_KEYS = frozenset(
         "LUX_DARK",
         "LUX_BRIGHT",
         "LOAD_ENTITY",
+        "LOAD_ENTITIES",
+        "GESTURE_LIGHTS",
         "ROOM_SPEAKERS",
         "ROOM_LIGHTS",
         "TOUCH_DEVICE",

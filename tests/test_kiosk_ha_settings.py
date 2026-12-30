@@ -159,6 +159,15 @@ def _sample(s: Any) -> list[tuple[str, str]]:
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
             "night_entity": [("switch.sleep_mode_2", "switch.sleep_mode_2"), ("", "")],
             "light_sensor": [("sensor.hall_illuminance", "sensor.hall_illuminance"), ("", "")],
+            "gesture_lights": [
+                ("light.sofa", "light.sofa"),
+                ("light.sofa,light.p_load_1", "light.sofa,light.p_load_1"),
+                (
+                    ",".join(f"light.l{n}" for n in range(8)),
+                    ",".join(f"light.l{n}" for n in range(8)),
+                ),
+                ("", ""),
+            ],
             "ha_photo_folder": [
                 ("Kitchen", "Kitchen"),
                 ("Rooms/Bobs", "Rooms/Bobs"),
@@ -278,6 +287,7 @@ UNSET = {
     "kiosk_voice": "OFF",
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
+    "gesture_lights": "",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
     "brilliant_locks": "ON",
@@ -349,6 +359,7 @@ RUNS = {
     "kiosk_voice": on("voice"),
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
+    "gesture_lights": [UI],  # Panel.qml reads it when the UI starts
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
     "brilliant_locks": [],  # the bridge reads it when the settings file is written
@@ -583,8 +594,14 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
     now[0] += panel.mod.RESEND_SECS - 1
     assert said() == []
     now[0] += 1
-    empty = ["ha_photo_folder", "light_sensor", "night_entity", "slider_feed_1", "slider_target_1"]
-    assert sorted(said()) == empty
+    assert sorted(said()) == [
+        "gesture_lights",
+        "ha_photo_folder",
+        "light_sensor",
+        "night_entity",
+        "slider_feed_1",
+        "slider_target_1",
+    ]
     now[0] += 60
     assert said() == []  # once
 
@@ -728,6 +745,13 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("light_sensor", "light.x"),
         ("light_sensor", "sensor.a.b"),
         ("light_sensor", "sensor.a,sensor.b"),
+        ("gesture_lights", "light.a,"),
+        ("gesture_lights", ",light.a"),
+        ("gesture_lights", "light.a, light.b"),
+        ("gesture_lights", "switch.a"),
+        ("gesture_lights", "light.a,switch.b"),
+        ("gesture_lights", "Light.A"),
+        ("gesture_lights", ",".join(f"light.l{n}" for n in range(9))),
         ("ha_photo_folder", "/a"),
         ("ha_photo_folder", "a/"),
         ("ha_photo_folder", "a//b"),
