@@ -611,6 +611,14 @@ at the time of writing; this is one of the reasons the project builds on Brillia
   name, for example `CAMERA_LOCKS=camera.gate=lock.gate+lock.package_box`. One tap locks, two taps
   unlock. They show on every full-screen view of that camera, only with `SECURITY_ACCESS=control`.
   `SECURITY_DEVICES` doesn't apply to them, and a lock that needs a code can't be used here.
+* **A PIN for unlocking:** with `UNLOCK_SECRET_PIN` set (4 to 8 digits), the panel asks for it before it
+  unlocks any lock: on the pop-up, the Security tab and the dashboard, and from a gesture. It takes the
+  place of the second tap. After three wrong PINs in a row, unlocking pauses for 5 minutes, and after that
+  each further wrong one starts a new pause. Locking never needs it. It is off by default, and each panel
+  has its own setting. It guards the panel's screen only: Home Assistant and its apps don't ask for it.
+  It doesn't cover scripts, scenes and automations that unlock something, garage doors and gates that are
+  covers in Home Assistant, or `KIOSK_MODE=web`. The PIN is stored in the panel's settings, which only
+  root can read, and is left out of logs, diagnostics and bug reports.
 * **Open a camera from a sensor:** `CAMERA_POPUP=binary_sensor.gate_person=camera.gate` opens the
   camera when the sensor turns on, and wakes the screen, also at night. It never replaces a view that is
   already open. After the view closes, sensors don't open that camera again for `CAMERA_POPUP_PAUSE`
@@ -1054,6 +1062,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |
 | `SECURITY_ACCESS` | `control` | `control`, `view` (status only) or `off` (no Security tab, alarm, locks or doorbell pop-up) on this panel. See 2.13 |
 | `SECURITY_DEVICES` | — (all) | Comma-separated device names this panel may see and control (case-insensitive); `alarm` includes the Ring Alarm |
+| `UNLOCK_SECRET_PIN` | — (off) | A PIN of 4 to 8 digits that the panel asks for before it unlocks any lock. See the Security tab section |
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |

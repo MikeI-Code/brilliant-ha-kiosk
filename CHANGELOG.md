@@ -27,6 +27,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
 - **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
   `CAMERA_POPUP_PAUSE`).
+- **An optional PIN for unlocking** (`UNLOCK_SECRET_PIN`, off by default). The panel then asks for it
+  before it unlocks any lock, on the camera pop-up, the Security tab and the dashboard. Three wrong PINs
+  pause unlocking for 5 minutes. Locking never needs it.
 
 ### Fixed
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel

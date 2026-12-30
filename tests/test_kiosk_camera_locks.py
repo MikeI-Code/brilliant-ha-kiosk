@@ -169,7 +169,7 @@ def _taps(state: str, steps: str, attributes: dict[str, Any] | None = None) -> A
         sent.push([domain, service, id]); return ++next; }} }};
       console.log = function () {{}};
       {getters}
-      {_functions("EntityLockButton.qml", "say", "tap", "refused", "carriedOut", "statusText")}
+      {_functions("EntityLockButton.qml", "say", "tap", "act", "refused", "carriedOut", "statusText")}
       function ok() {{ carriedOut(next); }}
       function no() {{ if (callId >= 0 && next === callId) refused(); }}
       {steps}

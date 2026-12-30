@@ -5,6 +5,7 @@
 - `CAMERA_LOCKS`, `CAMERA_POPUP` and `CAMERA_POPUP_PAUSE` are known settings: Home Assistant locks on the
   camera pop-up, and sensors that open it.
 - `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
+- `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
 
 ## 0.1.11
 
