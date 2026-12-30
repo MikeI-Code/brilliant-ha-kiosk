@@ -215,7 +215,6 @@ def explained(state_topic, text):
 UPDATER = "update_manager.service"
 UPDATER_WANTED = f"/etc/systemd/system/multi-user.target.wants/{UPDATER}"
 UPDATES_OFF = "/var/lib/ha-kiosk/firmware-updates-off"      # the block that is to stay
-UPDATER_SECS = 15                                           # how long the updater may take to follow the switch
 UPDATE_SWITCH = "software_update_enabled"                   # of hardware_peripheral
 
 
@@ -293,33 +292,36 @@ class FirmwareUpdates:
             return "stronger"
         return "lighter" if ran or self.kept() else "starting"
 
-    def _write(self, value):
-        """Write Brilliant's switch. For up to two minutes after a restart its software may refuse that
-        ("Check-and-set timestamp stale", while it writes its own values), so try for a while."""
-        end = time.monotonic() + UPDATER_SECS
-        while True:
-            try:
-                return self.control.set("hardware_peripheral", {UPDATE_SWITCH: value})
-            except RuntimeError:            # an answer, not a lost connection
-                if time.monotonic() > end:
-                    raise
-                time.sleep(1)
-
-    def _put(self, on):
+    def _switch_to(self, on):
         """Set Brilliant's switch; whether the updater then does as it says."""
         want, other = ("1", "0") if on else ("0", "1")
         if self.switch() == want:
             if self.running() is on:
                 return True
-            self._write(other)                  # it only acts on a change
+            self.control.set("hardware_peripheral", {UPDATE_SWITCH: other})     # it only acts on a change
             time.sleep(1)
-        self._write(want)
-        end = time.monotonic() + UPDATER_SECS
+        self.control.set("hardware_peripheral", {UPDATE_SWITCH: want})
+        end = time.monotonic() + 5
         while self.running() is not on:
             if time.monotonic() > end:
                 return False
             time.sleep(0.25)
         return True
+
+    def _put(self, on):
+        """Start or stop the updater with Brilliant's switch. Its software is not ready for that until
+        up to two minutes after a restart ("No client available", "Check-and-set timestamp stale"):
+        then without it, however long it takes. When it starts, it takes over what it finds."""
+        try:
+            if self._switch_to(on):
+                return True
+            why = "the updater did not follow"
+        except Exception as e:  # noqa: BLE001 - whatever it is, the updater can do without
+            why = e
+        verb = "start" if on else "stop"
+        print(f"firmware updates: {verb} the updater directly, not with Brilliant's setting: {why}", flush=True)
+        subprocess.run(["systemctl", verb, UPDATER], timeout=60, check=False)
+        return self.running() is on
 
     def block(self, block):
         """Put the block ``block`` in force, and keep it. Where that does not work, everything goes

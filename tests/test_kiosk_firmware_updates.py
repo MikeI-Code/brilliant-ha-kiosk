@@ -34,7 +34,9 @@ class Brilliant(Control):
         super().__init__({"gangbox_peripheral_0": DIMMER})
         self.wanted, self.value, self.runs = wants / UNIT, "1", True
         self.written: list[str] = []
-        self.deaf = False  # the updater does not follow
+        self.deaf = False  # the updater does not follow the setting
+        self.stuck = False  # nor systemctl
+        self.direct: list[str] = []  # what systemctl was told without Brilliant's setting
         self.ran = True  # since the panel started
         self.wanted.symlink_to("x")
 
@@ -59,6 +61,11 @@ class Brilliant(Control):
         elif command == ["systemctl", "disable", "--now", UNIT]:
             self.wanted.unlink()
             self.runs = False
+        elif command in (["systemctl", "start", UNIT], ["systemctl", "stop", UNIT]):
+            self.direct.append(command[1])
+            if not self.stuck:
+                self.runs = command[1] == "start"
+                self.ran = self.ran or self.runs
         else:
             assert command[:3] == ["systemctl", "show", UNIT]
         said = f"ActiveState={'active' if self.runs else 'inactive'}\n"
@@ -274,7 +281,7 @@ def test_a_change_that_did_not_work_is_said_and_not_kept(
 ) -> None:
     if fails == "the bus is away":
         monkeypatch.setattr(panel.b, "set", lambda *_a: (_ for _ in ()).throw(OSError("no bus")))
-    panel.b.deaf = True
+    panel.b.deaf = panel.b.stuck = True
     _send(panel, KEY, block)
     assert _change(panel) == ("refused", KEY, "updater_did_not_follow")
     assert _shown(panel) == "allowed"
@@ -445,7 +452,8 @@ def test_a_bus_that_is_not_there_yet_does_not_end_the_watch(
 
     def late(peripheral: str, values: dict[str, str]) -> None:
         tries.append(values)
-        if len(tries) == 1:
+        panel.b.stuck = len(tries) == 1
+        if panel.b.stuck:
             raise OSError("no bus")
         write(peripheral, values)
 
@@ -532,52 +540,89 @@ def test_allowed_can_be_chosen_while_the_updater_still_starts(panel: Any) -> Non
     assert _shown(panel) == "allowed"
 
 
-@pytest.mark.parametrize(("secs", "outcome"), [(6, "applied"), (60, "refused")])
+REFUSALS = [
+    RuntimeError(
+        "set_variables_request: No client available for 0196"
+    ),  # an i350, 39 s after its start
+    RuntimeError(
+        "Check-and-set timestamp stale for 'software_update_enabled'"
+    ),  # an i.MX6, at 98 s
+    OSError("no bus"),
+]
+
+
+def _refuses(panel: Any, monkeypatch: pytest.MonkeyPatch, refusal: Exception) -> None:
+    def refused(_peripheral: str, _values: dict[str, str]) -> None:
+        raise refusal
+
+    monkeypatch.setattr(panel.b, "set", refused)
+
+
+@pytest.mark.parametrize("refusal", REFUSALS)
 @pytest.mark.parametrize("block", ["lighter block", "stronger block"])
-def test_brilliants_software_may_refuse_for_a_while_after_a_restart(
-    panel: Any, monkeypatch: pytest.MonkeyPatch, secs: int, outcome: str, block: str
+def test_a_block_does_not_wait_for_brilliants_software(
+    panel: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+    refusal: Exception,
 ) -> None:
-    """Seen on an i.MX6, 98 seconds after its start: Brilliant was still writing its own values."""
-    before = _everything(panel)
-    clock, write = panel.mod.common.time, panel.b.set
-    ready = clock.monotonic() + secs
-
-    def busy(peripheral: str, values: dict[str, str]) -> None:
-        if clock.monotonic() < ready:
-            raise RuntimeError(
-                "set_variables_request: Check-and-set timestamp stale for 'software_update_enabled'"
-            )
-        write(peripheral, values)
-
-    monkeypatch.setattr(panel.b, "set", busy)
+    """Right after a restart it is not ready yet, and nobody knows for how long."""
+    now = panel.mod.common.time.monotonic
+    start = now()
+    _refuses(panel, monkeypatch, refusal)
     _send(panel, KEY, block)
-    assert _change(panel)[0] == outcome
-    assert (_everything(panel) == before) is (outcome == "refused")
+    assert _change(panel) == ("applied", KEY, None)
+    assert (_shown(panel), _kept(panel), panel.b.direct) == (block, block, ["stop"])
+    assert str(refusal) in capsys.readouterr().out
+    _send(panel, KEY, "allowed")
+    assert _change(panel) == ("applied", KEY, None)
+    assert (_shown(panel), _kept(panel), panel.b.runs) == ("allowed", "", True)
+    assert now() - start < 5
 
 
-@pytest.mark.parametrize(("secs", "outcome"), [(12, "applied"), (60, "refused")])
-def test_a_slow_panel_gets_time_to_stop_its_updater(
-    panel: Any, monkeypatch: pytest.MonkeyPatch, secs: int, outcome: str
+@pytest.mark.parametrize("refusal", REFUSALS)
+def test_after_a_restart_the_first_look_already_turns_the_updater_off(
+    panel: Any,
+    bridge: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: Exception,
 ) -> None:
-    clock, write = panel.mod.common.time, panel.b.set
-    due: list[float] = []
-
-    def slow(peripheral: str, values: dict[str, str]) -> None:
-        ran = panel.b.runs
-        write(peripheral, values)
-        if ran and not panel.b.runs:
-            panel.b.runs = True
-            due.append(clock.monotonic() + secs)
-
-    def systemctl(command: list[str], **kw: Any) -> Any:
-        if due and clock.monotonic() >= due[-1]:
-            panel.b.runs = False
-        return Brilliant.systemctl(panel.b, command, **kw)
-
-    monkeypatch.setattr(panel.b, "set", slow)
-    monkeypatch.setattr(panel.mod.common.subprocess, "run", systemctl)
     _send(panel, KEY, "lighter block")
-    assert _change(panel)[0] == outcome
+    panel.b.restarts()
+    _refuses(panel, monkeypatch, refusal)
+    _watch(monkeypatch, bridge, panel.updates, naps=1)
+    assert (panel.b.runs, _shown(panel), panel.b.direct) == (False, "lighter block", ["stop"])
+
+
+def test_an_updater_brilliant_starts_later_is_turned_off_again(
+    panel: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as m:
+        _refuses(panel, m, REFUSALS[0])
+        _send(panel, KEY, "lighter block")
+    panel.b.runs = True
+    assert panel.updates.keep_off() is True
+    assert (panel.b.runs, panel.b.value, panel.b.direct) == (False, "0", ["stop"])
+
+
+@pytest.mark.parametrize("block", ["lighter block", "stronger block"])
+def test_an_updater_that_does_not_follow_the_setting_is_stopped_directly(
+    panel: Any, block: str
+) -> None:
+    before = _everything(panel)
+    panel.b.deaf = True
+    _send(panel, KEY, block)
+    assert (_shown(panel), panel.b.direct) == (block, ["stop"])
+    _send(panel, KEY, "allowed")
+    assert (_everything(panel), panel.b.direct) == (before, ["stop", "start"])
+
+
+def test_where_brilliant_does_as_told_nothing_is_done_directly(panel: Any) -> None:
+    for option in ("lighter block", "allowed", "stronger block", "lighter block", "allowed"):
+        _send(panel, KEY, option)
+    panel.b.restarts()
+    assert panel.b.direct == []
 
 
 @pytest.mark.parametrize("works", [True, False])
@@ -591,7 +636,7 @@ def test_the_entity_follows_what_the_watch_does(
     _send(panel, KEY, "lighter block")
     panel._poll_updates()
     panel.b.restarts()
-    panel.b.deaf = not works
+    panel.b.deaf = panel.b.stuck = not works
     _watch(monkeypatch, bridge, panel.updates, naps=1)
     assert _passes(panel, monkeypatch, 1) == ("lighter block" if works else "allowed")
 
