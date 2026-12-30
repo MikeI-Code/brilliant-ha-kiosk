@@ -158,7 +158,30 @@ Window {
     Timer { interval: 1000; running: !Ha.connected; repeat: true; onTriggered: win.now = Date.now() }
     // Heartbeat for ha-kiosk-setup: the UI is drawing frames and knows its HA connection state.
     Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: Panel.bridgePost("/heartbeat", { ha: Ha.status }, null) }
+        onTriggered: win.beat() }
+    // The bridge's answer names the entity that says when it is night, if one does (Night there).
+    property string nightEntity: ""
+    property var nightSaid: null
+    function nightState() { var s = Ha.get(nightEntity); return s ? s.state : null; }
+    function beat() {
+        var body = { ha: Ha.status };
+        if (nightEntity && Ha.connected) {
+            nightSaid = nightState();
+            body.night = { entity: nightEntity, state: nightSaid };
+        }
+        Panel.bridgePost("/heartbeat", body, function (r) {
+            if (!r.ok || typeof r.night !== "string" || r.night === nightEntity) return;
+            nightEntity = r.night;
+            if (!nightEntity) return;
+            Ha.want(JSON.stringify(nightEntity));      // it need not be on the dashboard
+            beat();
+        });
+    }
+    Connections {
+        target: Ha; enabled: win.nightEntity !== ""
+        function onStatesLoaded() { win.beat(); }
+        function onEntityUpdated(id) { if (id === win.nightEntity && win.nightState() !== win.nightSaid) win.beat(); }
+    }
     // TAB_LABELS: auto (names hidden at TEXT_SCALE 1.25 and up, icons only), on, off.
     property string tabLabelsMode: "auto"
     readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)

@@ -13,11 +13,12 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   sensor  Display state             awake / photos / dim / asleep, plus backlight and room light level
   switch  Screensaver, Night mode, Motion wake, Smart dimming, Capture, Voice satellite, ...
   number  Day brightness, Dimmed brightness, Close controls after, ...
-  select  Text size, Tab names
-  text    Night start, Night end, Photo folder, Light sensor
+  select  Text size, Tab names, Night source
+  text    Night start, Night end, Night entity, Photo folder, Light sensor
                                     the display, screensaver, capture, voice and intercom settings
                                     (SETTINGS below: one line per entity)
   text / select  Slider <n> controls / gang / feed   what each physical touch slider does (SLIDER_*_<n>)
+  sensor  Night decided by          clock, or a Home Assistant entity (NIGHT_SOURCE; diagnostic)
   sensor  Last settings change      applied / unchanged / refused, and why (diagnostic)
   button  Wake screen
   event   Gesture                   every multi-finger gesture, for automations
@@ -225,6 +226,16 @@ SETTINGS = (
     _text("sleep_end", "SLEEP_END", "Night end", "mdi:weather-sunset-up",
           common.NIGHT_TIME.pattern, 5, 5, "06:30", "not_a_time", (DISPLAY_UNIT,),
           says=("When the night ends on this panel, as HH:MM on a 24-hour clock, such as 06:30.")),
+    # What decides the night. Nothing is restarted: the bridge takes it at once (Night there).
+    _select("night_source", "NIGHT_SOURCE", "Night source", "mdi:calendar-clock",
+            ("clock", "entity"), "clock", (),
+            says=("What decides when it is night. clock: Night start and Night end. entity: the Home Assistant "
+                  "entity in Night entity.")),
+    _text("night_entity", "NIGHT_ENTITY", "Night entity", "mdi:toggle-switch-outline",
+          f"({common.ENTITY_ID.pattern})?", 0, common.ENTITY_ID_MAX, "", "not_an_entity", (),
+          says=("A Home Assistant entity that is on at night and off by day, such as "
+                "input_boolean.night. Used while Night source is entity. If it gives no answer for 10 minutes, "
+                "the panel goes by Night start and Night end.")),
     # The folder of Home Assistant's media library this panel's photos come from, or nothing: all of
     # it. Nothing is restarted: the bridge tells the photo sync, which fetches from it at once.
     # ( ) and - are escaped inside the brackets for the browser, which checks the form's pattern
@@ -324,6 +335,8 @@ SLIDER_SAYS = {
              " need power. A tap also cuts it when Home Assistant or the bulbs can't be reached; "
              "the next restores it. Empty = the slider never touches their power."),
 }
+# "Night decided by" sensor (Night.decided_by in ha-kiosk-bridge.py): none = Night mode is off.
+NIGHT_DECIDERS = ["none", "clock", "entity", "clock_fallback"]
 # "Last settings change" sensor.
 CHANGE_STATES = ["none", "applied", "unchanged", "refused"]
 # A change that restarts the UI restarts the bridge with it (PartOf), and so this service: its
@@ -767,6 +780,11 @@ class KioskMqtt:
         for s in self.offered.values():
             self._cfg(s.kind, s.key, setting_config(s, b))
         self._publish_sliders()
+        self._cfg("sensor", "night_decided_by", {"name": "Night decided by", "icon": "mdi:weather-night",
+                                                 "entity_category": "diagnostic", "device_class": "enum",
+                                                 "options": NIGHT_DECIDERS,
+                                                 "state_topic": f"{b}/night_decided_by",
+                                                 "json_attributes_topic": f"{b}/night_decided_by/attributes"})
         self._cfg("sensor", "settings_change", {"name": "Last settings change", "icon": "mdi:cog-sync",
                                                 "entity_category": "diagnostic", "device_class": "enum",
                                                 "options": CHANGE_STATES,
@@ -792,6 +810,7 @@ class KioskMqtt:
     strips = gangs = strips_said = 0    # touch sliders offered, gangs, and what the panel said it has
     resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
     on_written = None                   # the bridge's: called with the settings a command wrote
+    night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
@@ -1308,6 +1327,10 @@ class KioskMqtt:
         if levels:
             lo, hi = int(whole(cfg.get("MIN_LEVEL"), 5, 0, 15)), int(whole(cfg.get("DAY_LEVEL"), 15, 0, 15))
             self._pub("room_light", str(round(100 * (int(levels[0]) - lo) / max(1, hi - lo))))
+        if self.night_decided_by:
+            source, about = self.night_decided_by(cfg)
+            self._pub("night_decided_by", source)
+            self._pub("night_decided_by/attributes", json.dumps(about))
         self._poll_settings(cfg, base)
 
 

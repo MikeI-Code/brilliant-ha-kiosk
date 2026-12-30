@@ -150,6 +150,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
         return {
             "sleep_start": [("22:15", "22:15"), ("00:00", "00:00")],
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
+            "night_entity": [("switch.sleep_mode_2", "switch.sleep_mode_2"), ("", "")],
             "light_sensor": [("sensor.hall_illuminance", "sensor.hall_illuminance"), ("", "")],
             "ha_photo_folder": [
                 ("Kitchen", "Kitchen"),
@@ -200,6 +201,8 @@ UNSET = {
     "day_level": "15",
     "sleep_start": "21:00",
     "sleep_end": "06:30",
+    "night_source": "clock",
+    "night_entity": "",
     "ha_photo_folder": "",
     "light_sensor": "",
     "text_scale": "1.0",
@@ -231,6 +234,8 @@ RUNS = {
     "day_level": [DISPLAY],
     "sleep_start": [DISPLAY],
     "sleep_end": [DISPLAY],
+    "night_source": [],  # the bridge tells the UI (on_written)
+    "night_entity": [],
     "ha_photo_folder": [],  # the bridge tells the photo sync (on_written)
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
     "text_scale": [DISPLAY],
@@ -471,7 +476,8 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
     now[0] += panel.mod.RESEND_SECS - 1
     assert said() == []
     now[0] += 1
-    assert sorted(said()) == ["ha_photo_folder", "light_sensor", "slider_feed_1", "slider_target_1"]
+    empty = ["ha_photo_folder", "light_sensor", "night_entity", "slider_feed_1", "slider_target_1"]
+    assert sorted(said()) == empty
     now[0] += 60
     assert said() == []  # once
 

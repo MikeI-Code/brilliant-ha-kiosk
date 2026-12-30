@@ -13,6 +13,7 @@
 - `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
+- `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
 
 ## 0.1.11
 

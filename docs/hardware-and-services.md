@@ -113,7 +113,8 @@ directly: it watches Brilliant's own screen-on decision through the shadow backl
   * `photos`: screensaver at `PHOTO_LEVEL` (12) after `IDLE_DIM_SECS` (300 s), CPU `schedutil`.
   * `dim`: `DIM_LEVEL` (4) when `SCREENSAVER=0`.
   * `asleep`: backlight off from `SLEEP_START` to `SLEEP_END` (21:00–06:30), CPU `powersave`;
-    a touch wakes it for `NIGHT_WAKE_SECS` (180 s).
+    a touch wakes it for `NIGHT_WAKE_SECS` (180 s). With `NIGHT_SOURCE=entity` the night is while
+    the Home Assistant entity `NIGHT_ENTITY` is `on` instead.
   * Motion wakes the screen from `photos`/`dim` (`MOTION_WAKE=day`, or `always` / `off`).
   * What puts the screen in each state, and its CPU governor (`CPU_AWAKE_GOV`, `CPU_IDLE_GOV`,
     `CPU_SLEEP_GOV`; defaults from `ha-kiosk-display.sh`):
@@ -125,7 +126,7 @@ directly: it watches Brilliant's own screen-on decision through the shadow backl
     | `dim` | `DIM_LEVEL` (4) | `CPU_IDLE_GOV` | Idle by day with `SCREENSAVER=0` |
     | `asleep` | 0, `bl_power` 4 | `CPU_SLEEP_GOV` (`powersave`) | `SLEEP_START`–`SLEEP_END` (21:00–06:30) with `NIGHT_MODE=1` |
 
-    The schedule is re-checked about every 30 s while idle.
+    The schedule is re-checked about every 30 s while idle, and an answer about `NIGHT_ENTITY` every 2 s.
 
 ---
 

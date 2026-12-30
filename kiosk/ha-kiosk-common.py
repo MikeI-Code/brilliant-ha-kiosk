@@ -10,6 +10,7 @@ Small things every reader and publisher needs to agree on:
 * ``service_env``: how the opt-in services (voice, intercom, capture) see the settings Home
   Assistant may change, and ``night_time`` / ``light_entity_id`` / ``load_label``: what the MQTT
   service accepts for the night hours and the touch sliders.
+* ``night_entity``: the Home Assistant entity that says when it is night, if one is chosen.
 * ``explained``: the sentence that says what a setting does, added to its entity in Home Assistant
   as the attribute ``explanation``.
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
@@ -144,6 +145,7 @@ def read_settings(paths=None):
 # SLEEP_START / SLEEP_END as Home Assistant may set them: 24-hour HH:MM, two digits each.
 NIGHT_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 ENTITY_ID_MAX = 255
+ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 LIGHT_ENTITY_ID = re.compile(r"light\.[a-z0-9_]+")
 LOAD_LABEL_MAX = 64                       # a wired load's name as Brilliant shows it
 
@@ -153,10 +155,20 @@ def night_time(value):
     return isinstance(value, str) and bool(NIGHT_TIME.fullmatch(value))
 
 
+def entity_id(value, pattern=ENTITY_ID):
+    """True for one Home Assistant entity id (that matches ``pattern``)."""
+    return isinstance(value, str) and len(value) <= ENTITY_ID_MAX and bool(pattern.fullmatch(value))
+
+
+def night_entity(env):
+    """NIGHT_ENTITY, when it decides the night (NIGHT_SOURCE=entity) and is one entity id, else ""."""
+    entity = env.get("NIGHT_ENTITY")
+    return entity if env.get("NIGHT_SOURCE") == "entity" and entity_id(entity) else ""
+
+
 def light_entity_id(value):
     """True for one Home Assistant light entity id, such as light.living_room."""
-    return (isinstance(value, str) and len(value) <= ENTITY_ID_MAX
-            and bool(LIGHT_ENTITY_ID.fullmatch(value)))
+    return entity_id(value, LIGHT_ENTITY_ID)
 
 
 def load_label(value):

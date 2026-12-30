@@ -2,7 +2,8 @@
 # Backlight manager for the Brilliant HA kiosk.
 #  Day:   full brightness while touched; after IDLE_DIM_SECS without a touch it shows the photo
 #         screensaver (SCREENSAVER=1, at PHOTO_LEVEL) or dims to DIM_LEVEL (SCREENSAVER=0).
-#  Night: screen fully off (SLEEP_START..SLEEP_END); a touch wakes it for NIGHT_WAKE_SECS.
+#  Night: screen fully off (SLEEP_START..SLEEP_END, or as a Home Assistant entity says: is_night);
+#         a touch wakes it for NIGHT_WAKE_SECS.
 # Writes the current state to /run/ha-kiosk-display/state so the kiosk can swallow the waking touch
 # and show the screensaver. Settings come from /etc/ha-kiosk/kiosk.env.
 
@@ -186,8 +187,25 @@ set_state() {  # set_state <awake|dim|photos|asleep>
     echo "display: $1 (level $lvl, cpu $gov)"
 }
 
+# The answer of NIGHT_ENTITY, "<epoch seconds> <on|off> <entity>", from ha-kiosk-bridge (Night there). It
+# counts for NIGHT_STALE seconds; then, and without one, the clock decides. read_night starts no
+# process: the idle loop calls it every 2 s.
+NIGHT_STALE=600
+read_night() {
+    night_at=; night_word=
+    [ -r "$SHADOW/night" ] && read -r night_at night_word night_rest < "$SHADOW/night"
+}
+night_entity() {   # true when the answer counts; it is in $night_word
+    read_night
+    case "$night_word" in on|off) ;; *) return 1 ;; esac
+    case "$night_at" in 0*|*[!0-9]*|???????????*) return 1 ;; esac
+    night_age=$(( $(date +%s) - night_at ))
+    [ "$night_age" -ge 0 ] && [ "$night_age" -le "$NIGHT_STALE" ]
+}
+
 is_night() {
     [ "${NIGHT_MODE:-1}" = 1 ] || return 1
+    if night_entity; then [ "$night_word" = on ]; return; fi
     now=$(date +%H%M); s=$(echo "$SLEEP_START" | tr -d :); e=$(echo "$SLEEP_END" | tr -d :)
     if [ "$s" -gt "$e" ]; then [ "$now" -ge "$s" ] || [ "$now" -lt "$e" ]
     else [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]; fi
@@ -262,11 +280,13 @@ while true; do
     set_state awake
     if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
     while touched_within "$hold" || wake_requested; do :; done        # stay awake while being used
+    read_night; night_was=$night_word
     cur=$(idle_state)
     [ "$cur" = photos ] && build_photos             # pick up newly synced photos
     set_state "$cur"
     PHOTOS_SINCE=$(date +%s)
-    # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
+    # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s, and at once when
+    # the night's entity says something new.
     was_on=0; brilliant_screen_on && was_on=1
     motion_at=$(motion_signal); n=0
     while ! touched_within 2 && ! wake_requested; do
@@ -277,6 +297,8 @@ while true; do
             echo "display: motion"; break
         fi
         motion_at=$now_motion; was_on=$now_on
+        read_night; [ "$night_word" = "$night_was" ] || n=15
+        night_was=$night_word
         n=$((n + 1)); [ $n -lt 15 ] && continue; n=0
         nxt=$(idle_state)
         [ "$nxt" != "$cur" ] && { cur=$nxt; set_state "$cur"; PHOTOS_SINCE=$(date +%s); }

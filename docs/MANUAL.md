@@ -269,6 +269,7 @@ so they have no effect with the kiosk installed.
 | Prioritize Wi-Fi during live video | Switch, only on i350 panels, off by default: `CAMERA_WIFI_FIRST` (section 7) |
 | Day brightness | Awake backlight level (1–15) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
+| Night source, Night entity | `NIGHT_SOURCE` and `NIGHT_ENTITY`: `clock` (the two times above) or `entity`, a Home Assistant entity that is `on` at night, such as `input_boolean.night` (section 6). Taken within 10 seconds, without a restart |
 | **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched right after a change, without a restart. A folder outside the one in `kiosk.env` needs a permission (see *Permissions* below) |
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
@@ -283,6 +284,7 @@ so they have no effect with the kiosk installed.
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `not_allowed_on_this_panel`, `microphone_locked_and_camera_off`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
+| **Night decided by** | Diagnostic: `clock`, `entity`, `clock_fallback` (an entity is chosen, but the clock decides), or `none` (**Night mode** is off). Its attributes are the entity, its state, and the reason for the clock: `no_entity`, `not_found`, `not_on_or_off`, or `no_answer` |
 | **Wake screen** | Button: wakes the display as if touched |
 | **Gesture** | Event entity: every multi-finger gesture (`2_tap`, `3_tap`, `2_swipe_left`, …), for automations |
 | Privacy | Diagnostic: `open`, `mic_locked`, `camera_locked` or `mic_and_camera_locked` (`ALLOW_MIC` / `ALLOW_CAMERA`), with the panel's group as an attribute |
@@ -1036,6 +1038,19 @@ The **`ha-kiosk-display`** service owns the screen:
   at `PHOTO_LEVEL`. Set `SCREENSAVER=0` to just dim (to `DIM_LEVEL`) instead. See **Choosing the photos** below.
 * **Night**: from `SLEEP_START` to `SLEEP_END` (21:00–06:30) the screen is off. A touch wakes it
   for `NIGHT_WAKE_SECS` (3 min). `NIGHT_MODE=0` (or the Night mode switch) turns the schedule off.
+  * **Night by a Home Assistant entity** (`NIGHT_SOURCE=entity`, or **Night source** = `entity`): it is
+    night while the entity in `NIGHT_ENTITY` (**Night entity**) is `on`, and day while it is `off`,
+    whatever the time. It can be a switch, a helper such as `input_boolean.night`, a schedule, or
+    anything else that is on or off. Give several panels the same entity, and they change together.
+    Home Assistant tells the panel when the entity changes. A dark or idle screen follows within a few
+    seconds, and a screen in use finishes its usual time first.
+  * **Without an answer** (Home Assistant is away, or the entity is `unavailable`), the last one counts
+    for 10 minutes, so a restart of Home Assistant doesn't switch the screen. After that, and at once
+    when the entity doesn't exist or was never `on` or `off`, `SLEEP_START` and `SLEEP_END` decide
+    until the entity answers again. So set those two as well. **Night decided by** says what counts now.
+  * If the network fails without closing the panel's connection, the panel can take up to about half an
+    hour to notice, and the last answer counts until then.
+  * This needs the native UI. With `KIOSK_MODE=web` the clock always decides.
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
   screensaver or night, the panel returns to the Home tab.
 * **Motion wake**: walking up to the panel wakes it (`MOTION_WAKE=day`, `always` or `off`). It uses
@@ -1124,6 +1139,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | Setting | Default | Meaning |
 |---|---|---|
 | `SLEEP_START` / `SLEEP_END` | `21:00` / `06:30` | Night window (screen off) |
+| `NIGHT_SOURCE` | `clock` | What says that it is night: `clock` = the two times above, `entity` = `NIGHT_ENTITY` (native UI only) |
+| `NIGHT_ENTITY` | — | With `NIGHT_SOURCE=entity`: a Home Assistant entity that is `on` at night and `off` by day (section 6) |
 | `DAY_LEVEL` | `15` | Awake brightness (backlight 0–15) |
 | `DIM_LEVEL` | `4` | Idle brightness when `SCREENSAVER=0` |
 | `IDLE_DIM_SECS` | `300` | Seconds without a touch before the screensaver |

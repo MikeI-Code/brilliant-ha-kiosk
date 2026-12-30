@@ -193,6 +193,7 @@ set_state() {
     if [ "$1" != awake ] && [ "$GOING_IDLE" = 1 ]; then GOING_IDLE=0; kill -USR1 $$; fi
 }
 is_night() { [ "$NIGHT" = 1 ]; }
+read_night() { night_word=; }
 idle_state() { if is_night; then echo asleep; else echo photos; fi; }
 build_photos() { :; }
 brilliant_screen_on() { return 1; }
