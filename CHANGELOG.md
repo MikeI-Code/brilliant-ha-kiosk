@@ -48,6 +48,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Camera pictures slowed down live video.** The camera tiles behind the full-screen view kept
   loading new ones, and the view loaded the same Ring still every 3 seconds. Now the tiles wait, and
   the view loads a Ring still only when there is a new one.
+- **A favorite that would not play only showed a technical error**, for 3 seconds. The panel now names
+  the favorite and the speaker and says what to try. Every failure message stays for 6 seconds, and the
+  log says which command failed.
 - **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 

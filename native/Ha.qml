@@ -22,7 +22,7 @@ Item {
     signal entityUpdated(string entityId)
     signal statesLoaded()
     signal lovelaceUpdated(string urlPath)   // a dashboard was saved in HA
-    signal callFailed(int id, string message) // a service call was rejected by HA
+    signal callFailed(int id, string message) // a service call was rejected by HA; message is for the screen
     signal callDone(int id)                   // a service call was carried out
 
     // Qt keeps about 25 KB of every XMLHttpRequest that failed until it is aborted, also after it has
@@ -270,16 +270,23 @@ Item {
     }
 
     // entityId: an entity id, a list of them, or a whole target ({area_id: "kitchen"}).
-    function callService(domain, service, data, entityId, cb) {
+    // sayOnFail: what the screen says when HA rejects it, instead of HA's own, often technical, words.
+    function callService(domain, service, data, entityId, cb, sayOnFail) {
         var msg = { type: "call_service", domain: domain, service: service };
         if (data) msg.service_data = data;
         if (entityId) msg.target = typeof entityId === "object" && entityId.length === undefined
                                    ? entityId : { entity_id: entityId };
         if (cb) msg.return_response = true;
         var id = send(msg, cb);
-        if (id < 0) callFailed(-1, "Not connected to Home Assistant");
-        else _svc[id] = true;
+        if (id < 0) callFailed(-1, "Couldn't do that: Not connected to Home Assistant");
+        else _svc[id] = { call: domain + "." + service, target: msg.target, data: data, say: sayOnFail || "" };
         return id;
+    }
+
+    // A failed call for the log. Of its data only what was to be played: a lock's holds its code.
+    function _described(svc) {
+        var played = svc.call === "media_player.play_media" && svc.data ? " (" + svc.data.media_content_id + ")" : "";
+        return svc.call + " " + JSON.stringify(svc.target || {}) + played;
     }
 
     // Background forecast fetch: no "Couldn't do that" toast on failure. cb(list) gets [] on failure.
@@ -337,8 +344,8 @@ Item {
             var cb = _pending[m.id];
             var svc = _svc[m.id]; delete _svc[m.id];
             if (cb) { delete _pending[m.id]; cb(m); }
-            else if (!m.success) console.log("ha: call failed: " + JSON.stringify(m.error));
-            if (svc && !m.success) callFailed(m.id, (m.error && m.error.message) || "Request failed");
+            else if (!m.success) console.log("ha: call failed: " + (svc ? _described(svc) + ": " : "") + JSON.stringify(m.error));
+            if (svc && !m.success) callFailed(m.id, svc.say || "Couldn't do that: " + ((m.error && m.error.message) || "Request failed"));
             else if (svc) callDone(m.id);
         }
     }

@@ -242,14 +242,15 @@ def test_home_assistant_reports_each_call_once() -> None:
     lines = re.search(r"^ +var svc = _svc.*?callDone\(m\.id\);$", ha, re.MULTILINE | re.DOTALL)
     assert lines
     out = _node(f"""
-      var _svc = {{ 1: true, 2: true }}, _pending = {{}}, seen = [];
+      var _svc = {{ 1: {{ call: "lock.lock" }}, 2: {{ call: "lock.unlock" }} }}, _pending = {{}}, seen = [];
       console.log = function () {{}};
       function callDone(id) {{ seen.push(["done", id]); }}
       function callFailed(id, message) {{ seen.push([message, id]); }}
+      {_functions("Ha.qml", "_described")}
       function take(m) {{ var cb; {lines[0]} }}
       for (var i = 0; i < 3; i++) {{
         take({{ id: 1, success: true }}); take({{ id: 2, success: false, error: {{ message: "no" }} }});
         take({{ id: 3, success: true }}); }}
       process.stdout.write(JSON.stringify(seen));
     """)
-    assert out == [["done", 1], ["no", 2]]
+    assert out == [["done", 1], ["Couldn't do that: no", 2]]
