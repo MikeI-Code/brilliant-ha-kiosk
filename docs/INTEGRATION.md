@@ -376,7 +376,7 @@ HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOT
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+MESH_LIGHTS DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
@@ -473,6 +473,41 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 per-gangbox sensors) and motion are polled every second, the other panel rows every `DIAG_SECS`
 (default 60); kiosk display rows are
 polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.env`.
+
+**Smart Dimmers and Smart Plugs.** They belong to the home and every panel
+reaches them (the bus device `ble_mesh`), so they are of no panel in Home Assistant either. All
+their entities are on one device, "Brilliant Smart Switches" (identifier `brilliant_smart_switches`),
+and their topics are under `<MQTT_BASE>/mesh/`, not under a panel's `<base>`:
+
+| Component | Discovery topic, unique id | State topic | Command topic and payload |
+|---|---|---|---|
+| `switch` "Add \<name\>" (config), one for each device found | `<prefix>/switch/brilliant_mesh/<id>_added/config`, `brilliant_mesh_<id>_added` | `mesh/<id>/added`: `ON`/`OFF` | `mesh/<id>/added/set` `ON`/`OFF` |
+| `light`, a Smart Dimmer that was added (peripheral type 27) | `<prefix>/light/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON as for the wired lights | `mesh/<id>/set` JSON as for the wired lights |
+| `switch` (outlet), a Smart Plug that was added (peripheral type 83) | `<prefix>/switch/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON `{"state": "ON"/"OFF"}` | `mesh/<id>/set` JSON `{"state": "ON"/"OFF"}` |
+
+`<id>` is the peripheral's name on `ble_mesh` (lowercase hex). A device is offered when it has the
+variables `on` and `display_name`; one with `intensity` is a dimmer. A Smart Dimmer's level is
+written on a scale of 0 to 1000, or to its `max_intensity_value` if it reports one. Nothing is
+published for a device, apart from its "Add" switch, until that switch is turned on. Turning it off
+publishes an empty discovery config for the light or outlet. Retained commands are ignored.
+
+One panel serves them at a time. Each panel in full mode (`KIOSK_MQTT=1`) that can read them, and
+whose `kiosk.env` does not say `MESH_LIGHTS=off`, says so every 5 s with a retained `1` on
+`<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot). An offer counts for 20 s. The first by
+node name of those that offer and whose `<MQTT_BASE>/<node>/availability` is `online` publishes the
+discovery and the states, and carries out the commands. Every panel works that out by itself from
+the same topics, 15 s after it connected at the earliest. A panel that could not read the devices
+three times in a row withdraws its offer and looks again every 20 s. An entity is available while
+the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
+(`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
+serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
+the discovery anew, with its own availability topics.
+
+What was added is the retained `mesh/<id>/added`, which only the serving panel writes. The other
+panels follow it, and each keeps the ids in `/var/lib/ha-kiosk/mesh-added`. A panel that starts to
+serve uses what the broker kept and, for a broker that kept nothing, its own file. These discovery
+topics are shared by the panels, so they are not in a panel's record of discovery topics and
+`ha-kiosk-setup` does not withdraw them.
 
 **Plain-text notices for installers** (all retained under `<base>/`):
 

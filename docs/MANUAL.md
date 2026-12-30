@@ -281,6 +281,30 @@ so they have no effect with the kiosk installed.
 Switches and the brightness number are stored on the panel in `/var/lib/ha-kiosk/overrides.env`,
 which takes precedence over `kiosk.env`, and they survive reboots and reinstalls.
 
+**Smart Dimmers and Smart Plugs.** These Brilliant devices have no Wi-Fi. They talk to the
+panels over Bluetooth mesh, and a panel passes Home Assistant's commands on to them. They belong
+to the home and not to one panel, so they get a device of their own in Home Assistant, **Brilliant
+Smart Switches**:
+
+| Entity | What it does |
+|---|---|
+| **Add \<name\>** | One switch for each device the panels find, off at first. Turn it on to add that device to Home Assistant, and off to take it out again. Finding only reads Brilliant's own list: nothing is sent to the device |
+| **\<name\>** (light) | A Smart Dimmer you added: on/off and brightness |
+| **\<name\>** (switch) | A Smart Plug you added, as an outlet. Not yet tried on a real Smart Plug |
+
+- A device has to be set up in the Brilliant app first. The name is the one it has there.
+- One panel serves all of them. The panels settle among themselves which one, and another takes
+  over within about 20 seconds when it goes offline. Nothing has to be set up for this.
+- Your choices are kept on the MQTT broker for the whole home, and each panel keeps a copy.
+- Without Home Assistant: publish `ON` or `OFF` to `<MQTT_BASE>/mesh/<id>/added/set`. The retained
+  `<MQTT_BASE>/mesh/<id>/added` topics show what was found.
+- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds.
+- `MESH_LIGHTS=off` in a panel's `kiosk.env` keeps that panel out of it, for example one that is
+  too far from the devices. With `KIOSK_MQTT=kiosk`, a panel takes no part: brilliant-mqtt
+  publishes these devices itself.
+- When you remove the kiosk from your last panel, delete the **Brilliant Smart Switches** device in
+  Home Assistant. That also clears what the broker kept for it.
+
 The kiosk also publishes two retained topics for other software: `<MQTT_BASE>/<node>/kiosk_state`
 (`active`; `ha-kiosk-setup` leaves `disabled`, `not_installed` or `failed` there when the kiosk
 stops) and `<MQTT_BASE>/<node>/discovery` (JSON with `state`, `host`, `device_id`, `room`), which
@@ -1122,6 +1146,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_USER` / `MQTT_PASSWORD` | — | Broker login (`kiosk.env` is root-only on the panel) |
 | `MQTT_BASE` | `brilliant_kiosk` | Topic prefix for state and commands (`<MQTT_BASE>/<node>/...`). A custom prefix stops the Home Assistant integration's discovery; add such a panel by hand |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
+| `MESH_LIGHTS` | `on` | Brilliant's Smart Dimmers and Smart Plugs in Home Assistant (section 2.7). `off` = this panel takes no part in finding and serving them. Which devices are added is chosen in Home Assistant, not here |
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |

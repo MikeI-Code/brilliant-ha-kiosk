@@ -18,11 +18,18 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   sensor  Privacy                   open / mic_locked / camera_locked / mic_and_camera_locked
                                     (ALLOW_MIC / ALLOW_CAMERA, plus PANEL_GROUP; diagnostic)
 
+And one HA device for the whole home, "Brilliant Smart Switches", for Brilliant's Smart Dimmers and
+Smart Plugs, which every panel reaches over Bluetooth mesh:
+
+  switch  Add <name>                one for each device found, off at first: on adds the device below
+  light   <name>                    a Smart Dimmer that was added
+  switch  <name>                    a Smart Plug that was added (outlet)
+
 Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env) and the
 display service is restarted to apply them.
 
-Apart from switching and dimming those loads, everything here only reads Brilliant's bus: no
-calibration, HomeKit or BLE variable is ever written.
+Apart from switching and dimming those loads and the Smart Dimmers and Smart Plugs that were added,
+everything here only reads Brilliant's bus: no calibration, HomeKit or BLE variable is ever written.
 """
 import json
 import os
@@ -80,6 +87,56 @@ CALIBRATION = {"0": "idle", "1": "running", "2": "success"}   # MinDimlevelCalib
 def gb_suffix(n):
     """Entity key suffix and name label for gangbox_peripheral_<n> (0 keeps the original ids)."""
     return ("", "") if n == 0 else (f"_{n}", f" {n + 1}")
+
+
+MESH_ID = re.compile(r"[0-9a-f]{8,64}")     # a Smart Dimmer or Smart Plug, as the bus names it
+MESH_SETTLE = 15        # s after connecting before a panel serves them: the others' words are still arriving
+MESH_FAILS = 3          # looks in a row that could not read them before a panel steps back for another
+MESH_REFRESH = 600      # s after which the serving panel says again what there is
+MESH_BEAT = 5           # s between a panel's words that it still offers to serve them
+MESH_STALE = 20         # s without that word after which its offer does not count any more
+MESH_GONE = 30          # good looks in a row a device is missing from before it is taken away
+MESH_OFF = {"off", "0", "false", "no"}      # what MESH_LIGHTS says to keep a panel out of it
+MESH_ADDED = "/var/lib/ha-kiosk/mesh-added"     # the ids of the devices that were added, one a line
+MESH_MOST = 256         # at most this many are remembered as added
+
+
+def mesh_server(online, offers):
+    """The panel that serves Brilliant's Smart Dimmers and Smart Plugs: of those that offer to and
+    are connected, the first by name. Every panel works it out alone and arrives at the same one.
+    None when there is none."""
+    up = sorted(node for node in offers if online.get(node))
+    return up[0] if up else None
+
+
+def mesh_switches(now):
+    """{id: (name, kind, state)} of the devices a look found, without those that cannot be read
+    just now (a value missing or not a number). The kind: "plug", "dimmer" or "light" (on and off)."""
+    found = {}
+    for i, v in sorted(now.items()):
+        try:
+            if MESH_ID.fullmatch(i):
+                kind = "plug" if v.get("is_plug") else "dimmer" if "intensity" in v else "light"
+                state = {"state": "ON" if v["on"] == "1" else "OFF"}
+                if "intensity" in v:
+                    state["brightness"] = round(100 * int(v["intensity"]) / common.mesh_level_max(v))
+                found[i] = ((v.get("display_name") or "").strip() or "Brilliant switch", kind,
+                            json.dumps(state))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return found
+
+
+def read_added(path):
+    """The ids of the devices that were added, as this panel last knew them."""
+    return {line for line in read(path).split() if MESH_ID.fullmatch(line)}
+
+
+def write_added(path, added):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write("".join(i + "\n" for i in sorted(added)))
+    os.replace(path + ".tmp", path)
 
 
 def deciwatts_to_w(value):
@@ -434,6 +491,223 @@ class KioskMqtt:
             "mic": "locked" if mic else "allowed", "camera": "locked" if cam else "allowed",
             "group": str(self.env.get("PANEL_GROUP", "")).strip()}, sort_keys=True))
 
+    # ---------- Brilliant's Smart Dimmers and Smart Plugs ----------
+    # Smart Dimmers and Smart Plugs belong to the home, and every panel reaches them over Bluetooth
+    # mesh. Home Assistant gets a switch "Add <name>" for each one found, off at first. Turned on,
+    # it adds a light for a dimmer and a switch (outlet) for a plug, which may feed anything.
+    # One panel serves them all. Every panel that can read them says so every MESH_BEAT seconds
+    # (<MQTT_BASE>/mesh/offers/<node>), and the first by name of those that are connected and were
+    # heard of late does it (mesh_server). A panel that leaves is known by its availability (the
+    # broker's last will), one that hangs by its silence, and the next takes over. The entities
+    # are available while the serving panel is connected and its <base>/mesh_serving says that
+    # it serves: each panel takes that word back when it connects, so none is left from before.
+    # What was added is the retained <MQTT_BASE>/mesh/<id>/added (ON or OFF), which only the serving
+    # panel writes. Each panel also keeps it in MESH_ADDED, for a broker that lost what it kept.
+    # MESH_LIGHTS=off in a panel's settings file keeps that panel out of it.
+    mesh = {}                # what this panel serves now: {id: (name, kind, added)}
+    mesh_offered = False     # whether it offers to serve them
+    mesh_fails = 0           # looks in a row at which they could not be read
+    mesh_connected = 0.0     # when the broker last took this panel (time.monotonic())
+    mesh_again = 0.0         # when what there is gets said again
+    mesh_beat = 0.0          # when it last said that it offers
+    mesh_missed = None       # {id: good looks in a row it was missing from}
+    mesh_wait = 0.0          # a panel that cannot read them looks again at this time, not every second
+    mesh_added = None        # the ids of those that were added (read from MESH_ADDED at first use)
+    peers_online = None      # {panel: connected?}, as the panels' availability says
+    peers_offer = None       # {panel: when its offer was last heard}
+
+    @property
+    def root(self):
+        return self.base.rsplit("/", 1)[0]      # MQTT_BASE
+
+    @property
+    def mroot(self):
+        return f"{self.root}/mesh"
+
+    def _mesh_serving(self, yes):
+        self.c.publish(f"{self.base}/mesh_serving", "online" if yes else "offline", retain=True)
+
+    def _mesh_wanted(self):
+        """This panel takes part. Not beside another integration, which publishes the panel itself
+        (brilliant-mqtt has these devices too)."""
+        return not self.kiosk_only and str(self.env.get("MESH_LIGHTS", "")).strip().lower() not in MESH_OFF
+
+    def _mesh_peers(self):
+        if self.peers_online is None:
+            self.peers_online, self.peers_offer = {}, {}
+        return self.peers_online, self.peers_offer
+
+    def _mesh_picks(self):
+        if self.mesh_added is None:
+            self.mesh_added = read_added(MESH_ADDED)
+        return self.mesh_added
+
+    def _mesh_pick(self, i, on):
+        """Remember that a device was added, or taken out again."""
+        added = self._mesh_picks()
+        if (i in added) == on or (on and len(added) >= MESH_MOST):
+            return
+        (added.add if on else added.discard)(i)
+        try:
+            write_added(MESH_ADDED, added)
+        except OSError as e:
+            print(f"mqtt: {MESH_ADDED}: {e}", flush=True)
+
+    def _mesh_offer(self, yes, now):
+        if self.mesh_offered != yes or (yes and now - self.mesh_beat >= MESH_BEAT):
+            self.mesh_offered, self.mesh_beat = yes, now
+            self.c.publish(f"{self.mroot}/offers/{self.node}", "1" if yes else "", retain=True)
+
+    def _mesh_turn(self, now):
+        """(whether this panel serves them now, whether another connected panel offers to)."""
+        peers_online, peers_offer = self._mesh_peers()
+        online = {**peers_online, self.node: True}
+        offers = {n for n, heard in list(peers_offer.items()) if n != self.node and now - heard < MESH_STALE}
+        others = any(online.get(n) for n in offers)
+        if self.mesh_offered:
+            offers.add(self.node)
+        return mesh_server(online, offers) == self.node, others
+
+    def _mesh_topic(self, i, kind):
+        """The discovery topic of a device that was added, or of its "Add" switch (kind "add")."""
+        if kind == "add":
+            return f"{self.disc}/switch/brilliant_mesh/{i}_added/config"
+        return f"{self.disc}/{'switch' if kind == 'plug' else 'light'}/brilliant_mesh/{i}/config"
+
+    def _mesh_config(self, i, name, kind):
+        m = f"{self.mroot}/{i}"
+        if kind == "add":
+            entity = {"unique_id": f"brilliant_mesh_{i}_added", "name": f"Add {name}",
+                      "icon": "mdi:plus-circle-outline", "entity_category": "config",
+                      "state_topic": f"{m}/added", "command_topic": f"{m}/added/set"}
+        else:
+            # A plug has the topics of a light: the same words go both ways.
+            level = {"brightness": True, "brightness_scale": 100} if kind == "dimmer" else {}
+            plug = {"device_class": "outlet", "value_template": "{{ value_json.state }}",
+                    "state_on": "ON", "state_off": "OFF",
+                    "payload_on": '{"state": "ON"}', "payload_off": '{"state": "OFF"}'}
+            entity = {"unique_id": f"brilliant_mesh_{i}", "name": name,
+                      **(plug if kind == "plug" else {"schema": "json", **level}),
+                      "state_topic": f"{m}/state", "command_topic": f"{m}/set"}
+        return {**entity,
+                # Available while the panel that serves it is connected, and says that it serves.
+                "availability": [{"topic": f"{self.base}/availability"}, {"topic": f"{self.base}/mesh_serving"}],
+                "availability_mode": "all",
+                "device": {"identifiers": ["brilliant_smart_switches"],
+                           "name": "Brilliant Smart Switches", "manufacturer": "Brilliant"}}
+
+    def _mesh_leave(self, others):
+        """Stop serving them. With no other panel to take over, their entities say so: unavailable."""
+        if self.mesh and not others:
+            self._mesh_serving(False)
+        self.mesh, self.mesh_missed = {}, None
+
+    def _poll_mesh(self):
+        now = time.monotonic()
+        if now - self.mesh_connected < MESH_SETTLE:
+            return                      # the others' words are still arriving
+        serving, others = self._mesh_turn(now)
+        if not self._mesh_wanted():
+            self._mesh_offer(False, now)
+            self._mesh_leave(others)
+            return
+        if self.mesh_offered and not serving:
+            self._mesh_offer(True, now)     # still there, should the serving panel go
+            self._mesh_leave(True)          # another panel's turn
+            return
+        if not self.mesh_offered and now < self.mesh_wait:
+            return
+        try:
+            found = mesh_switches(self.control.mesh())
+            if not found:
+                raise LookupError("none found")     # the bus has none to show just now: not "all were removed"
+        except Exception as e:  # noqa: BLE001 - after MESH_FAILS another panel gets the turn
+            # Said once. A home without any stays quiet.
+            if not self.mesh_fails and (self.mesh_offered or not isinstance(e, LookupError)):
+                print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
+            self.mesh_fails += 1
+            if self.mesh_fails >= MESH_FAILS:
+                self._mesh_offer(False, now)
+                self._mesh_leave(others)
+                self.mesh_wait = now + MESH_STALE
+            return
+        self.mesh_fails = 0
+        offered = self.mesh_offered
+        self._mesh_offer(True, now)
+        if not offered:                 # it reads them: in line, and it serves from the next look on if it is its turn
+            return
+        # One that a look does not show stays for MESH_GONE looks: only then was it taken out of the home.
+        missed = self.mesh_missed if self.mesh_missed is not None else {}
+        for i in set(self.mesh) - set(found):
+            missed[i] = missed.get(i, 0) + 1
+        gone = {i for i, n in missed.items() if n >= MESH_GONE}
+        self.mesh_missed = {i: n for i, n in missed.items() if i not in found and i not in gone}
+        added = self._mesh_picks()
+        shown = {i: (*self.mesh[i][:2], i in added) for i in self.mesh_missed if i in self.mesh}
+        shown.update({i: (name, kind, i in added) for i, (name, kind, _state) in found.items()})
+        if shown != self.mesh or now >= self.mesh_again:
+            for i, (name, kind, picked) in shown.items():
+                for what in ("add", kind) if picked else ("add",):
+                    self.c.publish(self._mesh_topic(i, what), json.dumps(self._mesh_config(i, name, what)),
+                                   retain=True)
+                self.last.pop(f"//mesh/{i}", None)
+                self.last.pop(f"//mesh/{i}/added", None)
+            self._mesh_serving(True)
+            self.mesh_again = now + MESH_REFRESH
+        for i, (_name, kind, picked) in self.mesh.items():
+            # Out of Home Assistant: one that left the home, with its "Add" switch, and one whose
+            # "Add" switch was turned off. Only here, where a command was seen: never because the
+            # broker or the file has nothing to say about it.
+            if i in gone:
+                self.c.publish(self._mesh_topic(i, "add"), "", retain=True)
+            if picked and (i in gone or not shown[i][2]):
+                self.c.publish(self._mesh_topic(i, kind), "", retain=True)
+        self.mesh = shown
+        for i, (_name, _kind, picked) in shown.items():
+            word = "ON" if picked else "OFF"
+            if self.last.get(f"//mesh/{i}/added") != word:
+                self.last[f"//mesh/{i}/added"] = word
+                self.c.publish(f"{self.mroot}/{i}/added", word, retain=True)
+        for i, (_name, _kind, state) in found.items():
+            if shown[i][2] and self.last.get(f"//mesh/{i}") != state:
+                self.last[f"//mesh/{i}"] = state
+                self.c.publish(f"{self.mroot}/{i}/state", state, retain=True)
+
+    def _mesh_message(self, topic, payload, retained):
+        """True when the message was about the Smart Dimmers and Smart Plugs: another panel coming
+        or going, one offering to serve them, what was added, or a command, which only the serving
+        panel carries out. A retained command comes again at every reconnect: it is of some other
+        time."""
+        parts = topic.split("/")
+        online, offers = self._mesh_peers()
+        mesh = self.mesh                # what it serves at this moment: the poll replaces it
+        if topic.startswith(self.mroot + "/"):
+            name = topic[len(self.mroot) + 1:]
+            i, _, what = name.partition("/")
+            if i == "offers":
+                if payload:
+                    offers[what] = time.monotonic()
+                else:
+                    offers.pop(what, None)
+            elif not MESH_ID.fullmatch(i):
+                pass
+            elif what == "added":
+                # The broker's kept word, or the serving panel's. A serving panel hears its own.
+                if retained or not mesh:
+                    self._mesh_pick(i, payload == "ON")
+            elif what == "added/set":
+                if i in mesh and not retained and payload in ("ON", "OFF"):
+                    self._mesh_pick(i, payload == "ON")     # the next look adds it, or takes it out
+            elif what == "set":
+                if i in mesh and mesh[i][2] and not retained:
+                    self.control.apply_mesh(self._load_request(payload), i)
+                    self.last.pop(f"//mesh/{i}", None)      # the next look sends its state again
+            return True
+        if topic.startswith(self.root + "/") and parts[-1] == "availability" and len(parts) == self.root.count("/") + 3:
+            online[parts[-2]] = payload == "online"
+            return True
+        return False
+
     # ---------- connection ----------
     def start(self):
         self.c.connect_async(self.env["MQTT_HOST"], int(self.env.get("MQTT_PORT", "1883")), keepalive=30)
@@ -441,6 +715,15 @@ class KioskMqtt:
         threading.Thread(target=self._poll_loop, daemon=True).start()
 
     def _on_connect(self, client, userdata, flags, reason, props=None):
+        # The time a panel gives the other panels' words (MESH_SETTLE) starts when this is done:
+        # none of them is delivered before.
+        self.mesh_connected = float("inf")
+        try:
+            self._connected(client, reason)
+        finally:
+            self.mesh_connected = time.monotonic()
+
+    def _connected(self, client, reason):
         if reason.is_failure:
             print(f"mqtt: connect failed: {reason}", flush=True)
             return
@@ -448,6 +731,18 @@ class KioskMqtt:
         client.subscribe(f"{self.base}/+/set")
         client.subscribe(f"{self.base}/wake/press")
         client.subscribe(f"{self.disc}/status")         # HA restarted -> resend discovery
+        # The Smart Dimmers and Smart Plugs. This panel does not serve or offer yet: its words of
+        # before it restarted are taken back. Then: who is connected, who offers to serve them,
+        # what was added, commands.
+        self.peers_online, self.peers_offer = {}, {}
+        self.mesh, self.mesh_missed, self.mesh_offered = {}, None, False
+        client.publish(f"{self.mroot}/offers/{self.node}", "", retain=True)
+        self._mesh_serving(False)
+        if self._mesh_wanted():
+            client.subscribe(f"{self.root}/+/availability")
+            client.subscribe(f"{self.mroot}/offers/+")
+            for what in ("set", "added", "added/set"):
+                client.subscribe(f"{self.mroot}/+/{what}")
         self.publish_discovery()
         client.publish(f"{self.base}/availability", "online", retain=True)
         client.publish(f"{self.base}/kiosk_state", "active", retain=True)   # for other integrations
@@ -469,9 +764,12 @@ class KioskMqtt:
         if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
             return      # a retained command is an old one, replayed at every reconnect
         try:
+            if self._mesh_message(topic, payload, msg.retain):
+                return
             if topic == f"{self.disc}/status":
                 if payload == "online":
                     self.publish_discovery()
+                    self.mesh_again = 0.0       # and the Smart Dimmers and Smart Plugs too
             elif topic == f"{self.base}/load/set" and self.has_load():
                 self.control.apply(self._load_request(payload))
                 self.last.pop("load/state", None)
@@ -646,6 +944,10 @@ class KioskMqtt:
         if self.kiosk_only:
             self._poll_display()
             return
+        try:
+            self._poll_mesh()
+        except Exception as e:  # noqa: BLE001 - the panel's own lights and sensors go on
+            print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
         # Loads are read every second, so a tap on the wall and its power show up in HA at once; the
         # diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes power changes above
         # ~40 W / 10 %, temperature is effectively poll-only).
