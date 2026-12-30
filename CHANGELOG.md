@@ -45,6 +45,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **A photo folder chosen in Home Assistant is used at once.** The photo sync read `HA_PHOTO_FOLDER` only when the kiosk started. The MQTT service now tells it when the folder changes, so nothing has to keep checking.
 
 ### Fixed
+- **On the screensaver, a long date and a long weather line were drawn over each other**, such as "Wednesday, December 30" and "Partly cloudy · 75° / 58°". The two stand side by side, and nothing checked whether both fit. Now the panel measures them. When they don't fit, the weather is written in two lines, with the day's high and low below its word. With a larger **Text size** the date uses two lines as well.
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
   asked for every change of every entity in the home at once. While Home Assistant starts, that can be
   more than a panel can keep up with, and Home Assistant then disconnects it ("Client unable to keep

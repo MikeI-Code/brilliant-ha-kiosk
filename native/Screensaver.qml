@@ -49,6 +49,22 @@ Rectangle {
         function onEntityUpdated(id) { if (ss.active && id === ss.weatherEntity) ss.w = Ha.get(id); }
     }
 
+    // The date and the line of the weather stand side by side. Where they are too wide for that, the
+    // weather is written in two lines, and with larger text the date as well.
+    readonly property bool weatherShown: showWeather && w !== null && w.state !== "unavailable"
+    readonly property string sky: w ? cond(w.state) : ""
+    readonly property string highLow: today && today.templow !== undefined
+        ? Math.round(today.temperature) + "° / " + Math.round(today.templow) + "°" : ""
+    readonly property int split: weatherShown
+        ? splitUp(width - 48 * Theme.u, 12 * Theme.u, wholeDate.advanceWidth, wholeSky.advanceWidth, skyWord.advanceWidth) : 0
+    // 0: a line each, 1: the weather in two, 2: both in two. room: between the edges, gap: the least between the texts.
+    function splitUp(room, gap, date, sky, word) {
+        return date + sky + 2 * gap <= room ? 0 : date + word + gap <= room ? (sky > word ? 1 : 0) : 2;
+    }
+    TextMetrics { id: wholeDate; font: dateLine.font; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
+    TextMetrics { id: wholeSky; font: skyLine.font; text: ss.sky + (ss.highLow ? "  ·  " + ss.highLow : "") }
+    TextMetrics { id: skyWord; font: skyLine.font; text: ss.sky }
+
     function shuffle(a) {
         for (var i = a.length - 1; i > 0; i--) {
             var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t;
@@ -180,10 +196,12 @@ Rectangle {
         anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
         Label { size: 64; font.weight: Theme.clockWeight; color: ss.inkLeft
                 text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
-        Label { size: 16; color: ss.plain ? ss.inkLeft : "#e0e0e0"; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
+        Label { id: dateLine; size: 16; color: ss.plain ? ss.inkLeft : "#e0e0e0"
+                // An empty second line keeps the clock level with the temperature.
+                text: ss.split === 2 ? Qt.formatDate(ss.now, "dddd\nMMMM d") : wholeDate.text + (ss.split ? "\n" : "") }
     }
     Column {
-        visible: ss.showWeather && ss.w !== null && ss.w.state !== "unavailable"
+        visible: ss.weatherShown
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
         spacing: 2 * Theme.u
         Row {
@@ -193,9 +211,9 @@ Rectangle {
             Label { size: 48; font.weight: Theme.clockWeight; color: ss.inkRight
                     text: ss.w && ss.w.attributes.temperature !== undefined ? Math.round(ss.w.attributes.temperature) + "°" : "" }
         }
-        Label { anchors.right: parent.right; size: 16; color: ss.plain ? ss.inkRight : "#e0e0e0"
-                text: ss.w ? ss.cond(ss.w.state) + (ss.today && ss.today.templow !== undefined
-                      ? "  ·  " + Math.round(ss.today.temperature) + "° / " + Math.round(ss.today.templow) + "°" : "") : "" }
+        Label { id: skyLine; anchors.right: parent.right; horizontalAlignment: Text.AlignRight
+                size: 16; color: ss.plain ? ss.inkRight : "#e0e0e0"
+                text: ss.split ? ss.sky + "\n" + ss.highLow : wholeSky.text }
     }
 
     Timer { interval: ss.photoSecs * 1000; running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance() }
