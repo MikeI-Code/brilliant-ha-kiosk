@@ -42,11 +42,19 @@ Rectangle {
         used();
         if (pending || !lock) return;
         failed = "";
+        if (locked && Ha.unlockPin) {                     // the PIN takes the place of the second tap
+            var asked = lockId;
+            Panel.withPin(lock.name, function (pin) { if (lockId === asked && locked && !pending) act(false, pin); });
+            return;
+        }
         if (locked && !confirm) { confirm = true; confirmAt = now; confirmTimer.restart(); return; }
         if (locked && now - confirmAt < 400) return;      // a double-tap is one tap: it must not unlock
-        var id = lockId, target = !locked;
+        act(!locked, "");
+    }
+    function act(target, pin) {
+        var id = lockId;
         confirm = false; pending = true; pendingTimer.restart();
-        Panel.bridgePost("/lock", { id: id, locked: target }, function (r) {
+        Panel.bridgePost("/lock", { id: id, locked: target, pin: pin }, function (r) {
             if (r.ok || id !== lockId) return;
             pending = false; failed = target ? "Couldn't lock" : "Couldn't unlock"; failedTimer.restart();
             console.log("doorbell: lock: " + r.error);

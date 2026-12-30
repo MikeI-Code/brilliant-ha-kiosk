@@ -81,10 +81,11 @@ CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_P
 DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES PANEL_GROUP ALLOW_MIC ALLOW_CAMERA
 ALLOW_ANY_PHOTO_FOLDER
 WEATHER_FX SLIDER_DEBUG SLIDER_SLOTS SLIDER_OVERLAY TEXT_SCALE TAB_LABELS
-CLOCK_WEIGHT
+CLOCK_WEIGHT UNLOCK_SECRET_PIN
 """.split())
 KEY_PATTERNS = (re.compile(r"GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))"), re.compile(r"SLIDER_(TARGET|GANG|FEED)_[1-9]"))
-SECRET_KEYS = {"MQTT_PASSWORD"}
+SECRET_KEYS = {"MQTT_PASSWORD"}            # hidden wherever they turn up in a bug report
+# Not UNLOCK_SECRET_PIN: nothing logs it, and hiding every "2026" would tell that this is the PIN.
 BAD_VALUE = re.compile(r'["`$\\\x00-\x1f\x7f]')
 
 
@@ -132,6 +133,8 @@ def parse_env(text):
         out[key] = val                     # last assignment wins, as before
     if out.get("HA_URL") and not re.match(r"https?://[^\s/]+", out["HA_URL"]):
         errors.append("HA_URL must start with http:// or https://")
+    if out.get("UNLOCK_SECRET_PIN") and not re.fullmatch(r"[0-9]{4,8}", out["UNLOCK_SECRET_PIN"]):
+        errors.append("UNLOCK_SECRET_PIN must be 4 to 8 digits")
     for k in ("MQTT_PORT", "VOICE_PORT", "INTERCOM_PORT", "CAPTURE_PORT"):
         if out.get(k) and not (out[k].isdigit() and 0 < int(out[k]) < 65536):
             errors.append(f"{k} must be a port number")

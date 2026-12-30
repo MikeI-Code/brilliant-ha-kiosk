@@ -418,6 +418,8 @@ Window {
     Doorbell { anchors.fill: parent; z: 120 }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
+    // The PIN for unlocking, over the camera pop-up too.
+    PinPad { anchors.fill: parent; z: 121 }
 
     // Physical slider strips: names and levels while one is touched (also over the photos).
     StripOverlay { anchors.centerIn: parent; z: 118; opacity: win.displayState === "asleep" ? 0 : 1 }

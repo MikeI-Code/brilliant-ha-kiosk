@@ -32,6 +32,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **The new switches respect the privacy locks.** With `ALLOW_MIC=0`, **Voice satellite** and **Intercom microphone** can't be turned on and show off, and so does **Capture camera** with `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with. Their attributes `stored` and `blocked_by` say what is kept and why.
 - **Last settings change**, a sensor that says whether the last change was applied, unchanged, or refused, and why.
 - **Permissions in `kiosk.env` for what Home Assistant may turn on.** Turning on the camera (**Capture camera**) needs `ALLOW_CAMERA=1` in the panel's own `kiosk.env`, and a **Photo folder** outside the `HA_PHOTO_FOLDER` there needs `ALLOW_ANY_PHOTO_FOLDER=1`. Nothing sent over MQTT can give a permission, and turning the camera off never needs one.
+- **An optional PIN for unlocking** (`UNLOCK_SECRET_PIN`, off by default). The panel then asks for it
+  before it unlocks any lock, on the camera pop-up, the Security tab and the dashboard. Three wrong PINs
+  pause unlocking for 5 minutes. Locking never needs it.
 
 ### Changed
 - **The settings switches refuse what they do not know.** A switch took any payload but `ON` as `OFF`, and a bad number or option was dropped without a word. Such a command is now refused, the old value stays, and **Last settings change** says why. A command for the value the panel already has restarts nothing.
