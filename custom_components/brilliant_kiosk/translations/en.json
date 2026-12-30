@@ -187,6 +187,9 @@
       "check_for_updates": {
         "name": "Check for updates"
       },
+      "create_dashboard": {
+        "name": "Create default dashboard"
+      },
       "restart_kiosk": {
         "name": "Restart kiosk"
       },
@@ -249,6 +252,15 @@
     }
   },
   "exceptions": {
+    "dashboard_in_use": {
+      "message": "The dashboard {url} already has cards, so it was not changed. To start over, delete it under Settings > Dashboards and press the button again."
+    },
+    "dashboard_failed": {
+      "message": "The dashboard could not be created here. These steps make it by hand: {help}"
+    },
+    "other_dashboard": {
+      "message": "This panel shows {dashboard}, not the dashboard {url}. To use the default one, set LAYOUT_DASHBOARD to {url} first."
+    },
     "invalid_auth": {
       "message": "The panel rejected the SSH password."
     },

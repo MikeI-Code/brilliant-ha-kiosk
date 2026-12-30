@@ -103,6 +103,30 @@ node id without an address. Or click **Add integration** and enter everything.
 The panel appears as a device named **"\<Room\> Brilliant kiosk"** (for example *Kitchen
 Brilliant kiosk*), or *Brilliant kiosk \<host\>* when Brilliant has no room name for it.
 
+### Creating the screens
+
+A panel builds its screens from a Home Assistant dashboard with the URL `panel-layout`. From
+version 0.5.12, the integration creates it for you when there is none yet: **Panel Layout** in the sidebar, with
+your weather, climate, lights by room and speakers. Locks, doors, alarms and cameras are left for
+you to add. All your panels share it, and a dashboard that already exists is never changed.
+
+To edit it, open it, click the pencil, change the cards and press **Save**. The panels show the
+change within about a second.
+
+If you deleted it, or made an empty one yourself, press **Create default dashboard** on the panel's
+device page. It never changes a dashboard that has cards on it.
+
+With version 0.5.11 or older, create it yourself:
+
+1. Go to **Settings → Dashboards → Add dashboard** and choose **New dashboard from scratch**.
+2. Give it a title, such as *Panel Layout*, and set the **URL** to `panel-layout`.
+3. Open the new dashboard, click the pencil, add cards and press **Save**.
+
+Each view of the dashboard becomes a tab on the panel. The manual lists
+[which cards become what](MANUAL.md#4-editing-the-screens-in-home-assistant). To use a dashboard
+with another URL, or a different one for each panel, set `LAYOUT_DASHBOARD` to its URL with
+[`set_env`](#brilliant_kioskset_env-set-settings) and `restart: true`.
+
 ## Removal
 
 1. **Settings, Devices & services, Brilliant Kiosk**, three-dot menu of the panel,
@@ -359,7 +383,7 @@ room is not known is called *Brilliant kiosk \<host\>*; entries made earlier as 
 name yourself; entity ids do not change): binary sensors for each kiosk service
 (`ha-kiosk`, display and bridge enabled by default, the others disabled), sensors for kiosk
 version, install state, memory used and load (load disabled by default), numbers for **Dim level**
-and **Minimum level**, a **Release channel** select, buttons (**Check for updates**, **Restart kiosk**, **Reboot panel**,
+and **Minimum level**, a **Release channel** select, buttons (**Check for updates**, **Create default dashboard**, **Restart kiosk**, **Reboot panel**,
 and disabled by default: **Restart voice**, **Reapply kiosk**, **Roll back kiosk**; the last two
 only with Manage installs) and an **update** entity.
 
@@ -378,6 +402,7 @@ The full list, on the device **"\<Room\> Brilliant kiosk"**:
 | Dim level | number (config), 0-15 | enabled | `DIM_LEVEL` in `kiosk.env`; writing it restarts the display service. |
 | Minimum level | number (config), 0-15 | enabled | `MIN_LEVEL` in `kiosk.env`; writing it restarts the display service. |
 | Check for updates | button (config) | enabled | Looks for new kiosk releases now (one check covers all panels) and has the Marketplace look for a new version of this integration. Installs nothing. |
+| Create default dashboard | button (config) | enabled | Creates the dashboard of the panels' screens, or fills it when it is empty ([Creating the screens](#creating-the-screens)). One with cards on it is never changed. |
 | Restart kiosk | button | enabled | Restarts `ha-kiosk.service`. |
 | Reboot panel | button (config) | enabled | Reboots the panel. |
 | Restart voice | button | disabled | Restarts `ha-kiosk-voice.service`. |
@@ -657,6 +682,8 @@ hardware or adapter is needed.
 * **A discovered panel is not offered, or appears without an address.** Only a running kiosk is
   offered; the address needs a kiosk nightly newer than 20261109 and the default `MQTT_BASE`.
   Add the panel by hand otherwise.
+* **The panel says its dashboard has nothing to show yet, or you cannot find the dashboard to edit.**
+  See [Creating the screens](#creating-the-screens).
 * **An update failed.** The messages say which case it was: not verified (nothing installed),
   settings rejected (nothing changed), rolled back to the previous version (running again), or the
   stock screen restored (no earlier version could start; install the kiosk again).

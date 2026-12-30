@@ -200,7 +200,7 @@ Window {
         }
     }
 
-    // Failure message for a rejected or unsent command (one at a time, 3 s).
+    // Failure message for a rejected or unsent command (one at a time, 6 s).
     Rectangle {
         id: failToast
         property string msg: ""
@@ -212,8 +212,8 @@ Window {
         color: "#e6181b21"; border.color: Theme.red
         Label { id: failText; anchors.centerIn: parent; width: parent.width - 32 * Theme.u
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; size: 13
-                text: "Couldn't do that: " + failToast.msg }
-        Timer { id: failTimer; interval: 3000; onTriggered: failToast.msg = "" }
+                text: failToast.msg }
+        Timer { id: failTimer; interval: 6000; onTriggered: failToast.msg = "" }
         Connections {
             target: Ha
             function onCallFailed(id, message) { failToast.msg = message; failTimer.restart(); }

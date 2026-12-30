@@ -38,6 +38,7 @@ Item {
     signal changed()
     signal goHome()                      // idle: pages scroll back to the top
     signal showCamera(string entity, string title)   // camera tile tapped: full-screen view
+    property bool cameraOpen: false      // that view covers the screen: the tiles load nothing meanwhile
     property var locks: []               // [{name, state}] from Brilliant's Schlage integration
     property var ringAlarm: null
     signal showAlarm()                   // Disarm tapped: code pad (AlarmPad.qml)

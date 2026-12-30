@@ -302,8 +302,15 @@ SETTINGS = (
             default="1",
             says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
                   "light. Turned on, it can take half a minute until the first one shows.")),
+    # Nothing to restart: the bridge reads it while live video is open (BluetoothScan there).
+    _switch("camera_wifi_first", "CAMERA_WIFI_FIRST", "Prioritize Wi-Fi during live video", "mdi:wifi-arrow-up", (),
+            says=("On: the panel listens for Bluetooth devices less while live camera video is open, so that the "
+                  "video gets more of the Wi-Fi. Turn it off if Bluetooth switches or sensors react too slowly "
+                  "meanwhile.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
+# Wi-Fi and Bluetooth get in each other's way on the i350's radio only: an i.MX6 does not offer it.
+I350_ONLY = ("camera_wifi_first",)
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 MAX_STRIPS = 9
@@ -792,9 +799,10 @@ class KioskMqtt:
     @property
     def offered(self):
         """The lines of SETTINGS this panel has, by key."""
-        if common.slider_strips_present():
-            return SETTING_BY_KEY
-        return {key: s for key, s in SETTING_BY_KEY.items() if key not in SLIDER_ONLY}
+        without = () if common.slider_strips_present() else SLIDER_ONLY
+        if common.backlight_max(BL) <= common.LEVEL_MAX:    # an i.MX6
+            without += I350_ONLY
+        return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
         """Remove our retained discovery for the entities of ``component`` whose key matches

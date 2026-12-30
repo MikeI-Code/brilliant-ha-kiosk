@@ -1,4 +1,5 @@
-"""Buttons: check for updates, restart units, reboot, and (managed installs) reapply, rollback."""
+"""Buttons: check for updates, create the default dashboard, restart units, reboot, and
+(managed installs) reapply, rollback."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from .coordinator import BrilliantKioskCoordinator
 from .entity import BrilliantKioskEntity
 from .errors import panel_errors
 from .repairs import find_integration_update_entity
+from .starter import async_create_dashboard
 
 PARALLEL_UPDATES = 1
 
@@ -87,7 +89,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the buttons."""
     coordinator = entry.runtime_data
-    async_add_entities([CheckForUpdatesButton(coordinator)])
+    async_add_entities([CheckForUpdatesButton(coordinator), CreateDashboardButton(coordinator)])
     async_add_entities(
         BrilliantButton(coordinator, description)
         for description in BUTTONS
@@ -153,3 +155,17 @@ class CheckForUpdatesButton(BrilliantKioskEntity, ButtonEntity):
         if releases.last_exception is not None:
             raise releases.last_exception
         await async_check_integration_update(self.hass)
+
+
+class CreateDashboardButton(BrilliantKioskEntity, ButtonEntity):
+    """Make the dashboard of the panels' screens, or fill an empty one."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: BrilliantKioskCoordinator) -> None:
+        """Initialise."""
+        super().__init__(coordinator, "create_dashboard")
+
+    async def async_press(self) -> None:
+        """Create it; one with cards on it is refused, never changed."""
+        await async_create_dashboard(self.hass, self.coordinator.data.env.get("LAYOUT_DASHBOARD"))

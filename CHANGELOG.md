@@ -10,8 +10,23 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 ## Unreleased (nightly)
 
 ### Added
+- **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
+  Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the
+  time. On our test panel that left Wi-Fi less than a quarter of its speed. With the setting on, the
+  panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
+  work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
+  or with `CAMERA_WIFI_FIRST=1`.
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
+- **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
+  Unlocking takes two taps, and view-only panels don't show them
+  ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
+- **The integration creates the dashboard for the panels' screens** when there is none yet, with your
+  weather, climate, lights by room and speakers. A **Create default dashboard** button does the same
+  later, or fills an empty one. In integration 0.5.12, which still installs kiosk v1.7.8
+  ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
+- **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
+  `CAMERA_POPUP_PAUSE`).
 - **More panel settings in Home Assistant.** With MQTT, the panel's device has entities for settings that were only in `kiosk.env`: **Night start**, **Night end**, **Close controls after**, **Night wake time**, **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness**, **Seconds per photo**, **Screensaver weather**, **Photo folder**, **Light sensor**, **Motion clear time**, **Capture**, **Capture camera**, **Voice satellite**, **Intercom**, and **Intercom microphone**. The panel checks every value, and each entity has an `explanation` attribute that says what it does.
 - **Touch sliders can be set up from Home Assistant over MQTT.** A panel with touch sliders gets **Slider *n* controls**, **Slider *n* gang**, and **Slider *n* feed** for each of them, and a **Slider pop-up** switch. A wired load is chosen by the name Brilliant shows for it, and an always-on load is refused, because the slider service stops on one.
 - **The new switches respect the privacy locks.** With `ALLOW_MIC=0`, **Voice satellite** and **Intercom microphone** can't be turned on and show off, and so does **Capture camera** with `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with. Their attributes `stored` and `blocked_by` say what is kept and why.
@@ -30,6 +45,25 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   more than a panel can keep up with, and Home Assistant then disconnects it ("Client unable to keep
   up with pending messages" in its log). A panel now asks first for what its screens show, and for the
   rest in small groups once Home Assistant has started. After that it only receives what changed.
+- **Live video froze soon after it started on i350 panels.** The panel's video chip stops when a camera
+  changes the size of its picture, and Ring cameras can do that in the first seconds. Now the video
+  plays on.
+- **Live video that stopped sending stayed on its last picture, still marked LIVE.** That picture now
+  gets its age after 4 seconds, and the panel opens the stream again after 10. It stays up until the
+  video is back, because the still can be hours old.
+- **Live video never started when a camera was slow to wake up**, such as one that runs on a battery,
+  and did not come back when the stream ended. The panel now tries again every few seconds while the
+  view is open.
+- **Live video showed as an empty picture on a slow network.** The panel switched to live after
+  6 seconds even when no complete picture had arrived. The still now stays up until there is one.
+- **Camera pictures slowed down live video.** The camera tiles behind the full-screen view kept
+  loading new ones, and the view loaded the same Ring still every 3 seconds. Now the tiles wait, and
+  the view loads a Ring still only when there is a new one.
+- **A favorite that would not play only showed a technical error**, for 3 seconds. The panel now names
+  the favorite and the speaker and says what to try. Every failure message stays for 6 seconds, and the
+  log says which command failed.
+- **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
+  over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 - **`PHOTO_SECS` did nothing on a panel installed from Home Assistant.** The setup tool writes every setting in quotes, and the screensaver only read the number without them, so each photo stayed 15 seconds. It now reads both. Where `kiosk.env` has the setting twice, the last line now counts, as for the other settings.
 - **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This needs a new release of `pybrilliantkiosk`.
 

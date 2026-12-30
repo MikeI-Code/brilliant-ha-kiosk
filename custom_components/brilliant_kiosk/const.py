@@ -17,6 +17,8 @@ CONF_PRIVATE_KEY: Final = "private_key"
 CONF_NEW_HOST_KEY: Final = "trust_new_key"
 CONF_NODE: Final = "node"
 CONF_HA_URL: Final = "ha_url"
+#: In an entry's data once the dashboard of its screens was found or made (starter.py).
+CONF_STARTER_DONE: Final = "starter_dashboard_done"
 CONF_TOKEN: Final = "token"  # noqa: S105
 CONF_INSTALL: Final = "install"
 

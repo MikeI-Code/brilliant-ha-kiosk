@@ -380,7 +380,7 @@ DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VO
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT
@@ -461,6 +461,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/backlight` (diagnostic) | kiosk | `backlight` 0-15 | |
 | `sensor/room_light` (%) | kiosk | `room_light` | |
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF`; `<key>/attributes` JSON `{explanation, stored, blocked_by}` | `<key>/set` `ON`/`OFF` |
+| `switch/camera_wifi_first` (config) | kiosk, only on an i350 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
@@ -525,6 +526,7 @@ nothing:
 | `<base>/motion_wake/set` | `ON`/`OFF` | `MOTION_WAKE="day"`/`"off"` (`"always"` for `ON` while the setting is `always`) |
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
+| `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/text_scale/set` | `1.0`/`1.15`/`1.25`/`1.5` | `TEXT_SCALE="<option>"`; the state is the option nearest the value in the files |
 | `<base>/tab_labels/set` | `auto`/`on`/`off` | `TAB_LABELS="<option>"` |
@@ -562,6 +564,7 @@ hand-written until they became its first lines, and these:
 | `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
+| `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
 | `slider_target_<n>` | text | `SLIDER_TARGET_<n>` | empty, `light\.[a-z0-9_]+`, or exactly the `display_name` of one of the panel's `gangbox_peripheral_N` as read from the bus at that moment (64 characters at most) that has an `on` variable: an always-on load is refused (`not_a_switchable_load`), because the slider service exits on it and every touch slider stops. A name also writes `SLIDER_GANG_<n>` (that load's gang) and empties a set `SLIDER_FEED_<n>` | `ha-kiosk-sliders.service` |
 | `slider_gang_<n>` | select | `SLIDER_GANG_<n>` | `1` … number of gangs | `ha-kiosk-sliders.service` |
 | `slider_feed_<n>` | text | `SLIDER_FEED_<n>` | empty, or a load's name as above, and only while the target is a light id; also writes the gang | `ha-kiosk-sliders.service` |

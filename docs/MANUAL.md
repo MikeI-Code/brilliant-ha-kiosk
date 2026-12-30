@@ -266,6 +266,7 @@ so they have no effect with the kiosk installed.
 | Display | `awake`, `photos`, `dim` or `asleep` |
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
+| Prioritize Wi-Fi during live video | Switch, only on i350 panels, off by default: `CAMERA_WIFI_FIRST` (section 7) |
 | Day brightness | Awake backlight level (1–15) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
 | **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched right after a change, without a restart. A folder outside the one in `kiosk.env` needs a permission (see *Permissions* below) |
@@ -658,6 +659,14 @@ at the time of writing; this is one of the reasons the project builds on Brillia
   "Garage lock"), the pop-up shows its state and a button: one tap locks, two taps unlock.
   `DOORBELL_LOCKS` pairs names that do not match (`Front Door=Hallway lock,...`). It is hidden when
   more than one lock fits and on view-only panels.
+* **Locks from Home Assistant on the pop-up:** `CAMERA_LOCKS` gives a camera a button for each lock you
+  name, for example `CAMERA_LOCKS=camera.gate=lock.gate+lock.package_box`. One tap locks, two taps
+  unlock. They show on every full-screen view of that camera, only with `SECURITY_ACCESS=control`.
+  `SECURITY_DEVICES` doesn't apply to them, and a lock that needs a code can't be used here.
+* **Open a camera from a sensor:** `CAMERA_POPUP=binary_sensor.gate_person=camera.gate` opens the
+  camera when the sensor turns on, and wakes the screen, also at night. It never replaces a view that is
+  already open. After the view closes, sensors don't open that camera again for `CAMERA_POPUP_PAUSE`
+  seconds (120). To limit it to certain hours, use a template binary sensor. `DOORBELL=0` turns this off too.
 
 **In Home Assistant** (read-only): a Ring alarm sensor (`disarmed`, `armed_home`, `armed_away`, ...)
 and a lock sensor for each lock, from the panel that hosts each integration in Brilliant; a **Ring
@@ -1103,8 +1112,12 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
+| `CAMERA_LOCKS` | — | Home Assistant locks on a camera's pop-up, `camera.x=lock.a+lock.b,...` |
+| `CAMERA_POPUP` | — | Sensors that open a camera when they turn on, `binary_sensor.x=camera.y,...` |
+| `CAMERA_POPUP_PAUSE` | `120` | Seconds after a camera's view closed in which its sensors don't open it again |
 | `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. Write spaces, quotes, `!` and brackets in an address %-encoded. CuboAI cameras with the H.264 transcode on are found automatically |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
+| `CAMERA_WIFI_FIRST` | `0` | i350 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half while live camera video is open. Wi-Fi and Bluetooth share an antenna there, and this leaves the video more speed; Bluetooth switches and sensors can react a little later meanwhile. Does nothing on an i.MX6 panel |
 
 ### Display
 

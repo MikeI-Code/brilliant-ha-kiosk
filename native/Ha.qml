@@ -22,7 +22,8 @@ Item {
     signal entityUpdated(string entityId)
     signal statesLoaded()
     signal lovelaceUpdated(string urlPath)   // a dashboard was saved in HA
-    signal callFailed(int id, string message) // a service call was rejected by HA
+    signal callFailed(int id, string message) // a service call was rejected by HA; message is for the screen
+    signal callDone(int id)                   // a service call was carried out
 
     // Qt keeps about 25 KB of every XMLHttpRequest that failed until it is aborted, also after it has
     // ended. So every request goes through one of these two.
@@ -213,6 +214,11 @@ Item {
         var t = act ? Date.parse(act.state) : NaN;
         return isNaN(t) ? 0 : t;
     }
+    // The same for a still that has just arrived. Only Ring's are old ones.
+    function stillTaken(entityId) {
+        var r = ring(entityId);
+        return r.still || r.stream || r.activity ? stillTime(entityId) : Date.now();
+    }
     // "From 4:31 PM", "From yesterday 4:31 PM", "From Mon 4:31 PM"; "" when fresh (under 5 minutes) or unknown.
     function stillAge(entityId, now) {
         var t = stillTime(entityId);
@@ -230,7 +236,12 @@ Item {
     // ask for the stream once, then fetch only the small playlist (never the video), which
     // resets HA's 30 s idle timer. The panel decodes nothing.
     property var _warm: ({})             // entity -> playlist url ("" while asking)
-    function stillFailed(entityId) { if (!(entityId in _warm)) { _warm[entityId] = ""; keepWarm(entityId); } }
+    // Not a Ring camera: a stream does not bring its still back. It would only run unseen, take the network
+    // from the video someone watches, and drain the camera's battery.
+    function stillFailed(entityId) {
+        if (ring(entityId).stream || entityId in _warm) return;
+        _warm[entityId] = ""; keepWarm(entityId);
+    }
     function keepWarm(entityId) {
         if (!(entityId in _warm)) return;
         var s = get(entityId);
@@ -259,16 +270,23 @@ Item {
     }
 
     // entityId: an entity id, a list of them, or a whole target ({area_id: "kitchen"}).
-    function callService(domain, service, data, entityId, cb) {
+    // sayOnFail: what the screen says when HA rejects it, instead of HA's own, often technical, words.
+    function callService(domain, service, data, entityId, cb, sayOnFail) {
         var msg = { type: "call_service", domain: domain, service: service };
         if (data) msg.service_data = data;
         if (entityId) msg.target = typeof entityId === "object" && entityId.length === undefined
                                    ? entityId : { entity_id: entityId };
         if (cb) msg.return_response = true;
         var id = send(msg, cb);
-        if (id < 0) callFailed(-1, "Not connected to Home Assistant");
-        else _svc[id] = true;
+        if (id < 0) callFailed(-1, "Couldn't do that: Not connected to Home Assistant");
+        else _svc[id] = { call: domain + "." + service, target: msg.target, data: data, say: sayOnFail || "" };
         return id;
+    }
+
+    // A failed call for the log. Of its data only what was to be played: a lock's holds its code.
+    function _described(svc) {
+        var played = svc.call === "media_player.play_media" && svc.data ? " (" + svc.data.media_content_id + ")" : "";
+        return svc.call + " " + JSON.stringify(svc.target || {}) + played;
     }
 
     // Background forecast fetch: no "Couldn't do that" toast on failure. cb(list) gets [] on failure.
@@ -326,8 +344,9 @@ Item {
             var cb = _pending[m.id];
             var svc = _svc[m.id]; delete _svc[m.id];
             if (cb) { delete _pending[m.id]; cb(m); }
-            else if (!m.success) console.log("ha: call failed: " + JSON.stringify(m.error));
-            if (svc && !m.success) callFailed(m.id, (m.error && m.error.message) || "Request failed");
+            else if (!m.success) console.log("ha: call failed: " + (svc ? _described(svc) + ": " : "") + JSON.stringify(m.error));
+            if (svc && !m.success) callFailed(m.id, svc.say || "Couldn't do that: " + ((m.error && m.error.message) || "Request failed"));
+            else if (svc) callDone(m.id);
         }
     }
 

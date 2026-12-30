@@ -22,6 +22,7 @@ Flickable {
     property bool favLoading: false
     property string playingId: ""           // favourite just tapped: highlighted until the title changes
     property string titleAtTap: ""
+    property int playCall: -1               // the call that plays it
     Timer { id: playingClear; interval: 8000; onTriggered: page.playingId = "" }
     property string favError: ""
     property real nowSecs: Date.now() / 1000
@@ -148,7 +149,11 @@ Flickable {
     }
     function play(item) {
         playingId = item.media_content_id || ""; titleAtTap = a.media_title || ""; playingClear.restart();
-        Ha.callService("media_player", "play_media", { media_content_id: item.media_content_id, media_content_type: item.media_content_type }, entity);
+        playCall = Ha.callService("media_player", "play_media",
+            { media_content_id: item.media_content_id, media_content_type: item.media_content_type }, entity, null,
+            "Couldn't play " + item.title + " on " + nameOf(entity)
+            + ". If it doesn't play in the speaker's own app either, remove it from the favorites there and add it again.");
+        if (playCall < 0) playingId = "";
     }
     // Grouping feedback: a speaker HA can't reach can't be told to leave, so say so instead of
     // failing silently; and if a removed speaker is still in the group a few seconds later, say that.
@@ -183,6 +188,7 @@ Flickable {
     onEntityChanged: { refresh(); favorites = []; wantFavorites(); }
     Connections {
         target: Ha
+        function onCallFailed(id) { if (id >= 0 && id === page.playCall) page.playingId = ""; }
         function onEntityUpdated(id) {
             if (page.members.indexOf(id) >= 0) { page.volTick++; page.captureBalance(); }
             if (id.indexOf("media_player.") === 0) page.roomTick++;

@@ -91,6 +91,8 @@ def _panel(
     tree = tmp_path / "input"
     tree.mkdir(exist_ok=True)
     mod.common.SYS_INPUT = str(_input_tree(tree, STRIPS) if strips else tree)
+    # The panels here are i350s: an i.MX6 offers one setting less (the tests of that one say so).
+    mod.common.backlight_max = lambda *_: 1023
     k.publish_discovery()
     k.c.published.clear()
     return k
@@ -216,6 +218,7 @@ UNSET = {
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
     "slider_overlay": "ON",
+    "camera_wifi_first": "OFF",
 }
 # What a change of each setting runs when the unit it belongs to is wanted (ON / a new value) and
 # when it is not (OFF). With an empty kiosk.env: no lock, and no other feature switched on.
@@ -246,6 +249,7 @@ RUNS = {
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
     "slider_overlay": off("sliders"),  # no slider is set
+    "camera_wifi_first": [],  # the bridge reads it while live video is open
 }
 # What a switch needs in the settings before Home Assistant may switch it on.
 NEEDS = {
@@ -321,6 +325,21 @@ def test_every_setting_is_offered_on_the_panels_device(
     change = configs[("sensor", "settings_change")]
     assert change["entity_category"] == "diagnostic"
     assert change["options"] == ["none", "applied", "unchanged", "refused"]
+
+
+def test_an_older_panel_is_not_offered_what_only_an_i350_has(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    k = _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, strips=True)
+    mqtt_mod.common.backlight_max = lambda *_: 15  # an i.MX6
+    assert set(mqtt_mod.SETTING_BY_KEY) - set(k.offered) == set(mqtt_mod.I350_ONLY)
+    assert ("switch", "camera_wifi_first") not in _configs(k)
+    _send(k, "camera_wifi_first", "ON")
+    assert not Path(mqtt_mod.OVERRIDES).exists()
+    assert _change(k) == ("none", None, None)
+    k._poll_settings()
+    assert "camera_wifi_first" not in k.last
 
 
 def test_the_ranges_are_the_ones_the_readers_use(panel: Any) -> None:

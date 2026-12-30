@@ -15,6 +15,9 @@
 //   DOORBELL_CAMERAS=          explicit pairs, e.g. event.front_door_ding=camera.front_door_live_view,...
 //                              (default: found automatically from the entity names)
 //   DOORBELL_LOCKS=            doorbell=lock name pairs for the lock button (default: the same name)
+//   CAMERA_LOCKS=              camera.x=lock.a+lock.b,... a button for each of these Home Assistant locks
+//   CAMERA_POPUP=              binary_sensor.x=camera.y,... pop up when a sensor (e.g. a person) turns on
+//   CAMERA_POPUP_PAUSE=120     seconds after a camera's view closed in which its sensors don't open it
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
 // Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
@@ -30,6 +33,7 @@ Rectangle {
     visible: active
 
     property bool active: false
+    onActiveChanged: Panel.cameraOpen = active
     property string camera: ""
     property string title: ""
     property string subtitle: ""
@@ -38,6 +42,11 @@ Rectangle {
     property int secs: 45
     property var manual: ({})          // DOORBELL_CAMERAS pairs
     property var lastSeen: ({})         // event entity -> last event timestamp handled
+    property var locks: ({})            // CAMERA_LOCKS: camera -> [lock entities]
+    property var sensors: ({})          // CAMERA_POPUP: sensor -> camera
+    property var sensorWas: ({})        // sensor -> its last state
+    property var closedAt: ({})         // camera -> when its view last closed
+    property int pause: 120
     property int tick: 0
     property bool frontIsA: true
     property var liveMap: ({})          // CAMERA_LIVE pairs
@@ -50,17 +59,22 @@ Rectangle {
     // it would count as live before its first frame, and show the uninitialised texture (green).
     readonly property var video: videoLoader.item
     function startVideo() {
+        idle = 0; lastPosition = -1;
         videoLoader.active = true;
         video.play(pipeline(live, live === Ha.ring(camera).stream));
     }
     function stopVideo() {
-        videoStart.stop();
+        videoStart.stop(); videoRetry.stop();
         if (video) video.stop();
         videoLoader.active = false;
     }
     Timer { id: videoStart; interval: 50; onTriggered: db.startVideo() }   // the old player is gone by then
-    // The first pictures can be empty or green for up to a few seconds: the still stays up until a copy of
-    // the video shows a real picture, or for 6 s at most.
+    // A battery camera can be too slow to wake up for the first try, and a stream can break off: try again
+    // until the view closes. The stills go on meanwhile.
+    Timer { id: videoRetry; interval: 2000; onTriggered: if (db.active && db.live) { db.stopVideo(); videoStart.start(); } }
+    // Until the camera's first complete picture (a key frame) arrives, the video is empty or green. On a
+    // slow network that can take 20 s. The still stays up until a copy of the video shows a real picture;
+    // where no copy can be made, for 6 s. For 30 s at most: a view can be as green as an empty picture.
     property bool settled: false
     property double decodingSince: 0
     onDecodingChanged: { settled = false; decodingSince = Date.now(); if (decoding) settleTimer.restart(); else settleTimer.stop(); }
@@ -70,12 +84,52 @@ Rectangle {
         pictureCheck.check(checked, function (ready) {
             if (!decoding || video !== checked) return;
             var ms = Date.now() - decodingSince;
-            if (!ready && ms < 6000) { settleTimer.restart(); return; }
+            if (!ready && ms < (ready === false ? 30000 : 6000)) { settleTimer.restart(); return; }
             console.log("doorbell: live picture " + (ready ? "ready" : "not confirmed") + " after " + ms + " ms");
+            idle = 0;                    // the wait for this picture is over: it must not count as a stall
             settled = true;
+            if (ready) hold();           // the stream can break off before watch() copies one
         });
     }
-    readonly property bool playing: decoding && settled
+    readonly property bool playing: decoding && settled && !stalled
+
+    // A stream can stop sending without ending: the last picture would stay, marked LIVE. After 4 s without
+    // a new one it is marked with its age instead, and after 10 s (30 s for a camera that still has to wake up) the
+    // stream is opened anew.
+    property int idle: 0                // seconds without a new picture
+    property int lastPosition: -1
+    readonly property bool stalled: idle >= 4
+    // The last live picture stays up while the stream is opened again: the still can be hours old. A still
+    // taken after it takes its place.
+    property double heldAt: 0           // ms: when that picture was copied, 0: none yet
+    property double stillAt: 0          // ms: when the still on screen was taken
+    property int heldSecs: 0
+    readonly property bool holding: active && !playing && heldAt > 0 && heldAt >= stillAt
+    Timer { interval: 1000; repeat: true; running: db.holding; triggeredOnStart: true
+            onTriggered: db.heldSecs = Math.max(0, Math.round((Date.now() - db.heldAt) / 1000)) }
+    function hold() { held.scheduleUpdate(); heldAt = Date.now(); }
+    function watch() {
+        if (playing && idle < 2) hold();
+        if (video.position !== lastPosition) { lastPosition = video.position; idle = 0; return; }
+        idle++;
+        if (idle < (settled ? 10 : 30)) return;
+        console.log("doorbell: live video stalled, opening it again");
+        stopVideo(); videoStart.start();
+    }
+    Timer { interval: 1000; repeat: true; running: db.active && db.live !== "" && db.video !== null; onTriggered: db.watch() }
+
+    // With CAMERA_WIFI_FIRST=1 an i350 listens for Bluetooth devices less while live video is open: that takes
+    // most of the Wi-Fi's speed (BluetoothScan in ha-kiosk-bridge.py, which goes back by itself without a call).
+    readonly property bool streaming: active && live !== ""
+    onStreamingChanged: if (!streaming) streamEnd.restart()
+    // Not at once: a call of the timer below can be on its way, and the bridge could answer that one last.
+    Timer { id: streamEnd; interval: 1000; onTriggered: db.tellBridge() }
+    Timer { interval: 5000; repeat: true; running: db.streaming; triggeredOnStart: true; onTriggered: db.tellBridge() }
+    function tellBridge() {
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function () { Ha.answered(x); };
+        x.open("POST", "http://127.0.0.1:8765/camera"); x.setRequestHeader("X-Kiosk", "1"); x.send(JSON.stringify({ open: streaming }));
+    }
 
     function env(key, dflt) {
         var m = new RegExp("^\\s*" + key + "\\s*=\\s*\"?([^\"\\n]*)", "m").exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
@@ -91,12 +145,49 @@ Rectangle {
         });
         manual = m;
         lockButton.pairs = lockButton.parsePairs(env("DOORBELL_LOCKS", ""));
+        locks = pairsOf("CAMERA_LOCKS", env("CAMERA_LOCKS", ""), /^camera\.[a-z0-9_]+$/, /^lock\.[a-z0-9_]+$/);
+        var s = pairsOf("CAMERA_POPUP", env("CAMERA_POPUP", ""), /^(?!event\.)[a-z_]+\.[a-z0-9_]+$/, /^camera\.[a-z0-9_]+$/);
+        for (var id in s) s[id] = s[id][0];
+        sensors = s;
+        var wait = parseInt(env("CAMERA_POPUP_PAUSE", "120"));
+        pause = isNaN(wait) ? 120 : Math.max(0, wait);
+        Ha.want(JSON.stringify(Object.keys(s)));           // with the first entities, not the last
+        rememberSensors();
         liveOn = env("CAMERA_LIVE_ON", "1") !== "0";
         var l = {};
         env("CAMERA_LIVE", "").split(",").forEach(function (p) {
             var i = p.indexOf("="); if (i > 0) l[p.slice(0, i).trim()] = p.slice(i + 1).trim();
         });
         liveMap = l;
+    }
+
+    // "a=b+c,d=e" as {a: [b, c], d: [e]}. A pair whose names are not of the right kind is left out.
+    function pairsOf(setting, text, left, right) {
+        var out = {};
+        text.split(",").forEach(function (p) {
+            if (!p.trim()) return;
+            var kv = p.split("="), key = kv[0].trim();
+            var to = kv.length === 2 ? kv[1].split("+").map(function (v) { return v.trim(); }) : [];
+            if (left.test(key) && to.length && to.every(function (v) { return right.test(v); })) out[key] = to;
+            else console.log("doorbell: " + setting + ": not understood: " + p.trim());
+        });
+        return out;
+    }
+
+    // ---- Sensors that open a camera (CAMERA_POPUP) ----
+    function rememberSensors() {
+        for (var id in sensors) sensorWas[id] = (Ha.get(id) || {}).state;
+    }
+    // Only a sensor seen going from off to on counts: not one that is on after a restart or a lost
+    // connection. An open view is never replaced (somebody may be about to tap a lock on it), and
+    // somebody who stays at the gate does not open it again and again.
+    function sensorChanged(id, now) {
+        var was = sensorWas[id], state = (Ha.get(id) || {}).state, cam = sensors[id];
+        sensorWas[id] = state;
+        if (was !== "off" || state !== "on" || active) return;
+        var ago = now - closedAt[cam];                     // NaN: not open before
+        if (ago >= 0 && ago < pause * 1000) return;
+        open(cam, niceName(cam), niceName(id) + " · " + Qt.formatTime(new Date(now), "h:mm AP"), true);
     }
 
     // An H.264 RTSP stream for this camera, or "" (stills).
@@ -130,11 +221,23 @@ Rectangle {
     // MediaTek MDP) reads, so the converter always follows; the two share frames as dmabufs, without a
     // copy. NV12 rather than BGRx: reading the converter's buffers is slow, and NV12 is under half the
     // bytes. Ring streams are drawn at 720x720 here too.
+    // This decoder stops for good, without an error, when the size of the picture changes, and a Ring camera
+    // can change it after its first seconds. So each range of sizes (lines) has a decoder of its own;
+    // switchbin starts the one it needs.
+    readonly property string v4l2Decoder: {
+        var tops = [300, 400, 600, 900, 1200, 4096], from = 1, paths = "";
+        for (var i = 0; i < tops.length; i++) {
+            paths += " path" + i + "::element=\"v4l2h264dec capture-io-mode=dmabuf\""
+                   + " path" + i + "::caps=\"video/x-h264,height=(int)[" + from + "," + tops[i] + "]\"";
+            from = tops[i] + 1;
+        }
+        return "switchbin num-paths=" + tops.length + paths + " ! ";
+    }
     readonly property var decoders: ({
         "imx": ["imxvpudec_h264 ! ",
                 "imxvpudec_h264 ! imxipuvideotransform ! video/x-raw,width=720,height=720,format=BGRx ! "],
-        "v4l2": ["v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! ",
-                 "v4l2h264dec capture-io-mode=dmabuf ! v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12,width=720,height=720 ! "]
+        "v4l2": [v4l2Decoder + "v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! ",
+                 v4l2Decoder + "v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12,width=720,height=720 ! "]
     })
     function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
@@ -171,17 +274,21 @@ Rectangle {
     function load() {
         tick++;
         if (tick % 3 === 0) Ha.keepWarm(camera);    // every ~9 s while open
+        // Ring's still changes only now and then: loading the same one again takes from the video.
+        if (stillAt > 0 && Ha.stillTaken(camera) === stillAt) return;
         var back = frontIsA ? imgB : imgA;
         back.source = camUrl();
     }
     function swapIfReady(img) {
         if (img.status === Image.Error) { console.log("doorbell: image failed for " + camera); Ha.stillFailed(camera); }
+        if (img.status === Image.Ready) stillAt = Ha.stillTaken(camera);
         if (img.status === Image.Ready && img !== (frontIsA ? imgA : imgB)) frontIsA = (img === imgA);
     }
     function open(cam, t, sub, wake) {
+        if (active) closedAt[camera] = Date.now();
         camera = cam || ""; title = t; subtitle = sub;
         console.log("doorbell: showing " + cam + " (" + t + ", " + sub + ")");
-        imgA.source = ""; imgB.source = ""; frontIsA = false;
+        imgA.source = ""; imgB.source = ""; frontIsA = false; heldAt = 0; stillAt = 0;
         resetZoom();
         lockButton.reset();
         live = liveUrl(camera);
@@ -197,6 +304,7 @@ Rectangle {
         }
     }
     function close() {
+        if (active) closedAt[camera] = Date.now();
         active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
         stopVideo(); live = "";
     }
@@ -209,7 +317,9 @@ Rectangle {
     Connections {
         target: Ha
         function onEntityUpdated(id) {
-            if (!db.enabled_ || id.indexOf("event.") !== 0) return;
+            if (!db.enabled_) return;
+            if (db.sensors[id]) { db.sensorChanged(id, Date.now()); return; }
+            if (id.indexOf("event.") !== 0) return;
             var kind = db.kindOf(id); if (!kind) return;
             var s = Ha.get(id); if (!s) return;
             var t = Date.parse(s.state);                       // event entities: state = time of the event
@@ -220,6 +330,7 @@ Rectangle {
             db.open(cam, db.niceName(id), (kind === "motion" ? "Motion" : "Doorbell") + " · "
                     + Qt.formatTime(new Date(t), "h:mm AP"), true);
         }
+        function onStatesLoaded() { db.rememberSensors(); }
     }
     // Brilliant's own Ring integration (read through the bridge): doorbell presses and alarm mode.
     // The bridge has already woken the screen when a press arrives.
@@ -273,14 +384,20 @@ Rectangle {
         active: false
         sourceComponent: Item {
             readonly property int playbackState: player.playbackState
+            readonly property int position: player.position
+            property bool stopping: false
             readonly property real frameWidth: vout.sourceRect.width
             function play(source) { player.source = source; player.play(); }
-            function stop() { player.stop(); player.source = ""; }
+            function stop() { stopping = true; player.stop(); player.source = ""; }
             MediaPlayer {
                 id: player
                 autoLoad: false
-                onError: console.log("doorbell: live video error: " + errorString)
-                onPlaybackStateChanged: console.log("doorbell: live state " + playbackState)
+                onError: { console.log("doorbell: live video error: " + errorString); videoRetry.restart(); }
+                onPlaybackStateChanged: {
+                    console.log("doorbell: live state " + playbackState);
+                    // A stream that simply ends reports no error.
+                    if (playbackState === MediaPlayer.StoppedState && !stopping) videoRetry.restart();
+                }
             }
             VideoOutput {
                 id: vout
@@ -292,6 +409,14 @@ Rectangle {
         }
     }
     PictureCheck { id: pictureCheck }
+    // Copied on the GPU once a second. It is always drawn, behind the video until it is needed: what is not
+    // drawn is not copied.
+    ShaderEffectSource {
+        id: held
+        anchors.fill: parent
+        z: db.holding ? 1 : -1
+        sourceItem: videoLoader; live: false; hideSource: false
+    }
     Rectangle { anchors.fill: parent; color: "#000000"; visible: !db.playing }
     Image {
         id: imgA
@@ -311,7 +436,7 @@ Rectangle {
     }
     }
     Label {
-        anchors.centerIn: parent; visible: !db.playing && imgA.status !== Image.Ready && imgB.status !== Image.Ready
+        anchors.centerIn: parent; visible: !db.playing && !db.holding && imgA.status !== Image.Ready && imgB.status !== Image.Ready
         size: 16; color: Theme.textDim; text: db.camera ? "Loading camera…" : "No camera linked to this doorbell"
     }
 
@@ -334,7 +459,8 @@ Rectangle {
     }
     // Age of an old still (solid)
     Rectangle {
-        readonly property string age: db.active && !db.playing ? Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
+        readonly property string age: db.holding ? "Reconnecting… last picture " + db.heldSecs + " s ago"
+                                      : db.active && !db.playing ? Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
         visible: age !== ""
         anchors { left: parent.left; bottom: parent.bottom; margins: 14 * Theme.u }
         width: ageLbl.width + 20 * Theme.u; height: 30 * Theme.u; radius: height / 2; color: Theme.card
@@ -369,10 +495,28 @@ Rectangle {
             }
         }
     }
-    LockButton {
-        id: lockButton
+    Column {
         anchors { right: parent.right; bottom: parent.bottom; margins: 14 * Theme.u }
-        door: db.title; shown: db.active
-        onUsed: closeTimer.restart()
+        spacing: 12 * Theme.u
+        Repeater {
+            id: lockButtons
+            model: db.active ? db.locks[db.camera] || [] : []
+            EntityLockButton {
+                anchors.right: parent.right
+                entity: modelData; maxWidth: db.width - 28 * Theme.u
+                onUsed: { closeTimer.restart(); db.forgetTaps(index); }
+            }
+        }
+        LockButton {
+            id: lockButton
+            anchors.right: parent.right
+            door: db.title; shown: db.active
+            onUsed: { closeTimer.restart(); db.forgetTaps(-1); }
+        }
+    }
+    // A first tap on one lock must not be left waiting while another one is used.
+    function forgetTaps(but) {
+        for (var i = 0; i < lockButtons.count; i++) if (i !== but && lockButtons.itemAt(i)) lockButtons.itemAt(i).confirm = false;
+        if (but >= 0) lockButton.confirm = false;
     }
 }

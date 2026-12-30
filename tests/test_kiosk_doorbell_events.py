@@ -28,7 +28,7 @@ def _opened(manual: dict[str, str], motion: bool = False) -> Any:
       console.log = function (m) {{ logged.push(m); }};
       {_functions("Doorbell.qml", "cameraFor", "kindOf", "niceName")}
       {handler[0]}
-      var db = {{ enabled_: true, active: false, camera: "", lastSeen: {{}}, kindOf: kindOf,
+      var db = {{ enabled_: true, active: false, camera: "", lastSeen: {{}}, sensors: {{}}, kindOf: kindOf,
                  cameraFor: cameraFor, niceName: niceName,
                  open: function (cam) {{ opened.push(cam); }} }};
       function event(id, cls, at, more) {{
