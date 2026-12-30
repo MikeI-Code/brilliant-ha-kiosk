@@ -35,6 +35,7 @@ class Brilliant(Control):
         self.wanted, self.value, self.runs = wants / UNIT, "1", True
         self.written: list[str] = []
         self.deaf = False  # the updater does not follow
+        self.ran = True  # since the panel started
         self.wanted.symlink_to("x")
 
     def variables(self, peripheral: str = "gangbox_peripheral_0") -> dict[str, str]:
@@ -49,6 +50,7 @@ class Brilliant(Control):
         self.written.append(value)
         if value != self.value and not self.deaf:
             self.runs = value == "1"
+            self.ran = self.ran or self.runs
         self.value = value
 
     def systemctl(self, command: list[str], **_: Any) -> Any:
@@ -58,12 +60,14 @@ class Brilliant(Control):
             self.wanted.unlink()
             self.runs = False
         else:
-            assert command == ["systemctl", "is-active", UNIT]
-        return types.SimpleNamespace(returncode=0, stdout="active\n" if self.runs else "inactive\n")
+            assert command[:3] == ["systemctl", "show", UNIT]
+        said = f"ActiveState={'active' if self.runs else 'inactive'}\n"
+        said += f"ActiveEnterTimestampMonotonic={11000000 if self.ran else 0}\n"
+        return types.SimpleNamespace(returncode=0, stdout=said)
 
     def restarts(self, value: str = "1") -> None:
         """The panel restarts: systemd starts what is enabled, and Brilliant reads that, or misses it."""
-        self.runs = self.wanted.is_symlink()
+        self.runs = self.ran = self.wanted.is_symlink()
         self.value = value if self.runs else "0"
         self.written.clear()
 
@@ -492,13 +496,65 @@ def test_a_refused_choice_is_corrected_at_once(panel: Any) -> None:
     assert [p for topic, p, _ in panel.c.published if topic.endswith(f"/{KEY}")] == ["allowed"]
 
 
-def test_an_updater_that_still_starts_is_not_shown_as_blocked_for_good(
-    panel: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("before", ["None", "allowed"])
+def test_an_updater_that_still_starts_is_not_shown_as_blocked(
+    panel: Any, monkeypatch: pytest.MonkeyPatch, before: str
 ) -> None:
-    panel.b.runs = False  # enabled, and systemd has not come to it yet
-    _look(panel)
-    panel.b.runs = True
+    """Enabled, and the panel has not come to it yet: what was said stays until it is known."""
+    if before == "allowed":
+        assert _shown(panel) == before
+    panel.b.runs = panel.b.ran = False
+    panel.next_updates = 0.0
+    assert _passes(panel, monkeypatch, 0) == before
+    assert panel.updates_offered  # the entity itself does not wait
+    assert _passes(panel, monkeypatch, 61) == before
+    panel.b.runs = panel.b.ran = True
     assert _passes(panel, monkeypatch, 61) == "allowed"
+
+
+def test_an_updater_that_was_stopped_after_it_ran_is_shown_as_blocked(panel: Any) -> None:
+    """Nothing the kiosk did, but updates are off: that is known, however early it is."""
+    panel.b.runs = False
+    assert _shown(panel) == "lighter block"
+
+
+@pytest.mark.parametrize("block", ["lighter block", "stronger block"])
+def test_a_chosen_block_is_shown_before_the_updater_starts(panel: Any, block: str) -> None:
+    _send(panel, KEY, block)
+    panel.b.runs = panel.b.ran = False
+    assert _shown(panel) == block
+
+
+def test_allowed_can_be_chosen_while_the_updater_still_starts(panel: Any) -> None:
+    panel.b.runs = panel.b.ran = False
+    _send(panel, KEY, "allowed")
+    assert (_change(panel), panel.b.runs) == (("applied", KEY, None), True)
+    assert _shown(panel) == "allowed"
+
+
+@pytest.mark.parametrize(("secs", "outcome"), [(12, "applied"), (60, "refused")])
+def test_a_slow_panel_gets_time_to_stop_its_updater(
+    panel: Any, monkeypatch: pytest.MonkeyPatch, secs: int, outcome: str
+) -> None:
+    clock, write = panel.mod.common.time, panel.b.set
+    due: list[float] = []
+
+    def slow(peripheral: str, values: dict[str, str]) -> None:
+        ran = panel.b.runs
+        write(peripheral, values)
+        if ran and not panel.b.runs:
+            panel.b.runs = True
+            due.append(clock.monotonic() + secs)
+
+    def systemctl(command: list[str], **kw: Any) -> Any:
+        if due and clock.monotonic() >= due[-1]:
+            panel.b.runs = False
+        return Brilliant.systemctl(panel.b, command, **kw)
+
+    monkeypatch.setattr(panel.b, "set", slow)
+    monkeypatch.setattr(panel.mod.common.subprocess, "run", systemctl)
+    _send(panel, KEY, "lighter block")
+    assert _change(panel)[0] == outcome
 
 
 @pytest.mark.parametrize("works", [True, False])
@@ -602,7 +658,59 @@ def test_without_an_answer_nothing_is_removed(
     assert tool.ran == []
 
 
-def test_with_nobody_to_ask_updates_stay_off_and_the_log_says_so(
+def _keeps(tool: Any, block: str, enabled: bool = True) -> Path:
+    """What a block leaves on the panel; the service is enabled unless it is the stronger one."""
+    if enabled:
+        (Path(tool.UNITS) / "multi-user.target.wants" / UNIT).symlink_to(UNIT)
+    kept = Path(tool.VAR) / tool.UPDATES_OFF
+    kept.parent.mkdir(exist_ok=True)
+    kept.write_text(block)
+    return kept
+
+
+@pytest.mark.parametrize("command", [["uninstall"], ["purge"], ["uninstall", "--detach"]])
+@pytest.mark.parametrize("block", ["lighter\n", ""])  # empty: older versions
+def test_with_nobody_to_ask_a_lighter_block_ends_with_the_kiosk(
+    tool: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    block: str,
+) -> None:
+    kept = _keeps(tool, block)
+    _types(monkeypatch, tool, "", terminal=False)
+    monkeypatch.setattr(tool.time, "sleep", lambda _secs: None)
+    assert tool.main(command) == 0
+    if "--detach" in command:  # the job in the background gets no answer, and decides the same
+        assert "--firmware-updates" not in tool.ran[-1]
+        return
+    assert [c for c in tool.ran if UNIT in c] == []  # the service stays enabled
+    assert not kept.exists()
+    assert tool.UPDATES_RETURN in tool.said
+    assert QUESTION not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("enabled", [False, True])  # True: something enabled it again
+def test_with_nobody_to_ask_a_stronger_block_stays(
+    tool: Any, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    _keeps(tool, "stronger\n", enabled)
+    _types(monkeypatch, tool, "", terminal=False)
+    assert tool.main(["uninstall"]) == 0
+    assert [c for c in tool.ran if UNIT in c] == [KEEP_OFF]
+    assert tool.UPDATES_RETURN not in tool.said
+
+
+def test_keep_also_keeps_what_the_lighter_block_kept_off(
+    tool: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _keeps(tool, "lighter\n")
+    _types(monkeypatch, tool, "", terminal=False)
+    assert tool.main(["uninstall", "--firmware-updates", "keep"]) == 0
+    assert [c for c in tool.ran if UNIT in c] == [KEEP_OFF]
+
+
+def test_with_nobody_to_ask_a_disabled_updater_stays_off_and_the_log_says_so(
     tool: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _types(monkeypatch, tool, "y\n", terminal=False)
@@ -668,13 +776,16 @@ def test_other_commands_do_not_ask(
     assert QUESTION not in capsys.readouterr().err
 
 
-def _from_a_computer(tmp_path: Path, off: bool, answer: str | None) -> tuple[int, str, list[str]]:
+def _from_a_computer(
+    tmp_path: Path, off: bool, answer: str | None, lighter: bool = False
+) -> tuple[int, str, list[str]]:
     """scripts/uninstall.sh with a stand-in for ssh: its exit code, what it printed and ran there."""
     (tmp_path / "panel1.env").write_text("PANEL_HOST=panel.test\n")
     ran, ssh = tmp_path / "ran", tmp_path / "bin" / "ssh"
     ssh.parent.mkdir()
     ssh.write_text(
-        f"#!/bin/sh\ncase \"$2\" in '[ -e'*) exit {0 if off else 1};; esac\n"
+        f"#!/bin/sh\ncase \"$2\" in '[ -e'*) exit {0 if off else 1};; "
+        f"'[ -L'*) exit {0 if lighter else 1};; esac\n"
         f"printf '%s\\n' \"$2\" | head -1 >> '{ran}'\n"
     )
     ssh.chmod(0o755)
@@ -723,6 +834,32 @@ def test_the_script_for_a_computer_asks_too(
     assert ran[:-1] == ([f"{kept} {verb} --now update_manager.service"] if off else [])
 
 
+def test_the_script_for_a_computer_lets_a_lighter_block_end_too(tmp_path: Path) -> None:
+    code, said, ran = _from_a_computer(tmp_path, True, None, lighter=True)
+    assert code == 0
+    assert ran[0] == "rm -f /var/lib/ha-kiosk/firmware-updates-off"
+    assert "--uninstall --purge" in ran[1]
+    assert "come back when the panel restarts without the kiosk" in said
+    assert "stay off" not in said
+
+
+@pytest.mark.parametrize("block", ["lighter", "", "stronger"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_script_knows_a_lighter_block_as_the_setup_tool_does(
+    tool: Any, tmp_path: Path, block: str, enabled: bool
+) -> None:
+    """Its own check, run by a real shell on the files a block leaves."""
+    kept = _keeps(tool, f"{block}\n" if block else "", enabled)
+    script = (ROOT / "scripts" / "uninstall.sh").read_text("utf-8")
+    check = script.split('elif remote "')[1].split('" </dev/null')[0]
+    wanted = Path(tool.UNITS) / "multi-user.target.wants" / UNIT
+    check = check.replace("$WANTED", f"'{wanted}'").replace("$KEPT_OFF", f"'{kept}'")
+    done = subprocess.run(["/bin/sh", "-c", check], check=False)  # noqa: S603
+    assert (
+        (done.returncode == 0) is tool.only_the_kiosk_blocks() is (enabled and block != "stronger")
+    )
+
+
 def test_the_script_for_a_computer_removes_nothing_without_an_answer(tmp_path: Path) -> None:
     code, said, ran = _from_a_computer(tmp_path, True, "\n\x04")  # Enter, then Ctrl-D
     assert code == 1
@@ -740,10 +877,7 @@ def test_updates_the_kiosk_keeps_off_are_asked_about_too(
     tool: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The service is enabled then: only the kiosk stops it, so without it that has to change."""
-    (Path(tool.UNITS) / "multi-user.target.wants" / UNIT).symlink_to(UNIT)
-    kept = Path(tool.VAR) / tool.UPDATES_OFF
-    kept.parent.mkdir(exist_ok=True)
-    kept.write_text("")
+    _keeps(tool, "")
     _types(monkeypatch, tool, "n\n")
     assert tool.main(["uninstall"]) == 0
     assert QUESTION in capsys.readouterr().err
@@ -763,8 +897,7 @@ def test_disabling_the_kiosk_says_when_updates_come_back(
 ) -> None:
     for name in ("need_current", "restore_stock"):
         monkeypatch.setattr(tool, name, lambda: True)
-    Path(tool.VAR).mkdir(exist_ok=True)
-    (Path(tool.VAR) / tool.UPDATES_OFF).write_text(f"{block}\n")
+    _keeps(tool, f"{block}\n", enabled=block == "lighter")
     tool.cmd_disable({})
     assert len([line for line in tool.said if "updates come back" in line]) == said
 

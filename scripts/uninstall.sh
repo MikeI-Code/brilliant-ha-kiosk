@@ -8,7 +8,8 @@ PURGE="${2:-}"
 # A firmware update block outlives the kiosk, and nothing on the panel shows it then: ask
 # (as ha-kiosk-setup does), and take no answer for granted. Without a terminal, say so.
 UPDATER=update_manager.service UNITS=/etc/systemd/system KEPT_OFF=/var/lib/ha-kiosk/firmware-updates-off VERB=""
-if remote "[ -e $UNITS/$UPDATER ] && { [ -e $KEPT_OFF ] || [ ! -L $UNITS/multi-user.target.wants/$UPDATER ]; }" </dev/null; then
+WANTED=$UNITS/multi-user.target.wants/$UPDATER
+if remote "[ -e $UNITS/$UPDATER ] && { [ -e $KEPT_OFF ] || [ ! -L $WANTED ]; }" </dev/null; then
   if [ -t 0 ]; then
     cat <<'EOF'
 
@@ -24,6 +25,10 @@ EOF
         { echo; echo "No answer about firmware updates: nothing was removed." >&2; exit 1; }
       case "$ANSWER" in [Yy]|[Yy][Ee][Ss]) VERB=enable; break ;; [Nn]|[Nn][Oo]) VERB=disable; break ;; esac
     done
+  elif remote "[ -L $WANTED ] && ! grep -qx stronger $KEPT_OFF" </dev/null; then
+    # The lighter block needs the kiosk, so it ends with it: the updater is still enabled.
+    remote "rm -f $KEPT_OFF" </dev/null
+    echo "Brilliant's firmware updates come back when the panel restarts without the kiosk."
   else
     echo "Brilliant's firmware updates are off on this panel, and stay off after the kiosk is removed."
     VERB=disable

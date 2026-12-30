@@ -1272,7 +1272,7 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 | `rollback` | Switch back to the previous version |
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
-| `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where Brilliant's firmware updates are off: turn them on again, or leave them off; asked on a terminal, otherwise they stay off |
+| `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where Brilliant's firmware updates are off: turn them on again, or leave them off. Asked on a terminal; without one, a **lighter block** ends with the kiosk and a **stronger block** stays |
 | `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
@@ -1327,7 +1327,8 @@ Assistant integration does not uninstall the kiosk.
 If Brilliant's firmware updates are off, both ways to uninstall ask whether to turn them on again, and
 remove nothing until you type y or n. If you keep them off, the updater's service is disabled, because
 the kiosk is no longer there to turn it off after a restart, and nothing on the panel shows it.
-Without a terminal to ask on they stay off, and the log says so. To turn them on later:
+Without a terminal to ask on, a **lighter block** ends with the kiosk, so the updates come back when the
+panel restarts, and a **stronger block** stays. The log says which. To turn them on later:
 `systemctl enable --now update_manager.service` on the panel.
 
 **Installing from a release bundle (for other tools)**

@@ -1054,12 +1054,10 @@ class KioskMqtt:
             self.updates.changed, self.next_updates = False, math.inf   # first: a change during the look counts
             try:
                 state = self.updates.state()
-                # Not running although nothing keeps it off: the panel is still starting the updater.
-                again = state is None or (state == "lighter" and not self.updates.kept())
             except Exception as e:  # noqa: BLE001 - must not stop the poll: at the next look
                 print(f"mqtt: firmware updates: {e}", flush=True)
-                state, again = None, True
-            if again:
+                state = None
+            if state in (None, "starting"):         # no answer yet
                 self.next_updates = time.time() + int(whole(self.env.get("DIAG_SECS"), 60, 1, 86400))
             if state is not None:
                 if not self.updates_offered:
@@ -1069,7 +1067,8 @@ class KioskMqtt:
                         "name": "Firmware updates (experimental)", "icon": "mdi:cloud-off-outline",
                         "options": list(UPDATE_OPTIONS), "entity_category": "config", "state_topic": b,
                         "json_attributes_topic": f"{b}/attributes", "command_topic": f"{b}/set"})
-                self._pub(FIRMWARE_KEY, next(o for o, block in UPDATE_OPTIONS.items() if block == state))
+                if state != "starting":             # else what was said before stays, until it is known
+                    self._pub(FIRMWARE_KEY, next(o for o, block in UPDATE_OPTIONS.items() if block == state))
 
     def _publish_change(self):
         state, entity, why = self.change

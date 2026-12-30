@@ -202,6 +202,7 @@ def explained(state_topic, text):
 UPDATER = "update_manager.service"
 UPDATER_WANTED = f"/etc/systemd/system/multi-user.target.wants/{UPDATER}"
 UPDATES_OFF = "/var/lib/ha-kiosk/firmware-updates-off"      # the block that is to stay
+UPDATER_SECS = 15                                           # how long the updater may take to follow the switch
 UPDATE_SWITCH = "software_update_enabled"                   # of hardware_peripheral
 
 
@@ -227,11 +228,18 @@ class FirmwareUpdates:
         return self.control.variables("hardware_peripheral").get(UPDATE_SWITCH)
 
     @staticmethod
-    def running():
-        """Whether the updater runs, also while it is being started again."""
-        done = subprocess.run(["systemctl", "is-active", UPDATER], capture_output=True, text=True,
-                              timeout=20, check=False)
-        return done.stdout.strip() in ("active", "activating", "reloading")
+    def _look():
+        """Whether the updater runs, also while it is being started again, and whether it has run
+        since the panel started. One call for both: it may start at any moment."""
+        done = subprocess.run(["systemctl", "show", UPDATER, "-p", "ActiveState",
+                               "-p", "ActiveEnterTimestampMonotonic"],
+                              capture_output=True, text=True, timeout=20, check=False)
+        said = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+        return (said.get("ActiveState") in ("active", "activating", "reloading"),
+                said.get("ActiveEnterTimestampMonotonic", "0") != "0")
+
+    def running(self):
+        return self._look()[0]
 
     @staticmethod
     def kept():
@@ -261,12 +269,16 @@ class FirmwareUpdates:
         return os.path.lexists(UPDATER_WANTED) is on
 
     def state(self):
-        """The block in force now, "" for none; None on a panel without Brilliant's switch."""
+        """The block in force now, "" for none, and "starting" while nothing keeps the updater off but
+        the panel has not come to it yet; None on a panel without Brilliant's switch."""
         if self.switch() is None:
             return None
-        if self.running():
+        runs, ran = self._look()
+        if runs:
             return ""
-        return "lighter" if os.path.lexists(UPDATER_WANTED) else "stronger"
+        if not os.path.lexists(UPDATER_WANTED):
+            return "stronger"
+        return "lighter" if ran or self.kept() else "starting"
 
     def _put(self, on):
         """Set Brilliant's switch; whether the updater then does as it says."""
@@ -277,7 +289,7 @@ class FirmwareUpdates:
             self.control.set("hardware_peripheral", {UPDATE_SWITCH: other})     # it only acts on a change
             time.sleep(1)
         self.control.set("hardware_peripheral", {UPDATE_SWITCH: want})
-        end = time.monotonic() + 5
+        end = time.monotonic() + UPDATER_SECS
         while self.running() is not on:
             if time.monotonic() > end:
                 return False

@@ -14,7 +14,8 @@ lines on stderr, and exits with a documented code (see EXIT below and docs/INTEG
   ha-kiosk-setup uninstall    remove the kiosk, its code and every secret; keep photos/preferences
   ha-kiosk-setup purge        uninstall and also delete photos and preferences
                          [--firmware-updates on|keep]   if Brilliant's firmware updates are off: turn
-                         them on again, or leave them off (asked on a terminal; without one they stay off)
+                         them on again, or leave them off (asked on a terminal; without one a lighter
+                         block ends with the kiosk, and a stronger one stays)
   ha-kiosk-setup wait [--timeout SECS]   wait for a --detach job (default 100 s); exit 9 if still running
   ha-kiosk-setup status       JSON status
   ha-kiosk-setup diagnostics  JSON for a bug report: status, recent logs, the panel's loads and the
@@ -527,8 +528,8 @@ def cmd_disable(a):
     if not back:
         raise Fail(EXIT["error"], f"disabled, but {NO_STOCK_UI}")
     log("disabled; Brilliant's UI is back. `enable` restarts the kiosk.")
-    if read(f"{VAR}/{UPDATES_OFF}") == "lighter":       # the kiosk itself keeps those off
-        log("Brilliant's firmware updates come back when the panel restarts without the kiosk")
+    if only_the_kiosk_blocks():
+        log(UPDATES_RETURN)
 
 
 def cmd_rollback(a):
@@ -541,12 +542,23 @@ def cmd_rollback(a):
     write(f"{VAR}/previous", cur)
 
 
+UPDATES_RETURN = "Brilliant's firmware updates come back when the panel restarts without the kiosk"
+
+
+def updates_disabled():
+    return not os.path.lexists(f"{UNITS}/multi-user.target.wants/{UPDATER}")
+
+
 def updates_off():
     """Whether the panel has Brilliant's firmware updater and it is turned off: by the kiosk, which
     has to be there to keep it off, or for good."""
-    return os.path.exists(f"{UNITS}/{UPDATER}") and (
-        os.path.exists(f"{VAR}/{UPDATES_OFF}")
-        or not os.path.lexists(f"{UNITS}/multi-user.target.wants/{UPDATER}"))
+    return os.path.exists(f"{UNITS}/{UPDATER}") and (os.path.exists(f"{VAR}/{UPDATES_OFF}") or updates_disabled())
+
+
+def only_the_kiosk_blocks():
+    """The lighter block: the updater's service is still enabled, so the block ends with the kiosk."""
+    return (os.path.exists(f"{VAR}/{UPDATES_OFF}") and read(f"{VAR}/{UPDATES_OFF}") != "stronger"
+            and not updates_disabled())
 
 
 # The same question is in scripts/uninstall.sh.
@@ -565,7 +577,7 @@ def ask_updates(argv, a):
     """Before an uninstall, on a terminal: Brilliant's updates are off and nothing will show it once
     the kiosk is gone, so whoever removes it must say whether they stay off: no answer is assumed, and
     the end of the input removes nothing. The answer joins the options (a detached job has no
-    terminal). Nobody to ask: they stay as they are."""
+    terminal). Nobody to ask: a block that needs the kiosk ends with it, and the other one stays."""
     if argv[0] not in ("uninstall", "purge") or "updates" in a or not updates_off() or not sys.stdin.isatty():
         return
     print(ASK_UPDATES, end="", file=sys.stderr)
@@ -590,7 +602,10 @@ def cmd_uninstall(a, purge=False):
         if keep_photos:
             shutil.rmtree(f"{KEEP}/photos", ignore_errors=True)
             shutil.copytree(f"{ETC}/photos", f"{KEEP}/photos")
-    if updates_off():       # before Brilliant's software restarts, which then sees how it is
+    if "updates" not in a and only_the_kiosk_blocks():      # as with `disable`: nobody asked for more
+        os.remove(f"{VAR}/{UPDATES_OFF}")
+        log(UPDATES_RETURN)
+    elif updates_off():     # before Brilliant's software restarts, which then sees how it is
         on = a.get("updates") == "on"
         with contextlib.suppress(FileNotFoundError):
             os.remove(f"{VAR}/{UPDATES_OFF}")
