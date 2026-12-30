@@ -532,6 +532,29 @@ def test_allowed_can_be_chosen_while_the_updater_still_starts(panel: Any) -> Non
     assert _shown(panel) == "allowed"
 
 
+@pytest.mark.parametrize(("secs", "outcome"), [(6, "applied"), (60, "refused")])
+@pytest.mark.parametrize("block", ["lighter block", "stronger block"])
+def test_brilliants_software_may_refuse_for_a_while_after_a_restart(
+    panel: Any, monkeypatch: pytest.MonkeyPatch, secs: int, outcome: str, block: str
+) -> None:
+    """Seen on an i.MX6, 98 seconds after its start: Brilliant was still writing its own values."""
+    before = _everything(panel)
+    clock, write = panel.mod.common.time, panel.b.set
+    ready = clock.monotonic() + secs
+
+    def busy(peripheral: str, values: dict[str, str]) -> None:
+        if clock.monotonic() < ready:
+            raise RuntimeError(
+                "set_variables_request: Check-and-set timestamp stale for 'software_update_enabled'"
+            )
+        write(peripheral, values)
+
+    monkeypatch.setattr(panel.b, "set", busy)
+    _send(panel, KEY, block)
+    assert _change(panel)[0] == outcome
+    assert (_everything(panel) == before) is (outcome == "refused")
+
+
 @pytest.mark.parametrize(("secs", "outcome"), [(12, "applied"), (60, "refused")])
 def test_a_slow_panel_gets_time_to_stop_its_updater(
     panel: Any, monkeypatch: pytest.MonkeyPatch, secs: int, outcome: str

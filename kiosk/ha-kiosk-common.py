@@ -280,15 +280,27 @@ class FirmwareUpdates:
             return "stronger"
         return "lighter" if ran or self.kept() else "starting"
 
+    def _write(self, value):
+        """Write Brilliant's switch. For up to two minutes after a restart its software may refuse that
+        ("Check-and-set timestamp stale", while it writes its own values), so try for a while."""
+        end = time.monotonic() + UPDATER_SECS
+        while True:
+            try:
+                return self.control.set("hardware_peripheral", {UPDATE_SWITCH: value})
+            except RuntimeError:            # an answer, not a lost connection
+                if time.monotonic() > end:
+                    raise
+                time.sleep(1)
+
     def _put(self, on):
         """Set Brilliant's switch; whether the updater then does as it says."""
         want, other = ("1", "0") if on else ("0", "1")
         if self.switch() == want:
             if self.running() is on:
                 return True
-            self.control.set("hardware_peripheral", {UPDATE_SWITCH: other})     # it only acts on a change
+            self._write(other)                  # it only acts on a change
             time.sleep(1)
-        self.control.set("hardware_peripheral", {UPDATE_SWITCH: want})
+        self._write(want)
         end = time.monotonic() + UPDATER_SECS
         while self.running() is not on:
             if time.monotonic() > end:
