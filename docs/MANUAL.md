@@ -282,6 +282,7 @@ so they have no effect with the kiosk installed.
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
+| **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
 | **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `not_allowed_on_this_panel`, `microphone_locked_and_camera_off`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Wake screen** | Button: wakes the display as if touched |
 | **Gesture** | Event entity: every multi-finger gesture (`2_tap`, `3_tap`, `2_swipe_left`, …), for automations |
@@ -319,13 +320,16 @@ than that: the panel's own `kiosk.env` has to allow them first.
 |---|---|
 | `ALLOW_CAMERA=1` | turn on **Capture camera** |
 | `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
+| `ALLOW_FIRMWARE_BLOCK=1` | block Brilliant's firmware updates |
 
-The way back never needs one: the camera off, or a folder inside the one in `kiosk.env`. Neither
+The way back never needs one: the camera off, a folder inside the one in `kiosk.env`, or updates
+allowed again. Neither
 does what `kiosk.env` turns on itself. Without the permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
-same way.
+same way. A firmware update block that is on then stays on until you choose **allowed**, so that a
+lost line does not start updates unnoticed.
 
 A switch with a privacy lock shows off while the lock is set, whatever the settings file says:
 **Voice satellite** and **Intercom microphone** with `ALLOW_MIC=0`, and **Capture camera** with
@@ -1109,6 +1113,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
 | `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_CAMERA=1`, written out, is also what lets Home Assistant turn on **Capture camera** |
+| `ALLOW_FIRMWARE_BLOCK` | (unset) | `1` lets Home Assistant block Brilliant's firmware updates (the **Firmware updates** entity, section 2.7) |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
@@ -1267,7 +1272,7 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 | `rollback` | Switch back to the previous version |
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
-| `uninstall` / `purge` | Remove the kiosk and every secret (keep / also delete photos and preferences) |
+| `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where Brilliant's firmware updates are off: turn them on again, or leave them off; asked on a terminal, otherwise they stay off |
 | `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
@@ -1318,6 +1323,12 @@ published (the kiosk records them in `/var/lib/ha-kiosk/mqtt-discovery-topics`; 
 [INTEGRATION.md section 0.11](INTEGRATION.md#011-mqtt)), provided the MQTT broker is reachable. In
 `KIOSK_MQTT=kiosk` mode only the kiosk's own entities are removed. Deleting a panel in the Home
 Assistant integration does not uninstall the kiosk.
+
+If Brilliant's firmware updates are off, both ways to uninstall ask whether to turn them on again, and
+remove nothing until you type y or n. If you keep them off, the updater's service is disabled, because
+the kiosk is no longer there to turn it off after a restart, and nothing on the panel shows it.
+Without a terminal to ask on they stay off, and the log says so. To turn them on later:
+`systemctl enable --now update_manager.service` on the panel.
 
 **Installing from a release bundle (for other tools)**
 

@@ -52,6 +52,7 @@ updates:
 
 ```
 ha-kiosk-setup reapply | enable | disable | rollback | uninstall | purge   [--detach]
+ha-kiosk-setup uninstall | purge   [--firmware-updates on|keep]
 ha-kiosk-setup wait [--timeout SECS]        default 100 s
 ha-kiosk-setup status | diagnostics | check-env FILE
 ```
@@ -183,6 +184,7 @@ After a successful activation the tool copies itself to `/var/lib/ha-kiosk/ha-ki
 | `--allow-offline` | install, reapply, enable, rollback | Health check passes without a Home Assistant connection |
 | `--detach` | every changing command | Run as a transient systemd unit and return at once (0.6) |
 | `--timeout SECS` | wait | Maximum wait |
+| `--firmware-updates on\|keep` | uninstall, purge | Where Brilliant's updater is off: turn it on again, or leave it off. Without the option it is asked on a terminal (y or n; the end of the input is exit 2 and removes nothing), and stays off, with a log line, where stdin is none |
 
 `--env -` and `--token-stdin` together are exit 2 (both read stdin). `--detach` with either is exit 2.
 Every option value is positional after its flag; unknown words are exit 2. Changing commands
@@ -382,7 +384,7 @@ INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTU
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
 CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
-PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
+PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER ALLOW_FIRMWARE_BLOCK WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT
 ```
 
@@ -466,6 +468,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
+| `select/firmware_update_block` "Firmware updates (experimental)" (config; only on panels whose `hardware_peripheral` has `software_update_enabled`) | kiosk | same name: `allowed`, `lighter block` (Brilliant's updater, `update_manager.service`, does not run), or `stronger block` (it is disabled too). Read after each discovery and command, and when the bridge applied the block again (until there is a clear answer: every `DIAG_SECS`); a change made outside the kiosk shows at the next of these. `<key>/attributes` JSON `{explanation, needs_permission}`: `ALLOW_FIRMWARE_BLOCK` while `kiosk.env` does not have it, else empty | `<key>/set` one of the options, not retained. Writes `software_update_enabled`, and enables or disables the service. The block is kept in `/var/lib/ha-kiosk/firmware-updates-off` (as `lighter` or `stronger`), not in `overrides.env`, and the bridge applies it again after a restart. Refused with `not_allowed_on_this_panel`, `not_an_option`, `no_updater`, or `updater_did_not_follow` |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
@@ -580,8 +583,9 @@ hand-written until they became its first lines, and these:
   above). So the state can be `OFF` while the setting in the file is `1`; `<key>/attributes` then
   has `stored` (`ON`) and `blocked_by` (the reason).
 * **Retained commands.** As before, a retained command is ignored for the wired lights and
-  `wake/press`, and a setting takes one. A setting that is kept on the broker comes again at
-  every reconnect; it changes nothing while the panel already has that value.
+  `wake/press`, and so it is for `firmware_update_block`; a setting takes one. A
+  setting that is kept on the broker comes again at every reconnect; it changes nothing while the
+  panel already has that value.
 * **Empty states.** A text that is not set has the state `""`, which a broker cannot retain. It is
   published again 15 s after every discovery, for a Home Assistant that was not listening yet.
 * **`settings_change` across a UI restart.** `kiosk_capture` restarts `ha-kiosk`, and with it the
@@ -621,7 +625,9 @@ hand-written until they became its first lines, and these:
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have
   `needs_permission` in `<key>/attributes` (the missing name, or empty), and the photo folder also
-  `within`.
+  `within`. Blocking Brilliant's firmware updates (`select/firmware_update_block`, 0.11) takes
+  `ALLOW_FIRMWARE_BLOCK` in the same way; `allowed` takes none, and a block that is on stays when the
+  permission goes.
 * **`motion_wake`** (the switch) writes `always` instead of `day` when it is switched on while
   the setting is `always`.
 

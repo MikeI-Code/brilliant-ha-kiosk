@@ -134,6 +134,7 @@ with another URL, or a different one for each panel, set `LAYOUT_DASHBOARD` to i
 2. The kiosk on the panel is **not** removed: deleting the entry only stops Home Assistant managing
    it. To remove the kiosk too, run the **Uninstall** (`ha-kiosk-setup uninstall` or
    `scripts/uninstall.sh`, see the [manual, section 8](MANUAL.md#8-maintenance)) before or after.
+   **Firmware updates** stay as they were set on the panel; uninstalling the kiosk asks about it.
 3. Marketplace or HACS installs: remove the integration there and restart Home Assistant. Manual
    installs: delete `custom_components/brilliant_kiosk/`.
 
