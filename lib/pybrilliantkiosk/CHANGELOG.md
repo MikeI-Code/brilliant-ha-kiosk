@@ -11,6 +11,7 @@
   `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
   wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
 - `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
+- `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `STOCK_ART=color`, or `theme`.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.

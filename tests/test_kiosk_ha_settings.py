@@ -156,6 +156,12 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("Rooms/Bobs", "Rooms/Bobs"),
                 ("", ""),
             ],
+            "screensaver_color": [
+                ("#1b2a41", "#1b2a41"),
+                ("theme", "theme"),
+                ("#1B2A41 #5b7fa6 180", "#1B2A41 #5b7fa6 180"),
+                ("#111111 #222222 #333333 #444444 359", "#111111 #222222 #333333 #444444 359"),
+            ],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -211,6 +217,8 @@ UNSET = {
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
+    "stock_art": "fallback",
+    "screensaver_color": "#000000",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -242,6 +250,8 @@ RUNS = {
     "min_level": [],
     "photo_secs": [],
     "screensaver_weather": [],
+    "stock_art": [DISPLAY],
+    "screensaver_color": [],  # Screensaver.qml reads the files when it starts, and while it shows a color
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
@@ -604,6 +614,17 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("sleep_start", "7:00"),
         ("sleep_end", "07:60"),
         ("sleep_end", ""),
+        ("screensaver_color", ""),
+        ("screensaver_color", "blue"),
+        ("screensaver_color", "themes"),
+        ("screensaver_color", "theme 180"),
+        ("screensaver_color", "#fff"),
+        ("screensaver_color", "#1b2a41 #5b7fa6"),  # a gradient without its direction
+        ("screensaver_color", "#1b2a41 180"),  # a direction without a second color
+        ("screensaver_color", "#1b2a41  #5b7fa6 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 1800"),
+        ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:
@@ -1095,8 +1116,9 @@ def test_the_screensaver_reads_its_two_settings_from_the_overrides_first() -> No
     weather = re.search(r"property bool showWeather: (\w+)", saver)
     assert load and first and weather
     script = (
-        f"var photoSecs = 99, showWeather = {weather.group(1)}, photos, pos;\n"
+        f"var photoSecs = 99, showWeather = {weather.group(1)}, photos, pos, plain = false;\n"
         "function shuffle(list) { return list; }\n"
+        "function readColor() {}\n"  # tests/test_kiosk_screensaver_color.py has the real one
         f"{load.group()}\nload(); return [photoSecs, showWeather];"
     )
     assert first.group(1) == "15"

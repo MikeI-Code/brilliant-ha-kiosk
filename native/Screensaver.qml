@@ -1,6 +1,8 @@
 // Photo screensaver: crossfading slideshow of the panel's photos with a clock and current weather.
 // Weather comes from the layout's weather entity; SCREENSAVER_WEATHER=0 in kiosk.env hides it.
 // Playlist: /run/ha-kiosk-display/photos.txt (written by ha-kiosk-display.sh).
+// STOCK_ART=color (or off, from older versions): the color or gradient of SCREENSAVER_COLOR instead
+// of photos, black unless set.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
 import QtQuick 2.15
 import "."
@@ -18,6 +20,14 @@ Rectangle {
     property bool showWeather: true
     property var w: null
     property var today: null
+    // Instead of photos: one color, or the two to four of a gradient and the direction it runs in,
+    // in degrees as in CSS (180: top to bottom). Empty: photos.
+    property var colors: []
+    property int angle: 180
+    property var refused: null           // the SCREENSAVER_COLOR that was last reported as no color
+    readonly property bool plain: colors.length > 0
+    readonly property string inkLeft: plain ? inkAt(0.2, 0.88) : "#ffffff"     // of the clock
+    readonly property string inkRight: plain ? inkAt(0.8, 0.88) : "#ffffff"    // of the weather
     readonly property var condIcon: ({
         "clear-night": "weather-night", "cloudy": "weather-cloudy", "exceptional": "alert-circle-outline",
         "fog": "weather-fog", "hail": "weather-hail", "lightning": "weather-lightning",
@@ -45,6 +55,53 @@ Rectangle {
         }
         return a;
     }
+    // STOCK_ART and SCREENSAVER_COLOR, from overrides.env first. A setting's whole value counts, with
+    // its spaces, less one pair of quotes around it, and the last line of a file, as everywhere.
+    // "theme" is the background of the kiosk's own screens: the theme's, gradient and all, where there
+    // are themes (Theme.style). Anything that is no color or gradient is black, and the log says so once.
+    function readColor() {
+        var files = [Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env")];
+        function setting(key) {
+            for (var i = 0; i < files.length; i++) {
+                var re = new RegExp("^" + key + "=(.*)$", "gm"), m, found = null;
+                while ((m = re.exec(files[i])) !== null) found = m[1];
+                if (found !== null) return found.trim().replace(/^(["'])(.*)\1$/, "$2");
+            }
+            return null;
+        }
+        var parts = [], to = 180, one = "#[0-9a-f]{6}";
+        if (/^(color|off)( |$)/.test(setting("STOCK_ART") || "")) {
+            var text = setting("SCREENSAVER_COLOR");
+            if (text === null) text = "#000000";
+            if (/^[Tt]heme$/.test(text)) {
+                var style = Theme.style;
+                text = !style ? String(Theme.bg) : style.colors.join(" ") + (style.colors.length > 1 ? " " + style.angle : "");
+            }
+            if (!RegExp("^" + one + "(( " + one + "){1,3} \\d{1,3})?$", "i").test(text)) {
+                if (text !== refused)
+                    console.log("screensaver: SCREENSAVER_COLOR is not a color or gradient, showing black: " + text.slice(0, 40));
+                refused = text; text = "#000000";
+            } else refused = null;
+            parts = text.split(" ");
+            if (parts.length > 1) to = parseInt(parts.pop());
+        }
+        if (parts.join() !== colors.join()) colors = parts;
+        angle = to;
+    }
+    // Black or white, whichever is easier to read on the color at this place (0 to 1, from the top left).
+    function inkAt(x, y) {
+        var a = angle * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
+        var across = Math.abs(width * sin) + Math.abs(height * cos);
+        var along = across > 0 ? 0.5 + ((x - 0.5) * width * sin - (y - 0.5) * height * cos) / across : 0;
+        var at = Math.max(0, Math.min(1, along)) * (colors.length - 1), i = Math.floor(at);
+        var from = colors[i], to = colors[Math.min(i + 1, colors.length - 1)], light = 0;
+        [0.2126, 0.7152, 0.0722].forEach(function (share, k) {
+            var one = parseInt(from.substr(1 + 2 * k, 2), 16), two = parseInt(to.substr(1 + 2 * k, 2), 16);
+            var c = (one + (two - one) * (at - i)) / 255;
+            light += share * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+        });
+        return light > 0.179 ? "#000000" : "#ffffff";
+    }
     function load() {
         // Home Assistant can set both ("Seconds per photo", "Screensaver weather"): it writes them to
         // overrides.env, where a value wins over kiosk.env. Read each time the screensaver starts.
@@ -60,10 +117,11 @@ Rectangle {
         var weather = last(over, "SCREENSAVER_WEATHER");
         showWeather = weather !== null ? !/^(0|off|false|no)$/i.test(weather)
                                        : !/^SCREENSAVER_WEATHER=["']?(0|off|false|no)\b/mi.test(env);
-        var list = Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
+        readColor();
+        var list = plain ? [] : Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
                      .map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
         photos = shuffle(list); pos = 0;
-        console.log("screensaver: " + photos.length + " photos, " + photoSecs + "s each");
+        console.log("screensaver: " + (plain ? "a color instead of photos" : photos.length + " photos, " + photoSecs + "s each"));
     }
     // Load the next photo into the hidden image; it fades in once decoded.
     function advance() {
@@ -106,8 +164,11 @@ Rectangle {
         onStatusChanged: ss.swapIfReady(imgB)
     }
 
+    GradientFill { anchors.fill: parent; visible: ss.plain; colors: ss.colors; angle: ss.angle }
+
     // Clock over a soft gradient so it reads on bright photos.
     Rectangle {
+        visible: !ss.plain
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 220 * Theme.u
         gradient: Gradient {
@@ -117,9 +178,9 @@ Rectangle {
     }
     Column {
         anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
-        Label { size: 64; font.weight: Theme.clockWeight; color: "white"
+        Label { size: 64; font.weight: Theme.clockWeight; color: ss.inkLeft
                 text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
-        Label { size: 16; color: "#e0e0e0"; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
+        Label { size: 16; color: ss.plain ? ss.inkLeft : "#e0e0e0"; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
     }
     Column {
         visible: ss.showWeather && ss.w !== null && ss.w.state !== "unavailable"
@@ -127,17 +188,19 @@ Rectangle {
         spacing: 2 * Theme.u
         Row {
             anchors.right: parent.right; spacing: 8 * Theme.u
-            Icon { size: 44; color: "white"; anchors.verticalCenter: parent.verticalCenter
+            Icon { size: 44; color: ss.inkRight; anchors.verticalCenter: parent.verticalCenter
                    name: ss.w ? (ss.condIcon[ss.w.state] || "weather-cloudy") : "weather-cloudy" }
-            Label { size: 48; font.weight: Theme.clockWeight; color: "white"
+            Label { size: 48; font.weight: Theme.clockWeight; color: ss.inkRight
                     text: ss.w && ss.w.attributes.temperature !== undefined ? Math.round(ss.w.attributes.temperature) + "°" : "" }
         }
-        Label { anchors.right: parent.right; size: 16; color: "#e0e0e0"
+        Label { anchors.right: parent.right; size: 16; color: ss.plain ? ss.inkRight : "#e0e0e0"
                 text: ss.w ? ss.cond(ss.w.state) + (ss.today && ss.today.templow !== undefined
                       ? "  ·  " + Math.round(ss.today.temperature) + "° / " + Math.round(ss.today.templow) + "°" : "") : "" }
     }
 
-    Timer { interval: ss.photoSecs * 1000; running: ss.active; repeat: true; onTriggered: ss.advance() }
+    Timer { interval: ss.photoSecs * 1000; running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance() }
     Timer { interval: 1000; running: ss.active; repeat: true; triggeredOnStart: true; onTriggered: ss.now = new Date() }
     Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
+    // A color being chosen in Home Assistant is seen on the panel meanwhile.
+    Timer { interval: 5000; running: ss.active && ss.plain; repeat: true; onTriggered: ss.readColor() }
 }

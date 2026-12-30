@@ -28,13 +28,21 @@ PHOTO_LEVEL=${PHOTO_LEVEL:-12}
 #   2. otherwise the Brilliant app's photos, 3. otherwise Brilliant's stock art.
 # Setting PHOTO_DIRS explicitly overrides all of this.
 # STOCK_ART: fallback (default) = stock art only when there are no photos; mix = always add it;
-# off = never. Only Brilliant's real art libraries are used (not the demo/retail albums), read in
-# place from the firmware's preload folder; nothing is copied.
+# only = nothing else; color = no photos at all, neither yours nor these: the clock and weather on the
+# color or gradient of SCREENSAVER_COLOR, black unless set (Screensaver.qml reads and draws it). off,
+# from older versions, counts as color, and anything else as fallback; the log says so.
+# Only Brilliant's real art libraries are used (not the demo/retail albums), read in place from the
+# firmware's preload folder; nothing is copied.
 OWN_PHOTO_DIRS="/etc/ha-kiosk/photos /var/lib/ha-kiosk/ha-photos"
 BRILLIANT_PHOTO_DIRS="/var/brilliant/object_store/disk_cache /var/brilliant/object_store/upload_queue"
 STOCK_DIR=/etc/brilliant/content_preload/art_library
 STOCK_LIBS="featured nature still_art animals"
 STOCK_ART=${STOCK_ART:-fallback}
+case "$STOCK_ART" in
+    fallback|mix|only|color) ;;
+    off) echo "display: STOCK_ART=off is from an older version: using color (SCREENSAVER_COLOR, black unless set)"; STOCK_ART=color ;;
+    *) echo "display: STOCK_ART=$STOCK_ART is not fallback, mix, only, or color: using fallback"; STOCK_ART=fallback ;;
+esac
 # CPU governor: full speed while someone is using the screen, frugal otherwise.
 CPU_AWAKE_GOV=${CPU_AWAKE_GOV:-performance}
 CPU_IDLE_GOV=${CPU_IDLE_GOV:-schedutil}
@@ -104,8 +112,9 @@ build_photos() {
         [ -s "$out.tmp" ] || { list_images $BRILLIANT_PHOTO_DIRS > "$out.tmp"; src="Brilliant app photos"; }
     fi
     case "$STOCK_ART" in
-        off) ;;
+        color) : > "$out.tmp"; src="a color instead" ;;
         mix) list_stock >> "$out.tmp"; src="$src + Brilliant stock art" ;;
+        only) list_stock > "$out.tmp"; src="Brilliant stock art" ;;
         *) [ -s "$out.tmp" ] || { list_stock > "$out.tmp"; src="Brilliant stock art"; } ;;
     esac
     mv "$out.tmp" "$out"
