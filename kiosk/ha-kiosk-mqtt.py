@@ -27,8 +27,9 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
 Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env). The
 entities of SETTINGS and the touch sliders say for themselves what they restart (`restart` in the
 table; unit_commands): most the display service, some nothing, because their reader takes the
-value from the file while it runs. Turning the camera on, or choosing a photo folder outside the
-one in kiosk.env, also takes a permission in the panel's own kiosk.env (common.PERMISSIONS).
+value from the file while it runs. Turning the camera or the microphone on, or choosing a photo
+folder outside the one in kiosk.env, also takes a permission in the panel's own kiosk.env
+(common.PERMISSIONS).
 
 Apart from switching and dimming those loads, everything here only reads Brilliant's bus: no
 calibration, HomeKit or BLE variable is ever written.
@@ -366,7 +367,7 @@ def setting_config(s, base):
 def missing_permission(s, base):
     """The permission in kiosk.env that ``s`` still needs for some of its values, else "". Not asked
     for where a lock refuses it anyway."""
-    name = common.PERMISSIONS.get(s.var, "")
+    name = common.permission(base, s.var)
     return "" if not name or common.permitted(base, name) or common.denied(base.get(name)) else name
 
 
@@ -1337,7 +1338,7 @@ def drop_not_allowed():
     if dropped:
         _write_overrides({var: value for var, value in over.items() if var not in dropped})
         print(f"mqtt: {', '.join(dropped)}: set from Home Assistant, but this panel's kiosk.env does not allow it "
-              f"({', '.join(sorted({common.PERMISSIONS[var] for var in dropped}))}): dropped", flush=True)
+              f"({', '.join(sorted({common.permission(base, var) for var in dropped}))}): dropped", flush=True)
 
 
 def _write_overrides(settings):

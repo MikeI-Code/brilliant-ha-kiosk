@@ -102,6 +102,9 @@ def denied(value):
 # kiosk.env itself sets needs no permission, and neither does the way back (the camera off).
 PERMISSIONS = {
     "CAPTURE_VIDEO": "ALLOW_CAMERA",                    # turning the camera on
+    "KIOSK_VOICE": "ALLOW_MIC",                         # turning the microphone on: the voice satellite,
+    "INTERCOM_MIC": "ALLOW_MIC",                        # the intercom's microphone,
+    "KIOSK_CAPTURE": "ALLOW_MIC",                       # and Capture, which records sound (see permission)
     "HA_PHOTO_FOLDER": "ALLOW_ANY_PHOTO_FOLDER",        # photos from outside kiosk.env's folder
 }
 
@@ -112,9 +115,19 @@ def permitted(base, permission):
     return bool(value) and not denied(value)
 
 
+def permission(base, var):
+    """The permission ``var`` takes on a panel with the kiosk.env ``base`` ("" when it takes none).
+    With the microphone locked, Capture has only the camera to record with, so turning it on takes the
+    camera's permission there: ALLOW_MIC cannot say yes and lock at once."""
+    if var == "KIOSK_CAPTURE" and denied(base.get("ALLOW_MIC")):
+        return "ALLOW_CAMERA"
+    return PERMISSIONS.get(var, "")
+
+
 def may_set(base, var, value):
     """Whether Home Assistant may set ``var`` to ``value`` on a panel with the kiosk.env ``base``."""
-    if var not in PERMISSIONS or permitted(base, PERMISSIONS[var]):
+    name = permission(base, var)
+    if not name or permitted(base, name):
         return True
     value, own = str(value).strip(), str(base.get(var) or "").strip()
     if var == "HA_PHOTO_FOLDER":

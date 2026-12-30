@@ -187,13 +187,21 @@ start() {
     # What Home Assistant switched (ha-kiosk-mqtt.py writes it to overrides.env) comes after
     # kiosk.env and so wins, as it does for the services themselves (service_env in
     # ha-kiosk-common.py). Not for the locks below: those count from kiosk.env alone. And a camera
-    # that Home Assistant turned on counts only where kiosk.env allows that with a plain yes to
-    # ALLOW_CAMERA (may_set there).
+    # or a microphone that Home Assistant turned on counts only where kiosk.env allows that with a
+    # plain yes to ALLOW_CAMERA or ALLOW_MIC (may_set there).
     permitted() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in 1|on|true|yes) return 0 ;; esac; return 1; }
+    # What a "1" in overrides.env does not turn on here, as a sed script that deletes those lines.
+    # With the microphone locked, Capture has only the camera, and takes its permission (permission()
+    # in ha-kiosk-common.py).
+    not_allowed() {
+        permitted ALLOW_CAMERA || echo '/^CAPTURE_VIDEO="\{0,1\}1"\{0,1\}$/d'
+        permitted ALLOW_MIC || echo '/^KIOSK_VOICE="\{0,1\}1"\{0,1\}$/d; /^INTERCOM_MIC="\{0,1\}1"\{0,1\}$/d'
+        if envdeny ALLOW_MIC; then permitted ALLOW_CAMERA; else permitted ALLOW_MIC; fi ||
+            echo '/^KIOSK_CAPTURE="\{0,1\}1"\{0,1\}$/d'
+    }
     settings() {
         cat "$DEST/kiosk.env" 2>/dev/null || true; echo
-        if permitted ALLOW_CAMERA; then cat "$STATE/overrides.env" 2>/dev/null || true
-        else grep -v '^CAPTURE_VIDEO="\{0,1\}1"\{0,1\}$' "$STATE/overrides.env" 2>/dev/null || true; fi
+        sed "$(not_allowed)" "$STATE/overrides.env" 2>/dev/null || true
     }
     envflag() { [ "$(settings | sed -n "s/^$1=//p" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
