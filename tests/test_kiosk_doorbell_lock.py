@@ -9,7 +9,7 @@ from tests.test_kiosk_hardening import _functions, _node
 
 GARAGE = {"id": "g", "name": "garage", "state": "locked"}
 FRONT = {"id": "f", "name": "Front Door Lock", "state": "locked"}
-JS = _functions("LockButton.qml", "lockFor", "parsePairs", "reset", "tap")
+JS = _functions("LockButton.qml", "lockFor", "parsePairs", "reset", "tap", "act")
 NAME = (
     'function name(n) { return String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }'
 )
@@ -53,6 +53,7 @@ def _taps(state: str, steps: str) -> Any:
       var timer = {{ restart: function () {{}} }};
       var confirmTimer = timer, pendingTimer = timer, failedTimer = timer;
       function used() {{ stayed++; }}
+      var Ha = {{ unlockPin: false }};
       var Panel = {{ bridgePost: function (p, b, cb) {{ sent.push([p, b.id, b.locked]); answer = cb; }} }};
       console.log = function () {{}};
       {NAME}

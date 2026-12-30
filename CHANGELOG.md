@@ -33,6 +33,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Last settings change**, a sensor that says whether the last change was applied, unchanged, or refused, and why.
 - **Permissions in `kiosk.env` for what Home Assistant may turn on.** Turning on the camera (**Capture camera**) needs `ALLOW_CAMERA=1` in the panel's own `kiosk.env`, and a **Photo folder** outside the `HA_PHOTO_FOLDER` there needs `ALLOW_ANY_PHOTO_FOLDER=1`. Nothing sent over MQTT can give a permission, and turning the camera off never needs one.
 - **Block Brilliant's firmware updates** (experimental), with the new entity **Firmware updates**. There are two ways, and both are off by default. The **lighter block** uses Brilliant's own setting, and the kiosk applies it again after each restart. The **stronger block** also keeps the update service off, even while the kiosk is not running. While a block is on, the panel gets no security fixes from Brilliant. Choosing **allowed** puts everything back. A block needs `ALLOW_FIRMWARE_BLOCK=1` in the panel's own `kiosk.env`, and uninstalling the kiosk asks whether to turn updates on again.
+- **An optional PIN for unlocking** (`UNLOCK_SECRET_PIN`, off by default). The panel then asks for it
+  before it unlocks any lock, on the camera pop-up, the Security tab and the dashboard. Three wrong PINs
+  pause unlocking for 5 minutes. Locking never needs it.
 
 ### Changed
 - **The settings switches refuse what they do not know.** A switch took any payload but `ON` as `OFF`, and a bad number or option was dropped without a word. Such a command is now refused, the old value stays, and **Last settings change** says why. A command for the value the panel already has restarts nothing.

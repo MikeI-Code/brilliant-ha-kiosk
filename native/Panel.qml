@@ -42,6 +42,17 @@ Item {
     property var locks: []               // [{name, state}] from Brilliant's Schlage integration
     property var ringAlarm: null
     signal showAlarm()                   // Disarm tapped: code pad (AlarmPad.qml)
+    signal askPin(string title, var go)  // the PIN pad (PinPad.qml): go(pin) once the code was right
+    signal cancelPin()                   // what it was asked for is gone from the screen
+    signal pinUsed()                     // a key was pressed: the view behind the pad stays open
+    // Runs go(pin) at once where no PIN is set, else after the right one was typed.
+    function withPin(title, go) {
+        if (!Ha.unlockPin) { go(""); return; }
+        askPin(title, function (pin) {
+            Ha.pinGiven = true;
+            try { go(pin); } finally { Ha.pinGiven = false; }
+        });
+    }
     signal showSecurity()                // header summary tapped: open the Security tab
     signal showWeather()                 // Home sky tapped: full-screen weather (WeatherPage.qml)
     signal woke()                        // display came back from asleep/photos (sky flourish)
@@ -137,7 +148,9 @@ Item {
         else {
             var m = /^([a-z_]+)\.([a-z_]+)(?::(.+))?$/.exec(action);
             if (!m) { console.log("gesture: bad action " + action); return false; }
-            Ha.callService(m[1], m[2], null, m[3] || null);
+            var call = function () { Ha.callService(m[1], m[2], null, m[3] || null); };
+            if (Ha.unlocks(m[1], m[2])) withPin(((Ha.get(m[3]) || {}).attributes || {}).friendly_name || m[3] || "", call);
+            else call();
         }
         console.log("gesture: " + action);
         return true;

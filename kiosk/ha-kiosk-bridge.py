@@ -14,6 +14,7 @@ HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
 
 The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
+import hmac
 import json
 import os
 import re
@@ -414,10 +415,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self._refused(command=True):
             return None
-        if self.path in ("/lock", "/alarm"):   # door lock / Ring Alarm control from the panel UI
+        if self.path in ("/lock", "/alarm", "/pin"):   # locks, Ring Alarm and the unlock PIN, from the panel UI
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-                return self._reply(200, lock_command(req) if self.path == "/lock" else alarm_command(req))
+                command = {"/lock": lock_command, "/alarm": alarm_command, "/pin": pin_command}[self.path]
+                return self._reply(200, command(req))
             except Exception as e:
                 return self._reply(200, {"ok": False, "error": str(e)[:160]})
         if self.path == "/strips":           # the slider service: a physical strip is being used
@@ -827,8 +829,53 @@ class SecurityHealth:
 health = SecurityHealth()
 
 
+class UnlockPin:
+    """UNLOCK_SECRET_PIN, which every unlock on this panel asks for when it is set. Read from
+    kiosk.env alone and at every check: nothing sent over MQTT can change it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.fails, self.paused_until = 0, 0.0
+
+    def check(self, pin):
+        """Raises ValueError, with what the screen says, unless ``pin`` is right or none is set."""
+        try:
+            with open(common.KIOSK_ENV, encoding="utf-8", errors="replace") as f:
+                env, rejected = common.parse_env(f.read())
+        except OSError as e:                # not known whether one is set: it stays locked
+            raise ValueError("This panel's settings can't be read") from e
+        want = env.get("UNLOCK_SECRET_PIN", "").strip()
+        if "UNLOCK_SECRET_PIN" in rejected or not re.fullmatch(r"([0-9]{4,8})?", want):
+            raise ValueError("The PIN in this panel's settings can't be used: it must be 4 to 8 digits")
+        if not want:
+            return
+        with self.lock:
+            left = self.paused_until - time.monotonic()
+            if left > 0:
+                raise ValueError(f"Too many wrong PINs. Try again in {(int(left) + 59) // 60 or 1} min")
+            if isinstance(pin, str) and hmac.compare_digest(pin.encode(), want.encode()):
+                self.fails = 0
+                return
+            self.fails += 1                 # after a pause, one more wrong one starts the next
+            print(f"security: wrong unlock PIN ({self.fails} in a row)", flush=True)
+            if self.fails >= MAX_FAILS:
+                self.paused_until = time.monotonic() + LOCKOUT_SECS
+                raise ValueError(f"Too many wrong PINs. Try again in {LOCKOUT_SECS // 60} min")
+            raise ValueError("Wrong PIN")
+
+
+unlock_pin = UnlockPin()
+
+
+def pin_command(req):
+    """{"pin": "1234"}: whether that is the unlock PIN. For locks of Home Assistant, which the screen
+    unlocks itself."""
+    unlock_pin.check(req.get("pin"))
+    return {"ok": True}
+
+
 def lock_command(req):
-    """{"id": <schlage peripheral id>, "locked": true|false} -> Brilliant's Schlage integration."""
+    """{"id": <schlage peripheral id>, "locked": true|false, "pin": the unlock PIN if one is set} -> Brilliant's Schlage integration."""
     pid = str(req.get("id", ""))
     lk = ring.raw_lock(pid)
     access.check_control(lk is not None and access.device_ok(lk.get("name")))
@@ -836,6 +883,8 @@ def lock_command(req):
         raise ValueError("lock control is unavailable: " + health.reasons.get("lock", "no lock") + ". Use the lock's own app.")
     if not pid or not isinstance(req.get("locked"), bool):
         raise ValueError("need id and locked")
+    if not req["locked"]:
+        unlock_pin.check(req.get("pin"))
     control.set_on("schlage", pid, {"locked": "1" if req["locked"] else "0"})
     print(f"lock: {'lock' if req['locked'] else 'unlock'} requested from the panel", flush=True)
     return {"ok": True}

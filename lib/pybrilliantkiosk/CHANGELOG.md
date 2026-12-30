@@ -14,6 +14,7 @@
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `ALLOW_FIRMWARE_BLOCK` is accepted: lets Home Assistant block Brilliant's firmware updates.
+- `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
 
 ## 0.1.11
 
