@@ -619,6 +619,9 @@ at the time of writing; this is one of the reasons the project builds on Brillia
   It doesn't cover scripts, scenes and automations that unlock something, garage doors and gates that are
   covers in Home Assistant, or `KIOSK_MODE=web`. The PIN is stored in the panel's settings, which only
   root can read, and is left out of logs, diagnostics and bug reports.
+  The PIN is checked on the panel itself and never sent to Home Assistant. The unlock command is, together
+  with the panel's sign-in, and with an `http://` address that connection is **not encrypted**. MQTT isn't
+  either. Keep the panels and Home Assistant on a network you trust.
 * **Open a camera from a sensor:** `CAMERA_POPUP=binary_sensor.gate_person=camera.gate` opens the
   camera when the sensor turns on, and wakes the screen, also at night. It never replaces a view that is
   already open. After the view closes, sensors don't open that camera again for `CAMERA_POPUP_PAUSE`
@@ -1048,7 +1051,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `HA_URL` | — | Home Assistant on the LAN, e.g. `http://192.168.1.10:8123` (web mode loads the full URL) |
+| `HA_URL` | — | Home Assistant on the LAN, e.g. `http://192.168.1.10:8123` (web mode loads the full URL). With `http` the connection is not encrypted. An `https` address is accepted, but not tested yet |
 | `LAYOUT_DASHBOARD` | `panel-layout` | HA dashboard to build the screens from. Empty = use `layout.json`. |
 | `KIOSK_MODE` | `native` | `native` (this UI) or `web` (HA's own dashboard in a browser; works, but slow on this CPU) |
 | `HA_ZOOM` | `2.0` | Web mode only: page zoom |
