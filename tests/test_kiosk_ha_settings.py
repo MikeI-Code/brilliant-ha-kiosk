@@ -218,7 +218,7 @@ UNSET = {
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
-    "stock_art": "fallback",
+    "screensaver_background": "fallback",
     "screensaver_color": "#000000",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
@@ -253,7 +253,7 @@ RUNS = {
     "min_level": [],
     "photo_secs": [],
     "screensaver_weather": [],
-    "stock_art": [DISPLAY],
+    "screensaver_background": [DISPLAY],
     "screensaver_color": [],  # Screensaver.qml reads the files when it starts, and while it shows a color
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), UI],

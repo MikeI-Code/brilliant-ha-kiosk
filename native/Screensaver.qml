@@ -1,8 +1,8 @@
 // Photo screensaver: crossfading slideshow of the panel's photos with a clock and current weather.
 // Weather comes from the layout's weather entity; SCREENSAVER_WEATHER=0 in kiosk.env hides it.
 // Playlist: /run/ha-kiosk-display/photos.txt (written by ha-kiosk-display.sh).
-// STOCK_ART=color (or off, from older versions): the color or gradient of SCREENSAVER_COLOR instead
-// of photos, black unless set.
+// SCREENSAVER_BACKGROUND=color: the color or gradient of SCREENSAVER_COLOR instead of photos, black
+// unless set.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
 import QtQuick 2.15
 import "."
@@ -71,7 +71,7 @@ Rectangle {
         }
         return a;
     }
-    // STOCK_ART and SCREENSAVER_COLOR, from overrides.env first. A setting's whole value counts, with
+    // SCREENSAVER_BACKGROUND and SCREENSAVER_COLOR, from overrides.env first. A setting's whole value counts, with
     // its spaces, less one pair of quotes around it, and the last line of a file, as everywhere.
     // "theme" is the background of the kiosk's own screens: the theme's, gradient and all, where there
     // are themes (Theme.style). Anything that is no color or gradient is black, and the log says so once.
@@ -86,7 +86,7 @@ Rectangle {
             return null;
         }
         var parts = [], to = 180, one = "#[0-9a-f]{6}";
-        if (/^(color|off)( |$)/.test(setting("STOCK_ART") || "")) {
+        if (/^color( |$)/.test(setting("SCREENSAVER_BACKGROUND") || "")) {
             var text = setting("SCREENSAVER_COLOR");
             if (text === null) text = "#000000";
             if (/^[Tt]heme$/.test(text)) text = themeColor();

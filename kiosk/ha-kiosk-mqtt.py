@@ -165,8 +165,8 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   lock     the privacy lock in kiosk.env that refuses switching it on
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
-#            nearest the number that is set; "off_is_color": the choice "off" of older versions is
-#            shown as "color", and cannot be chosen
+#            nearest the number that is set; "stock_art": where it is not set, what the setting's
+#            old name STOCK_ART says (OLD_STOCK_ART)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
 #            attribute "explanation" (setting_config)
 Setting = namedtuple(
@@ -191,6 +191,8 @@ def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, s
                    pattern=pattern, refusal=refusal, says=says)
 
 
+# STOCK_ART, the old name of SCREENSAVER_BACKGROUND, and what its values are called now (ha-kiosk-display.sh).
+OLD_STOCK_ART = {"fallback": "fallback", "mix": "mix", "off": "only_mine"}
 SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
@@ -278,16 +280,17 @@ SETTINGS = (
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
             says=("Shows the current weather on the screensaver, over the photos or the color.")),
     # What the screensaver shows. ha-kiosk-display.sh lists the photos for it when it starts.
-    _select("stock_art", "STOCK_ART", "Stock art", "mdi:image-frame",
-            ("fallback", "mix", "only", "color"), "fallback", (DISPLAY_UNIT,), reader="off_is_color",
+    _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
+            ("fallback", "only_mine", "mix", "only_stock", "color"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
             says=("What the screensaver shows. fallback: your photos, or the built-in pictures if you have none. "
-                  "mix: both. only: the built-in pictures. color: no photos, but the Screensaver color.")),
+                  "only_mine: only your photos. mix: both. only_stock: only the built-in pictures. "
+                  "color: the Screensaver color, no photos.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
     # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
     # when the screensaver starts, and in it when a settings file is written.
     _text("screensaver_color", "SCREENSAVER_COLOR", "Screensaver color", "mdi:palette",
           r"[Tt]heme|#[0-9A-Fa-f]{6}(( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3})?", 5, 35, "#000000", "not_a_color", (),
-          says=("Used when Stock art is color: a color such as #1b2a41, a gradient of two to four colors and its "
+          says=("Used when Screensaver background is color: a color such as #1b2a41, a gradient of two to four colors and its "
                 "direction in degrees, such as #1b2a41 #5b7fa6 180 (180: top to bottom, 90: left to right), "
                 "or theme: the background of the panel's screens.")),
     # How long this service's Motion sensor stays on: it takes the new value at once.
@@ -448,8 +451,8 @@ def setting_state(s, cfg, base=None):
             except (TypeError, ValueError):
                 return s.default
             return min(s.options, key=lambda option: abs(float(option) - number))
-        if s.reader == "off_is_color" and raw == "off":
-            raw = "color"
+        if s.reader == "stock_art" and not raw:
+            raw = OLD_STOCK_ART.get(cfg.get("STOCK_ART"))
         return raw if raw in s.options else s.default
     if s.kind == "text":
         value = s.default if raw is None else raw
