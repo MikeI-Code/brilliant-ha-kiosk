@@ -258,7 +258,7 @@ def _ui(
         "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         "QMLSCENE": str(qmlscene),
         "KIOSK_PYTHON": sys.executable,
-        "GST_V4L2_PLUGIN": str(tmp_path / "libgstvideo4linux2.so"),
+        "GST_PLUGIN_DIR": str(tmp_path / "no-plugins"),
         "STATE_DIRECTORY": str(tmp_path / "state"),
         **extra,
     }

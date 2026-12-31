@@ -85,6 +85,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   The video decoder in Brilliant's software never gives back the memory of its pictures. The kiosk now
   uses its own corrected copy of it, and leaves Brilliant's as it is. If a firmware update changes the
   decoder, the kiosk uses the panel's own again and says so in its log.
+- **The screen could freeze when a camera's stream broke off while it opened or closed on i350 panels.**
+  The panel's GStreamer waited for something that never came. The kiosk now uses its own corrected copy
+  of that part too, with the fix that newer GStreamer versions have.
 - **Live video that stopped sending stayed on its last picture, still marked LIVE.** That picture now
   gets its age after 4 seconds, and the panel opens the stream again after 10. It stays up until the
   video is back, because the still can be hours old.
