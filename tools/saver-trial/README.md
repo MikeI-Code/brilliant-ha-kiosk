@@ -23,6 +23,9 @@ a case that was interrupted starts again.
 | `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 48 minutes |
 | `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 19 minutes |
 
+Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 13, 32, and 13 minutes. To add another
+background later, add its file and its cases in `cases.json`; nothing in `measure.py` changes.
+
 Set the rates of the `long` cases from the results of `quick` first. Both panels can run at the same time.
 
 ## What counts as acceptable
