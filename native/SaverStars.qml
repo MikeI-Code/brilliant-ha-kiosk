@@ -1,4 +1,4 @@
-// Background of the screensaver: stars that fly toward the viewer from the middle of a black screen.
+// Screensaver background: stars that fly toward the viewer from the middle of a black screen.
 // What a background is: see Screensaver.qml.
 // All stars are one drawing command: a GridMesh of one row with three columns for each star, which the
 // vertex shader folds into small diamonds (inner corner, both sides, outer corner). With a trail, the inner

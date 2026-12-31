@@ -356,7 +356,7 @@ SETTINGS = (
             says=("How many stars there are. few: 60. normal: 120. many: 300.")),
     _text("screensaver_stars_color", "SCREENSAVER_STARS_COLOR", "Screensaver stars color", "mdi:palette",
           r"#[0-9A-Fa-f]{6}", 7, 7, "#ffffff", "not_a_color", (),
-          says=("The color of the stars, such as #6fb7ff. The background stays black.")),
+          says=("The color of the stars, such as #6fb7ff. The space behind them stays black.")),
     _select("screensaver_stars_rate", "SCREENSAVER_STARS_RATE", "Screensaver stars frame rate", "mdi:filmstrip",
             ("10", "15", "20", "30"), "15", (),
             says=("How many pictures a second the starfield draws. More looks smoother, and makes the panel work "

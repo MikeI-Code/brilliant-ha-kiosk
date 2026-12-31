@@ -1,4 +1,4 @@
-"""The starfield of the screensaver (``SaverStars.qml``): its settings, and that it can cover the pages."""
+"""The starfield, a screensaver background (``SaverStars.qml``): its settings, and that it can cover the pages."""
 
 from __future__ import annotations
 
