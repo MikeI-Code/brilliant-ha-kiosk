@@ -1092,7 +1092,9 @@ so phone-camera originals are fine.
 art (its four preloaded libraries: featured, nature, still art, animals) to your photos, `only_mine` never
 shows it, so that the background is black while there are no photos, and `only_stock` shows nothing but
 it. The stock images are used in place from the panel's firmware and are never copied.
-`PHOTO_DIRS` (advanced) names exact panel folders to use instead of all of the above.
+`PHOTO_DIRS` (advanced) names panel folders that count as your photos, instead of all the places above.
+`SCREENSAVER_PHOTOS` still counts with it: `mix` adds the stock art, `fallback` shows it while the folders are
+empty, and `only_stock` shows nothing from the folders.
 
 **A color instead of photos.** `SCREENSAVER_BACKGROUND=color` shows no photos at all, not even your own: only the
 widgets, on the color or gradient of `SCREENSAVER_COLOR` (black unless set). A color is
@@ -1242,7 +1244,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_SNOW_RATE` | `30` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
 | `PHOTO_SYNC_MINS` | `30` | How often to sync photos from HA (`0` = off) |
-| `PHOTO_DIRS` | — | Advanced: show exactly these panel folders, ignoring the rules above |
+| `PHOTO_DIRS` | — | Advanced: these panel folders are your photos, instead of the places above. Not used with `SCREENSAVER_PHOTOS=only_stock` |
 | `STOCK_ART` | — | The old name of `SCREENSAVER_PHOTOS`, for `fallback`, `mix`, and `off` (= `only_mine`). Used only while the new one is not set |
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off` |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |

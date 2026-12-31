@@ -569,3 +569,12 @@ def test_the_form_in_home_assistant_takes_what_the_screen_takes(panel: Any) -> N
     assert "/^[Tt]heme$/" in saver
     assert line.pattern == "[Tt]heme|#[0-9A-Fa-f]{6}(( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3})?"
     assert (line.low, line.high) == (len("theme"), len("#111111 #222222 #333333 #444444 359"))
+
+
+def test_the_example_file_does_not_choose_the_photos() -> None:
+    """Copied into the file all panels share, it would win over a panel's own STOCK_ART=off."""
+    example = (ROOT / "config" / "kiosk.env.example").read_text(encoding="utf-8")
+    assert re.findall(r"^#?SCREENSAVER_PHOTOS=.*$", example, re.M) == [
+        "#SCREENSAVER_PHOTOS=fallback"
+    ]
+    assert not re.search(r"^STOCK_ART=", example, re.M)
