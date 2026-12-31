@@ -23,6 +23,7 @@
 - `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether it shows any widgets.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
+- `ALLOW_FIRMWARE_BLOCK` is accepted: lets Home Assistant block Brilliant's firmware updates.
 - `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
 - `BLUETOOTH_SCAN_LESS` is a known setting: an i.MX6 panel listens for Bluetooth devices less.
 - `LOAD_POLL_SECS` is a known setting: seconds between fallback polls of the wired loads.

@@ -90,6 +90,10 @@ class LoadControl:
     def my_id(self):
         return self._with_bus(lambda b: b.device_id)
 
+    def set(self, peripheral, values):
+        """Check-and-set write to one of this panel's own peripherals (see Bus.set)."""
+        return self._with_bus(lambda b: b.set(peripheral, values))
+
     def mesh(self):
         """Brilliant's Smart Dimmers and Smart Plugs. They belong to no panel:
         every panel reaches them over Bluetooth mesh. {id: {variable: value}} of those that can be
@@ -187,7 +191,7 @@ class LoadControl:
     def apply(self, req, peripheral=LOAD):
         values = self._values(req, self.state(peripheral))
         if values:
-            self._with_bus(lambda b: b.set(peripheral, values))
+            self.set(peripheral, values)
         return self.state(peripheral)
 
 
@@ -595,6 +599,7 @@ def wifi_first():
 
 
 control = LoadControl()
+firmware_updates = common.FirmwareUpdates(control)
 changes = Changes()
 bluetooth_scan = BluetoothScan()
 strip_feed = StripFeed(control.state)
@@ -1269,6 +1274,7 @@ def start_mqtt():
         return
     mqtt_link = mod.KioskMqtt(env, control, control.info(), changes)
     mqtt_link.on_written = settings_written
+    mqtt_link.updates = firmware_updates
     mqtt_link.start()
 
 
@@ -1376,6 +1382,24 @@ def watch_motion():
         reader.wait(MOTION_QUIET_SECS, MOTION_BLIND_SECS)
 
 
+UPDATES_LOOK_SECS = 60              # the updater waits 5 minutes after its start before it looks
+
+
+def watch_updates():
+    """Brilliant's firmware updates stay off after a restart, if a block was chosen. While none is,
+    this waits for one and looks at nothing."""
+    while True:
+        firmware_updates.chosen.clear()
+        try:
+            if not firmware_updates.kept():
+                firmware_updates.chosen.wait()
+            if firmware_updates.keep_off():
+                print("bridge: Brilliant's firmware updates turned off again", flush=True)
+        except Exception as e:  # noqa: BLE001 - the bus may still be starting: at the next look
+            print(f"bridge: firmware updates: {e}", flush=True)
+        time.sleep(UPDATES_LOOK_SECS)
+
+
 def start_photo_sync():
     """Mirror screensaver photos from Home Assistant's media library (PHOTO_SYNC_MINS, default on)."""
     global photo_sync
@@ -1426,6 +1450,7 @@ def main():
     threading.Thread(target=bus_notices, daemon=True).start()
     threading.Thread(target=follow_settings, daemon=True).start()
     threading.Thread(target=watch_motion, daemon=True).start()
+    threading.Thread(target=watch_updates, daemon=True).start()
     try:
         start_mqtt()
     except Exception as e:

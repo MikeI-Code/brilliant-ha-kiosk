@@ -165,6 +165,7 @@ KNOWN_KEYS = frozenset(
         "ALLOW_MIC",
         "ALLOW_CAMERA",
         "ALLOW_ANY_PHOTO_FOLDER",
+        "ALLOW_FIRMWARE_BLOCK",
         "WEATHER_FX",
         "SLIDER_DEBUG",
         "SLIDER_SLOTS",
