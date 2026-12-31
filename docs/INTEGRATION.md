@@ -385,14 +385,14 @@ NIGHT_SOURCE NIGHT_ENTITY
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
-SLIDER_OVERLAY CLOCK_WEIGHT
+SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
 ```
 
 **Rendering.** The saved copy is rewritten from the parsed dict as one header comment
@@ -471,6 +471,8 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/room_light` (%) | kiosk | `room_light` | |
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF`; `<key>/attributes` JSON `{explanation, stored, blocked_by}` | `<key>/set` `ON`/`OFF` |
 | `switch/camera_wifi_first` (config) | kiosk, only on an i350 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
+| `switch/bluetooth_scan_less` (config) | kiosk, only on an i.MX6 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
+| `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
@@ -485,9 +487,11 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 
 `_N` suffixes appear for `gangbox_peripheral_N` with N ≥ 1 (the first gangbox has no suffix).
 `load_power` is published in watts (the bus reports deciwatts). Loads (`light/load*` and the
-per-gangbox sensors) and motion are polled every second, the other panel rows every `DIAG_SECS`
-(default 60); kiosk display rows are
-polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.env`.
+per-gangbox sensors), motion, and the kiosk display rows are read when the bridge notifies of a change
+(the bus's notifications and inotify), with a fallback poll every `LOAD_POLL_SECS` (default 10). So a
+load's power that changes without the load being switched or dimmed reaches Home Assistant up to
+`LOAD_POLL_SECS` late. Without notifications they are polled every second, as before. The other panel
+rows are polled every `DIAG_SECS` (default 60).
 
 **Plain-text notices for installers** (all retained under `<base>/`):
 
@@ -538,6 +542,8 @@ nothing:
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
+| `<base>/bluetooth_scan_less/set` | `ON`/`OFF` | `BLUETOOTH_SCAN_LESS="1"`/`"0"`; nothing is restarted (the bridge is told when the settings file is written) |
+| `<base>/brilliant_locks/set` | `ON`/`OFF` | `BRILLIANT_LOCKS="1"`/`"0"`; nothing is restarted (the bridge is notified when the settings file is written) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/text_scale/set` | `1.0`/`1.15`/`1.25`/`1.5` | `TEXT_SCALE="<option>"`; the state is the option nearest the value in the files |
 | `<base>/tab_labels/set` | `auto`/`on`/`off` | `TAB_LABELS="<option>"` |
@@ -571,13 +577,16 @@ hand-written until they became its first lines, and these:
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
-| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1` | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
+| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
-| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-voice.service` |
+| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
 | `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
-| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-intercom.service` |
+| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
+| `bluetooth_scan_less` (only on an i.MX6) | switch | `BLUETOOTH_SCAN_LESS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `brilliant_locks` | switch | `BRILLIANT_LOCKS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `load_poll_secs` | number 1-60 | `LOAD_POLL_SECS` | seconds | nothing (the MQTT service reads it at each poll) |
 | `slider_target_<n>` | text | `SLIDER_TARGET_<n>` | empty, `light\.[a-z0-9_]+`, or exactly the `display_name` of one of the panel's `gangbox_peripheral_N` as read from the bus at that moment (64 characters at most) that has an `on` variable: an always-on load is refused (`not_a_switchable_load`), because the slider service exits on it and every touch slider stops. A name also writes `SLIDER_GANG_<n>` (that load's gang) and empties a set `SLIDER_FEED_<n>` | `ha-kiosk-sliders.service` |
 | `slider_gang_<n>` | select | `SLIDER_GANG_<n>` | `1` … number of gangs | `ha-kiosk-sliders.service` |
 | `slider_feed_<n>` | text | `SLIDER_FEED_<n>` | empty, or a load's name as above, and only while the target is a light id; also writes the gang | `ha-kiosk-sliders.service` |
@@ -625,12 +634,15 @@ hand-written until they became its first lines, and these:
   `ha-kiosk-common.py`): never `ALLOW_MIC`, `ALLOW_CAMERA`, an address, a port, or a login. With
   none of those keys in the file their environment is `os.environ` itself. `install-local.sh`
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
-  (the locks from `kiosk.env` alone, and a `CAPTURE_VIDEO="1"` there only with `ALLOW_CAMERA`
-  as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
+  (the locks from `kiosk.env` alone, and a `"1"` there for the camera or a microphone only with
+  its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
   `KIOSK_INTERCOM`, from `overrides.env` first.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
-  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), and an `HA_PHOTO_FOLDER` outside the one in
-  `kiosk.env` (`ALLOW_ANY_PHOTO_FOLDER`). What `kiosk.env` itself has needs none. Without it the
+  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
+  `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
+  (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
+  instead, because the camera is then all it can turn on (`permission` there). What `kiosk.env`
+  itself has needs none. Without it the
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have
   `needs_permission` in `<key>/attributes` (the missing name, or empty), and the photo folder also
@@ -1094,6 +1106,7 @@ Validators (excerpt; `config.v1.json` is the authority and also marks each key `
 | `KIOSK_MQTT` | `kiosk`, `full`, `off` (`1`/`0` accepted as `full`/`off`) |
 | `MQTT_HOST` | DNS name, IPv4 or IPv6 literal, or empty |
 | `*_PORT` (`MQTT`, `VOICE`, `INTERCOM`, `BRIDGE`) | integer 1–65535 |
+| `UNLOCK_SECRET_PIN` | 4 to 8 digits, or empty |
 | `MQTT_USER`, `MQTT_PASSWORD` | printable per the rules above (`#` allowed), ≤ 128 / 256 |
 | `MQTT_BASE`, `MQTT_DISCOVERY_PREFIX` | `^[A-Za-z0-9_-]{1,64}(/[A-Za-z0-9_-]{1,64})*$` |
 | `MQTT_DEVICE_ID` | `^[A-Za-z0-9_-]{1,64}$` |

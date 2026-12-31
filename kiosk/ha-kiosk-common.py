@@ -16,7 +16,8 @@ Small things every reader and publisher needs to agree on:
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
-* ``wake_screen``: wakes the display, as a touch would.
+* ``wake_screen``: wakes the display, as a touch would. ``nudge_display``: lets the display service
+  look now at what has just been written or asked for, not when its wait is over.
 * The backlight's scale: 0-15 on the i.MX6, 0-1023 on the i350. Every *_LEVEL setting is 0-15.
 
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
@@ -25,9 +26,11 @@ Python 3.10 compatible (the panel's Python). Load it by path, like the other kio
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import threading
+import time
 
 try:
     import fcntl
@@ -103,6 +106,9 @@ def denied(value):
 # kiosk.env itself sets needs no permission, and neither does the way back (the camera off).
 PERMISSIONS = {
     "CAPTURE_VIDEO": "ALLOW_CAMERA",                    # turning the camera on
+    "KIOSK_VOICE": "ALLOW_MIC",                         # turning the microphone on: the voice satellite,
+    "INTERCOM_MIC": "ALLOW_MIC",                        # the intercom's microphone,
+    "KIOSK_CAPTURE": "ALLOW_MIC",                       # and Capture, which records sound (see permission)
     "HA_PHOTO_FOLDER": "ALLOW_ANY_PHOTO_FOLDER",        # photos from outside kiosk.env's folder
 }
 
@@ -113,9 +119,19 @@ def permitted(base, permission):
     return bool(value) and not denied(value)
 
 
+def permission(base, var):
+    """The permission ``var`` takes on a panel with the kiosk.env ``base`` ("" when it takes none).
+    With the microphone locked, Capture has only the camera to record with, so turning it on takes the
+    camera's permission there: ALLOW_MIC cannot say yes and lock at once."""
+    if var == "KIOSK_CAPTURE" and denied(base.get("ALLOW_MIC")):
+        return "ALLOW_CAMERA"
+    return PERMISSIONS.get(var, "")
+
+
 def may_set(base, var, value):
     """Whether Home Assistant may set ``var`` to ``value`` on a panel with the kiosk.env ``base``."""
-    if var not in PERMISSIONS or permitted(base, PERMISSIONS[var]):
+    name = permission(base, var)
+    if not name or permitted(base, name):
         return True
     value, own = str(value).strip(), str(base.get(var) or "").strip()
     if var == "HA_PHOTO_FOLDER":
@@ -260,7 +276,8 @@ def touchscreen():
 
 
 def wake_screen():
-    """Same as a touch: signals ha-kiosk-display.sh, which wakes within 2 s. OSError if it can't.
+    """Same as a touch: signals ha-kiosk-display.sh, and ends its wait so that it wakes at once.
+    OSError if it can't.
 
     Not an empty sync event on the touchscreen: the kernel drops those, so no reader ever sees one.
     Only the service's main process gets the signal: it would end the others.
@@ -270,6 +287,60 @@ def wake_screen():
                        check=True, capture_output=True, timeout=5)
     except subprocess.SubprocessError as e:
         raise OSError(f"the display service could not be signalled: {e}") from e
+    nudge_display()
+
+
+DISPLAY_STATE = "/run/ha-kiosk-display/state"
+PROC = "/proc"
+IDLE_WAIT = b"KIOSK_WAIT=idle"
+NUDGE_TRIES, NUDGE_RETRY_SECS = 15, 0.04
+
+
+def idle_wait():
+    """The process in which ha-kiosk-display.sh waits for a touch on an idle screen, or None.
+
+    The script marks that wait: KIOSK_WAIT=idle in the environment of its `timeout` (touched_within).
+    So nothing has to be written for each wait, and a process number that was passed on can't be
+    somebody else's by now.
+    """
+    for pid in os.listdir(PROC):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(PROC, pid, "comm"), encoding="utf-8") as f:
+                if f.read().strip() != "timeout":
+                    continue
+            with open(os.path.join(PROC, pid, "environ"), "rb") as f:
+                if IDLE_WAIT in f.read().split(b"\0"):
+                    return int(pid)
+        except (OSError, ValueError):       # it ended meanwhile
+            continue
+    return None
+
+
+def nudge_display():
+    """Interrupts ha-kiosk-display.sh's idle wait, so that it checks the motion file or the wake
+    request immediately and not when its two-second wait times out.
+
+    Its idle wait gets SIGALRM, which is what `timeout` gets when the time is up: to the script this
+    is a wait that ran out. Only while the screen is idle: with the kiosk UI up the waits count how
+    long it has gone unused, and those are not marked. Between two waits there is none to end, and
+    the script may have looked just before the news came, so this tries for a moment. If it fails
+    (another `timeout` than GNU's, no /proc), the screen lights when the wait is over, as before.
+    Never raises.
+    """
+    for _ in range(NUDGE_TRIES):
+        try:
+            with open(DISPLAY_STATE, encoding="utf-8") as f:
+                if f.read().strip() in ("awake", ""):
+                    return
+            pid = idle_wait()
+            if pid:
+                os.kill(pid, signal.SIGALRM)
+                return
+        except OSError:
+            return
+        time.sleep(NUDGE_RETRY_SECS)
 
 
 # ---------- the services on 127.0.0.1 ----------
@@ -292,6 +363,12 @@ def local_request_refused(headers, command=True):
 # ---------- backlight ----------
 BACKLIGHT_DIR = "/sys/class/backlight/backlight_lcd"
 LEVEL_MAX = 15
+
+
+def is_imx6(directory=BACKLIGHT_DIR):
+    """A first-generation (i.MX6) panel: its backlight has 15 levels, the i350's has 1023. A panel
+    whose backlight cannot be read counts as one, as backlight_max has it."""
+    return backlight_max(directory) <= LEVEL_MAX
 
 
 def backlight_max(directory=BACKLIGHT_DIR):

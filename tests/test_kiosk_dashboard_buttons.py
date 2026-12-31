@@ -82,7 +82,7 @@ def test_a_button_acts_on_all_that_the_dashboard_names(target: dict[str, Any]) -
         "target": target,
     }
     call = (
-        "var Ha = {}, _svc = {}, sent; function send(m) { sent = m; return 1; }\n"
+        "var Ha = {}, _svc = {}, sent, unlockPin = false; function send(m) { sent = m; return 1; }\n"
         + _function("callService")
         + '\nvar i = JSON.parse(require("fs").readFileSync(0, "utf8"));\n'
         + "callService(i.domain, i.service, i.data, i.target); console.log(JSON.stringify(sent));"
@@ -102,7 +102,7 @@ def test_a_button_acts_on_all_that_the_dashboard_names(target: dict[str, Any]) -
 )
 def test_the_tiles_and_a_layout_from_before_name_entities(target: object, sent: object) -> None:
     call = (
-        "var _svc = {}, sent; function send(m) { sent = m; return 1; }\n"
+        "var _svc = {}, sent, unlockPin = false; function send(m) { sent = m; return 1; }\n"
         + _function("callService")
         + '\nvar i = JSON.parse(require("fs").readFileSync(0, "utf8"));\n'
         + 'callService("light", "toggle", null, i); console.log(JSON.stringify(sent.target || null));'

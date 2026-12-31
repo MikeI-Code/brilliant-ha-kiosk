@@ -11,9 +11,12 @@ HTTP on 127.0.0.1 only (BRIDGE_PORT, default 8765):
   POST /load {"on": false}        |  {"toggle": true}  |  {"brightness": 40}  |  {"step": -10}
        brightness/step are percent (1-100); brightness also turns the load on
   POST /camera {"open": true}        a camera view is open: sent again every few seconds (see BluetoothScan)
+  GET  /changes?display=3&load=7  -> {"counts": {...}, "told": {...}}: long poll, answered when a count
+                                     differs from the one given, so the UI does not have to poll (see Changes)
 
 The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
+import hmac
 import json
 import os
 import re
@@ -201,6 +204,172 @@ class StripFeed:
             return {"seq": self.seq, "event": self.event}
 
 
+class Changes:
+    """Change notifications, in place of polling every second.
+
+    Each kind of change has a counter. Its source increments it: inotify for the files (FileWatch),
+    Brilliant's bus for the peripherals (bus_notices), and the bridge itself for values it derives.
+    A reader blocks with the counters it last saw. It reads its data when a counter has changed, or
+    after `quiet` seconds as a fallback poll. While a source is not delivering notifications (it is
+    not connected, or a reader found a change that was not announced), its readers poll every
+    `blind` seconds, as they did before.
+    """
+
+    SOURCE = {"display": "files", "settings": "files",
+              "load": "bus", "motion": "bus", "ring": "bus", "security": "bridge"}
+    DISTRUST_SECS = 3600
+    LATE_SECS = 0.5
+    UI = ("display", "settings", "load", "security")     # the kinds GET /changes reports to the UI
+    HOLD_SECS = StripFeed.HOLD_SECS
+
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.counts = dict.fromkeys(self.SOURCE, 0)
+        self.telling = {"bridge"}        # the sources that are connected
+        self.untold = {}                 # kind: its notifications are not trusted until this time (monotonic)
+
+    def mark(self, *kinds):
+        with self.cv:
+            for kind in kinds:
+                self.counts[kind] += 1
+            self.cv.notify_all()
+
+    def source(self, name, telling):
+        """A source connected or disconnected: its readers stop polling every `blind` seconds, or start."""
+        with self.cv:
+            if (name in self.telling) != telling:
+                (self.telling.add if telling else self.telling.discard)(name)
+                self.cv.notify_all()
+
+    def told(self, kind):
+        return self.SOURCE[kind] in self.telling and time.monotonic() >= self.untold.get(kind, 0)
+
+    def found(self, kind, seen):
+        """A reader found a change of `kind` that it was not notified of. If the notification does
+        not arrive within LATE_SECS either, it was missed: the kind is polled for DISTRUST_SECS."""
+        if self.wait(seen, (kind,), self.LATE_SECS, self.LATE_SECS)[kind] != seen.get(kind):
+            return
+        with self.cv:
+            trusted = self.told(kind)
+            self.untold[kind] = time.monotonic() + self.DISTRUST_SECS
+            self.cv.notify_all()
+        if trusted:
+            print(f"bridge: missed notification for {kind}; polling every second "
+                  f"for the next {self.DISTRUST_SECS // 60} minutes", flush=True)
+
+    def wait(self, seen, kinds, quiet, blind):
+        """Blocks until a counter of `kinds` differs from `seen`, or the fallback poll is due. Returns the counters."""
+        start = time.monotonic()
+        with self.cv:
+            while all(self.counts[k] == seen.get(k) for k in kinds):
+                limit = quiet if all(self.told(k) for k in kinds) else blind
+                left = start + limit - time.monotonic()
+                if left <= 0:
+                    break
+                self.cv.wait(left)
+            return {k: self.counts[k] for k in kinds}
+
+    def state(self, kinds):
+        with self.cv:
+            return {"counts": {k: self.counts[k] for k in kinds}, "told": {k: self.told(k) for k in kinds}}
+
+    def ui(self, seen):
+        """The answer to the UI's GET /changes, held until one of the counts it knows has moved."""
+        self.wait(seen, self.UI, self.HOLD_SECS, self.HOLD_SECS)
+        return self.state(self.UI)
+
+    def reader(self, kinds):
+        return Reader(self, kinds)
+
+
+class Reader:
+    """One reader of Changes: the counters it last saw, and the kinds that ended its last wait."""
+
+    def __init__(self, changes, kinds):
+        self.changes, self.kinds = changes, tuple(kinds)
+        self.seen = {}
+        self.told = set(self.kinds)      # nothing read yet: the first read does not count as a fallback poll
+
+    def wait(self, quiet, blind=1):
+        """Blocks until one of its kinds has changed, or the fallback poll is due (Changes.wait).
+        True if a notification ended the wait."""
+        woken = self.changes.wait(self.seen, self.kinds, quiet, blind)
+        self.told = {k for k in self.kinds if woken.get(k) != self.seen.get(k)}
+        self.seen = woken
+        return bool(self.told)
+
+    def found(self, kind):
+        """The read after its last wait found a change of `kind`. Reports it to Changes.found,
+        unless a notification for that kind ended the wait."""
+        if kind not in self.told:
+            self.changes.found(kind, self.seen)
+
+
+class FileWatch:
+    """Marks a change in Changes when the display service's state or a settings file is written
+    (inotify), so that the UI and the MQTT service do not have to poll those files.
+
+    A folder that does not exist yet, or was removed with its service, is retried every RETRY_SECS.
+    Until all folders are watched, the readers poll.
+    """
+
+    # folder: {file: kind}
+    WATCHED = {os.path.dirname(common.DISPLAY_STATE): dict.fromkeys(("state", "page", "levels"), "display"),
+               os.path.dirname(common.OVERRIDES_ENV): {os.path.basename(common.OVERRIDES_ENV): "settings"},
+               os.path.dirname(common.KIOSK_ENV): {os.path.basename(common.KIOSK_ENV): "settings"}}
+    CLOSE_WRITE, MOVED_TO, DELETE, IGNORED = 0x8, 0x80, 0x200, 0x8000
+    RETRY_SECS = 5
+
+    def __init__(self, changes):
+        self.changes = changes
+        self.folders = {}                # watch number: folder
+
+    @staticmethod
+    def events(data):
+        """(watch number, mask, file name) of each event in what was read from inotify."""
+        out, i = [], 0
+        while i + 16 <= len(data):
+            watch, mask, _cookie, size = struct.unpack_from("iIII", data, i)
+            out.append((watch, mask, data[i + 16:i + 16 + size].split(b"\0", 1)[0].decode(errors="replace")))
+            i += 16 + size
+        return out
+
+    def kinds(self, events):
+        """The kinds of change in these events. A folder that is gone is forgotten, and looked for again."""
+        out = set()
+        for watch, mask, name in events:
+            kind = self.WATCHED.get(self.folders.get(watch), {}).get(name)
+            if mask & self.IGNORED:
+                self.folders.pop(watch, None)
+            if kind:
+                out.add(kind)
+        return out
+
+    def run(self):
+        import ctypes
+        import select
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            fd = libc.inotify_init1(0)
+            if fd < 0:
+                raise OSError(ctypes.get_errno(), "inotify")
+        except (OSError, AttributeError) as e:
+            print(f"bridge: inotify is not available ({e}); polling the state and settings files", flush=True)
+            return
+        while True:
+            for folder in set(self.WATCHED) - set(self.folders.values()):
+                watch = libc.inotify_add_watch(fd, folder.encode(), self.CLOSE_WRITE | self.MOVED_TO | self.DELETE)
+                if watch >= 0:
+                    self.folders[watch] = folder
+                    self.changes.mark(*set(self.WATCHED[folder].values()))   # it may have changed unseen
+            whole = len(self.folders) == len(self.WATCHED)
+            self.changes.source("files", whole)
+            if select.select([fd], [], [], None if whole else self.RETRY_SECS)[0]:
+                kinds = self.kinds(self.events(os.read(fd, 4096)))
+                if kinds:
+                    self.changes.mark(*kinds)
+
+
 class BluetoothScan:
     """Leaves the antenna to Wi-Fi while a camera view is open, with CAMERA_WIFI_FIRST=1.
 
@@ -212,6 +381,12 @@ class BluetoothScan:
     The kernel's own values (its management interface) are changed, so that they last when it starts the
     scan again, and the running scan is started anew with them. Only scans of Bluetooth 5 controllers are
     changed ("extended" scan commands); any other controller refuses the first command, and is left alone.
+
+    BLUETOOTH_SCAN_LESS=1 gives an i.MX6 panel the same values for as long as it is set (follow). Measured
+    there: Brilliant's scan reports every packet of every device in range, 58 a second in a kitchen, and
+    handling them took 11-13 % of a processor core; with these values 3.6 %, and each device is still
+    heard, a fifth as often. Its kernel starts the scan anew every 10 seconds with its own values, so
+    there only those are changed, and no command is sent to the controller (_use).
     """
 
     QUIET = (160, 16)                    # interval and window, in units of 0.625 ms
@@ -256,6 +431,24 @@ class BluetoothScan:
         with self.lock:
             self._restore()
 
+    def follow(self):
+        """BLUETOOTH_SCAN_LESS, at the start and whenever a settings file is written. Never raises."""
+        if not common.is_imx6():         # an i350 listens less only during live video (view)
+            return
+        with self.lock:
+            less = common.read_settings().get("BLUETOOTH_SCAN_LESS", "0") == "1"
+            try:
+                if less and not os.path.exists(self.STATE):
+                    self._quiet()
+                    if os.path.exists(self.STATE):
+                        print("bridge: Bluetooth scanning reduced (BLUETOOTH_SCAN_LESS=1)", flush=True)
+                elif not less and os.path.exists(self.STATE):
+                    self._restore()
+                    print("bridge: Bluetooth scanning restored to Brilliant's values", flush=True)
+            except (OSError, ValueError, struct.error) as e:
+                print(f"bridge: Bluetooth stays as it is (BLUETOOTH_SCAN_LESS): {e}", flush=True)
+                self._restore()
+
     def _quiet(self):
         config = self._config()
         own = config[self.INTERVAL], config[self.WINDOW]
@@ -284,6 +477,8 @@ class BluetoothScan:
 
     def _use(self, interval, window):
         """The scan that runs now gets these values, and so does every later one."""
+        if common.is_imx6():             # its kernel starts the scan anew by itself, with these values
+            return self._configure(interval, window)
         parameters = struct.pack("<BBBBHH", 0, 0, 1, 0, interval, window)   # passive, from all devices
         with self._socket(0) as s:                                          # the controller's own commands
             s.setsockopt(0, 2, struct.pack("<LLLHxx", 1 << 4, 1 << 0x0E, 0, 0))    # only their answers
@@ -357,8 +552,7 @@ class BluetoothScan:
 def wifi_first():
     """CAMERA_WIFI_FIRST: whether Bluetooth makes room for Wi-Fi during live video. Off unless set. Only on an i350
     (its backlight has more than the i.MX6's 15 levels): the other radio is a different one."""
-    return (common.backlight_max() > common.LEVEL_MAX
-            and common.read_settings().get("CAMERA_WIFI_FIRST", "0") == "1")
+    return not common.is_imx6() and common.read_settings().get("CAMERA_WIFI_FIRST", "0") == "1"
 
 
 def write_signal(path, text):
@@ -458,6 +652,7 @@ class Night:
 
 
 control = LoadControl()
+changes = Changes()
 bluetooth_scan = BluetoothScan()
 night = Night()
 strip_feed = StripFeed(control.state)
@@ -473,6 +668,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _held(self, answer):
+        """Answers a request that is held open until there is something to say."""
+        try:
+            return self._reply(200, answer())
+        except (BrokenPipeError, ConnectionResetError):   # the UI restarted meanwhile
+            return None
+
     def _refused(self, command):
         why = common.local_request_refused(self.headers, command)
         if why:
@@ -486,10 +688,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, ring.status())
         m = re.fullmatch(r"/strips\?after=(-?\d{1,12})", self.path)
         if m:                                 # strip overlay: held open until something happens
-            try:
-                return self._reply(200, strip_feed.wait(int(m.group(1))))
-            except (BrokenPipeError, ConnectionResetError):   # the UI restarted meanwhile
-                return None
+            return self._held(lambda: strip_feed.wait(int(m.group(1))))
+        if self.path.split("?")[0] == "/changes":   # held open until one of the UI's counts has moved
+            seen = {k: int(v) for k, v in re.findall(r"[?&]([a-z]+)=(\d{1,12})(?=&|$)", self.path)}
+            return self._held(lambda: changes.ui(seen))
         if self.path != "/load":
             return self._reply(404, {"error": "not found"})
         try:
@@ -506,10 +708,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self._refused(command=True):
             return None
-        if self.path in ("/lock", "/alarm"):   # door lock / Ring Alarm control from the panel UI
+        if self.path in ("/lock", "/alarm", "/pin"):   # locks, Ring Alarm and the unlock PIN, from the panel UI
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-                return self._reply(200, lock_command(req) if self.path == "/lock" else alarm_command(req))
+                command = {"/lock": lock_command, "/alarm": alarm_command, "/pin": pin_command}[self.path]
+                return self._reply(200, command(req))
             except Exception as e:
                 return self._reply(200, {"ok": False, "error": str(e)[:160]})
         if self.path == "/strips":           # the slider service: a physical strip is being used
@@ -625,9 +828,15 @@ def pick_alarm(alarms):
 class RingWatch:
     """Read-only view of Brilliant's own Ring integration (linked in the Brilliant app).
 
-    Polls the bus device "ring_virtual_device" once a second: a doorbell's last_ding changes on
-    every press (we wake the screen; the UI opens the camera pop-up via GET /ring), and the alarm
-    base station reports current_system_mode. Nothing is ever written to the Ring devices."""
+    Reads the bus device "ring_virtual_device": a doorbell's last_ding changes on every press (we
+    wake the screen; the UI opens the camera pop-up via GET /ring), and the alarm base station reports
+    current_system_mode. Nothing is ever written to the Ring devices.
+
+    It is read when the bus notifies of a press or a new mode (bus_notices), and every QUIET_SECS as
+    a fallback; every BLIND_SECS, as before, while the bus sends no notifications (see Changes)."""
+
+    QUIET_SECS, BLIND_SECS = 5, 1
+    LOCK_SECS, NO_LOCK_SECS = 5, 60      # poll interval for the locks, and for finding a lock integration
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -637,6 +846,33 @@ class RingWatch:
         self.lock_owner = False
         self.dings = {}                      # peripheral id -> last_ding seen
         self.owner = False                   # this panel hosts the Ring integration (publishes to HA)
+        self.view = None                     # what GET /ring last answered (tell_security)
+        self.want_locks = None               # BRILLIANT_LOCKS; None: not read yet (follow)
+        self.next_lock = 0.0                 # when the locks are read next
+
+    def follow(self):
+        """BRILLIANT_LOCKS, at the start and whenever a settings file is written. Never raises.
+        With "0" the bus is never asked for Brilliant's lock integration, and no lock is shown."""
+        try:
+            want = common.read_settings().get("BRILLIANT_LOCKS", "1").strip() != "0"
+        except Exception:                    # noqa: BLE001 - unreadable settings: as the default
+            want = True
+        if want != self.want_locks:
+            if self.want_locks is not None or not want:
+                print(f"bridge: Brilliant's locks are {'read again' if want else 'off (BRILLIANT_LOCKS=0)'}", flush=True)
+            self.want_locks = want
+        self.next_lock = 0.0
+
+    def _read_locks(self):
+        """Reads the locks if BRILLIANT_LOCKS allows it, and sets when they are read next."""
+        if self.want_locks is None:
+            self.follow()
+        if self.want_locks:
+            self.next_lock = time.time() + (self.LOCK_SECS if self._scan_locks() else self.NO_LOCK_SECS)
+            return
+        with self.lock:
+            self.locks = []
+        self.next_lock = float("inf")        # until the setting changes (follow)
 
     def status(self):
         """What this panel may see (SECURITY_ACCESS / SECURITY_DEVICES)."""
@@ -671,29 +907,38 @@ class RingWatch:
             self.owner = self.lock_owner = False
 
     def run(self):
-        next_owner = next_lock = 0
+        next_owner = 0
+        reader = changes.reader(("ring",))
         while True:
             try:
                 if time.time() > next_owner:
                     self._check_owner()
                     next_owner = time.time() + 600
-                if time.time() > next_lock:
-                    next_lock = time.time() + 5
-                    self._scan_locks()
+                if time.time() > self.next_lock:
+                    self._read_locks()
                 dev = control.device("ring_virtual_device")
                 if not dev or not dev.peripherals:
+                    tell_security()
                     time.sleep(30)           # no Ring linked in the Brilliant app
                     continue
-                self._scan(dev.peripherals)
-                time.sleep(1)
+                found = self._scan(dev.peripherals)
+                tell_security()
+                if found:                    # a press or a new mode: was there a notification for it?
+                    reader.found("ring")
+                reader.wait(max(0.2, min(self.QUIET_SECS, self.next_lock - time.time())), self.BLIND_SECS)
             except Exception as e:
                 print(f"ring: {e}", flush=True)
                 time.sleep(15)
 
     def _scan_locks(self):
+        """False if the bus says that there is no lock integration: then it is looked for less often."""
+        there = True
         try:
             dev = control.device("schlage")
-        except Exception:
+            there = dev is not None
+        except RuntimeError:                 # the bus answered: no such device
+            dev, there = None, False
+        except Exception:                    # the bus is away: not known
             dev = None
         locks = []
         for pid, p in ((dev.peripherals or {}).items() if dev else []):
@@ -712,9 +957,11 @@ class RingWatch:
                 print(f"lock: {lk['name']} {lk['state']}", flush=True)
             if mqtt_link and self.lock_owner:
                 mqtt_link.brilliant_lock(lk)
+        return there
 
     def _scan(self, peripherals):
-        alarms = []
+        """True if it found a doorbell press or a new alarm mode."""
+        alarms, found = [], False
         for pid, p in peripherals.items():
             v = {k: (x.value or "") for k, x in (p.variables or {}).items()}
             name = (v.get("thirdparty_display_name") or v.get("display_name") or "Doorbell").strip()
@@ -727,6 +974,7 @@ class RingWatch:
                 prev = self.dings.get(pid)
                 self.dings[pid] = v["last_ding"]
                 if prev is not None and v["last_ding"] != prev:
+                    found = True
                     print(f"ring: doorbell pressed: {name}", flush=True)
                     ts = int(time.time())
                     with self.lock:
@@ -752,12 +1000,14 @@ class RingWatch:
         if alarms:
             alarm = pick_alarm(alarms)
             changed = not self.alarm or self.alarm["state"] != alarm["state"]
+            found = found or bool(self.alarm and changed)
             with self.lock:
                 self.alarm = alarm
             if changed:
                 print(f"ring: alarm {alarm['state']}", flush=True)
             if mqtt_link and self.owner:
                 mqtt_link.ring_alarm(alarm["state"])
+        return found
 
 
 ring = RingWatch()
@@ -850,6 +1100,7 @@ class SecurityHealth:
         self.publish()
 
     def publish(self):
+        tell_security()
         if mqtt_link:
             mqtt_link.security_controls(self.status())
 
@@ -912,6 +1163,9 @@ class SecurityHealth:
                 self.last_disarm = "not_accepted"
                 if self.fails >= MAX_FAILS:
                     self.lockout_until = time.time() + LOCKOUT_SECS
+                    pause_over = threading.Timer(LOCKOUT_SECS + 1, tell_security)   # the UI shows it then
+                    pause_over.daemon = True
+                    pause_over.start()
             print(f"security: disarm not accepted ({self.fails} in a row)", flush=True)
             self.publish()
         threading.Thread(target=go, daemon=True).start()
@@ -920,8 +1174,62 @@ class SecurityHealth:
 health = SecurityHealth()
 
 
+class UnlockPin:
+    """UNLOCK_SECRET_PIN, which every unlock on this panel asks for when it is set. Read from
+    kiosk.env alone and at every check: nothing sent over MQTT can change it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.fails, self.paused_until = 0, 0.0
+
+    def check(self, pin):
+        """Raises ValueError, with what the screen says, unless ``pin`` is right or none is set."""
+        try:
+            with open(common.KIOSK_ENV, encoding="utf-8", errors="replace") as f:
+                env, rejected = common.parse_env(f.read())
+        except OSError as e:                # not known whether one is set: it stays locked
+            raise ValueError("This panel's settings can't be read") from e
+        want = env.get("UNLOCK_SECRET_PIN", "").strip()
+        if "UNLOCK_SECRET_PIN" in rejected or not re.fullmatch(r"([0-9]{4,8})?", want):
+            raise ValueError("The PIN in this panel's settings can't be used: it must be 4 to 8 digits")
+        if not want:
+            return
+        with self.lock:
+            left = self.paused_until - time.monotonic()
+            if left > 0:
+                raise ValueError(f"Too many wrong PINs. Try again in {(int(left) + 59) // 60 or 1} min")
+            if isinstance(pin, str) and hmac.compare_digest(pin.encode(), want.encode()):
+                self.fails = 0
+                return
+            self.fails += 1                 # after a pause, one more wrong one starts the next
+            print(f"security: wrong unlock PIN ({self.fails} in a row)", flush=True)
+            if self.fails >= MAX_FAILS:
+                self.paused_until = time.monotonic() + LOCKOUT_SECS
+                raise ValueError(f"Too many wrong PINs. Try again in {LOCKOUT_SECS // 60} min")
+            raise ValueError("Wrong PIN")
+
+
+unlock_pin = UnlockPin()
+
+
+def pin_command(req):
+    """{"pin": "1234"}: whether that is the unlock PIN. For locks of Home Assistant, which the screen
+    unlocks itself."""
+    unlock_pin.check(req.get("pin"))
+    return {"ok": True}
+
+
+def tell_security():
+    """Marks "security" when the answer of GET /ring has changed, so that the UI asks for it then,
+    and not every 1.5 seconds."""
+    view = json.dumps(ring.status(), sort_keys=True, default=str)
+    if view != ring.view:
+        ring.view = view
+        changes.mark("security")
+
+
 def lock_command(req):
-    """{"id": <schlage peripheral id>, "locked": true|false} -> Brilliant's Schlage integration."""
+    """{"id": <schlage peripheral id>, "locked": true|false, "pin": the unlock PIN if one is set} -> Brilliant's Schlage integration."""
     pid = str(req.get("id", ""))
     lk = ring.raw_lock(pid)
     access.check_control(lk is not None and access.device_ok(lk.get("name")))
@@ -929,6 +1237,8 @@ def lock_command(req):
         raise ValueError("lock control is unavailable: " + health.reasons.get("lock", "no lock") + ". Use the lock's own app.")
     if not pid or not isinstance(req.get("locked"), bool):
         raise ValueError("need id and locked")
+    if not req["locked"]:
+        unlock_pin.check(req.get("pin"))
     control.set_on("schlage", pid, {"locked": "1" if req["locked"] else "0"})
     print(f"lock: {'lock' if req['locked'] else 'unlock'} requested from the panel", flush=True)
     return {"ok": True}
@@ -1016,7 +1326,7 @@ def start_mqtt():
     if not env.get("MQTT_HOST"):
         print("bridge: MQTT off (no MQTT_HOST)", flush=True)
         return
-    mqtt_link = mod.KioskMqtt(env, control, control.info())
+    mqtt_link = mod.KioskMqtt(env, control, control.info(), changes)
     mqtt_link.on_written = settings_written
     mqtt_link.night_decided_by = night.decided_by
     mqtt_link.start()
@@ -1035,17 +1345,71 @@ def settings_written(values):
 
 
 MOTION_FILE = "/run/ha-kiosk-shadow/motion"
+# Poll interval for the faceplate: the fallback while the bus sends notifications, and without them.
+MOTION_QUIET_SECS, MOTION_BLIND_SECS = 2, 1
+NOTICE_RETRY_SECS = 30
+RING_TELLS = {"last_ding", "current_system_mode"}
+
+
+def notice_kind(peripheral, values):
+    """The kind of change (see Changes) that a bus notification stands for, or None if no reader needs it."""
+    if peripheral.startswith("gangbox_peripheral_"):
+        return "load"
+    if peripheral == "faceplate_peripheral":
+        return "motion" if "movement_detected" in values else None
+    return "ring" if RING_TELLS & set(values) else None
+
+
+def bus_notices():
+    """Subscribes to Brilliant's bus and marks its notifications in `changes`: a wired load that was
+    switched or dimmed, a movement that began or ended, a doorbell press, and a new alarm mode. Their
+    readers then do not have to poll the bus every second. Without a connection they poll as before."""
+    said = None
+    while True:
+        bus = None
+        try:
+            bus = Bus(name="ha_kiosk_notices")
+            bus.subscribe("ring_virtual_device")
+            bus.subscribe()
+            changes.source("bus", True)
+            for peripheral, values in bus.notices():
+                said = None
+                kind = notice_kind(peripheral, values)
+                if kind:
+                    changes.mark(kind)
+        except Exception as e:  # noqa: BLE001 - whatever it is, the readers poll meanwhile
+            if str(e) != said:
+                said = str(e)
+                print(f"bridge: no notifications from the bus ({e}); polling it instead", flush=True)
+        changes.source("bus", False)
+        try:
+            bus and bus.close()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(NOTICE_RETRY_SECS)
+
+
+def follow_settings():
+    """What the bridge itself does when a settings file is written: BLUETOOTH_SCAN_LESS and
+    BRILLIANT_LOCKS."""
+    reader = changes.reader(("settings",))
+    while True:
+        reader.wait(3600, 60)
+        bluetooth_scan.follow()
+        ring.follow()
 
 
 def watch_motion():
     """Wake the screen when the faceplate's motion detector fires (issue #28).
 
-    ha-kiosk-display.sh wakes when MOTION_FILE changes. This runs in the bridge, which every panel
+    ha-kiosk-display.sh wakes when MOTION_FILE changes, and its idle wait is interrupted so that it
+    checks the file immediately (nudge_display). The faceplate is read when the bus notifies of
+    movement, and every MOTION_QUIET_SECS as a fallback (see Changes). This runs in the bridge, which every panel
     runs, so motion wake works whatever KIOSK_MQTT is set to (off, kiosk mode alongside
     brilliant-mqtt, or full) and whether or not the panel has a switchable load. It bumps the file on
     the start of motion only; MOTION_WAKE decides in ha-kiosk-display.sh whether to act on it.
     """
-    seen = False
+    seen, reader = False, changes.reader(("motion",))
     while True:
         try:
             moved = control.variables("faceplate_peripheral").get("movement_detected") == "1"
@@ -1058,8 +1422,10 @@ def watch_motion():
                 write_signal(MOTION_FILE, str(int(time.time() * 1000)))
             except OSError as e:
                 print(f"bridge: motion signal: {e}", flush=True)
+            common.nudge_display()       # it checks the file now, not when its idle wait times out
+            reader.found("motion")       # was there a notification for it?
         seen = moved
-        time.sleep(1)
+        reader.wait(MOTION_QUIET_SECS, MOTION_BLIND_SECS)
 
 
 def start_photo_sync():
@@ -1109,6 +1475,9 @@ def main():
         except Exception as e:
             print(f"bridge: waiting for message bus ({e})", flush=True)
             time.sleep(5)
+    threading.Thread(target=FileWatch(changes).run, daemon=True).start()
+    threading.Thread(target=bus_notices, daemon=True).start()
+    threading.Thread(target=follow_settings, daemon=True).start()
     threading.Thread(target=watch_motion, daemon=True).start()
     try:
         start_mqtt()

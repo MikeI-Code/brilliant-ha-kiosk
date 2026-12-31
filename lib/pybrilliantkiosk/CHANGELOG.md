@@ -13,6 +13,10 @@
 - `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
+- `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
+- `BLUETOOTH_SCAN_LESS` is a known setting: an i.MX6 panel listens for Bluetooth devices less.
+- `LOAD_POLL_SECS` is a known setting: seconds between fallback polls of the wired loads.
+- `BRILLIANT_LOCKS` is a known setting: `0` turns the check for Brilliant's lock integration off.
 - `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
 
 ## 0.1.11

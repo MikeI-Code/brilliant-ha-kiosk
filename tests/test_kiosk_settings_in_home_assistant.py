@@ -96,6 +96,9 @@ async def test_home_assistant_makes_an_entity_of_every_setting(
     hass: HomeAssistant, panel: Any, mod: types.ModuleType
 ) -> None:
     for s in mod.SETTINGS:
+        if s.key in mod.IMX6_ONLY:  # this panel is an i350
+            assert not er.async_get(hass).async_get_entity_id(s.kind, "mqtt", f"{NODE}_{s.key}")
+            continue
         state = hass.states.get(_entity(hass, s.kind, s.key))
         assert state, s.key
         shown = UNSET[s.key].lower() if s.kind == "switch" else UNSET[s.key]
@@ -120,7 +123,7 @@ async def test_a_change_in_home_assistant_reaches_the_panel_and_comes_back(
         ("number", "set_value", "dim_level", {"value": 7}, "DIM_LEVEL", "7", "7"),
         ("number", "set_value", "idle_dim_secs", {"value": 120}, "IDLE_DIM_SECS", "120", "120"),
         ("switch", "turn_off", "screensaver", {}, "SCREENSAVER", "0", "off"),
-        ("switch", "turn_on", "kiosk_voice", {}, "KIOSK_VOICE", "1", "on"),
+        ("switch", "turn_on", "kiosk_intercom", {}, "KIOSK_INTERCOM", "1", "on"),
         ("select", "select_option", "tab_labels", {"option": "off"}, "TAB_LABELS", "off", "off"),
         ("text", "set_value", "sleep_start", {"value": "22:15"}, "SLEEP_START", "22:15", "22:15"),
         ("text", "set_value", "ha_photo_folder", {"value": "Kitchen"}, "HA_PHOTO_FOLDER", "Kitchen", "Kitchen"),
@@ -145,6 +148,9 @@ async def test_what_the_panel_refuses_shows_in_home_assistant(
 ) -> None:
     camera = _entity(hass, "switch", "capture_video")
     assert hass.states.get(camera).attributes["needs_permission"] == "ALLOW_CAMERA"
+    for key in ("kiosk_voice", "intercom_mic", "kiosk_capture"):
+        microphone = hass.states.get(_entity(hass, "switch", key))
+        assert microphone.attributes["needs_permission"] == "ALLOW_MIC", key
     await hass.services.async_call("switch", "turn_on", {"entity_id": camera}, blocking=True)
     await _to_panel(hass, mqtt_mock, panel)
     assert hass.states.get(camera).state == "off"

@@ -13,11 +13,16 @@ If the room has a real light sensor in HA (any illuminance sensor: Zigbee/Z-Wave
 Hue, ESPHome BH1750...), set LIGHT_SENSOR to it: its lux reading replaces the estimate, mapped on a
 log scale from LUX_DARK (darkest level) to LUX_BRIGHT (full brightness). If it is unavailable the
 estimate is used. Settings come from /etc/ha-kiosk/kiosk.env.
+
+With "--every <seconds>" it stays and prints such a line again and again, for ha-kiosk-display.sh
+to read (ambient_loop there). A reading that fails prints nothing: the levels stay as they are.
 """
 import json
 import math
+import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -96,9 +101,43 @@ def main():
     print(awake, saver, f"{ambient:.2f}", detail)
 
 
-if __name__ == "__main__":
+def reading():
+    """One reading, printed. False if there is none (HA unreachable etc.): no line, and the caller
+    keeps its levels."""
     try:
         main()
-    except Exception as ex:          # HA unreachable etc.: caller keeps its fixed levels
+    except Exception as ex:
         print(f"ambient: {ex}", file=sys.stderr)
-        sys.exit(1)
+        return False
+    return True
+
+
+def every(seconds, sleep=time.sleep):
+    """A reading every `seconds`, until nobody reads them any more. The settings and the token are
+    read anew for each one, so a change made in Home Assistant counts from the next reading on."""
+    while True:
+        reading()
+        try:
+            sys.stdout.flush()       # a pipe gets nothing before that
+        except BrokenPipeError:      # the display service has ended
+            # Nothing is left to flush when Python exits: that would only be one more error.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            return
+        sleep(seconds)
+
+
+def run(argv):
+    """The exit code. One reading, or with "--every <seconds>" one after the other."""
+    if argv[:1] == ["--every"]:
+        try:
+            seconds = max(1.0, float(argv[1]))
+        except (IndexError, ValueError):
+            print("ambient: --every needs a number of seconds", file=sys.stderr)
+            return 2
+        every(seconds)
+        return 0
+    return 0 if reading() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

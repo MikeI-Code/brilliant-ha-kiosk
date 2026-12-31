@@ -219,8 +219,17 @@ Other message types may arrive before the response and are skipped.
 Besides the panel's own id, the bridge reads `ring_virtual_device`, `schlage` and
 `configuration_virtual_device` with `get_device`. `set_variables_request` returns
 `modified_variables` (`variable_name`, `variable.value`) and is used for the wired load on this
-panel and, cross-device, for Schlage locks and the Ring alarm. The kiosk does not use `get_all()`
-or `subscribe` (it polls; `watch` re-reads every second).
+panel and, cross-device, for Schlage locks and the Ring alarm. The kiosk does not use `get_all()`.
+
+**Notices**: after `subscribe` with a device id and the glob `*`, the bus sends a one-way
+`handle_notification` request for each change of that device's peripherals: `notification` has
+`updated_device`, `modified_peripherals` (each with `peripheral_id` and `modified_variables`, as
+above), `deleted` and `timestamp`. The answer to `subscribe` is the device as it is now. An idle panel
+sends very few (one in seven minutes, at night). The bridge keeps one connection of its own for them
+(`ha_kiosk_notices`, for this panel and `ring_virtual_device`), because a call on a connection skips
+what arrives before its answer. It only takes them as a sign to read again (`Changes` in
+`ha-kiosk-bridge.py`): a wired load, `movement_detected`, a doorbell's `last_ding`, the alarm's
+`current_system_mode`. The `watch` command of `brilliant_bus.py` still re-reads every second.
 
 **Peripheral types** seen in `peripheral_type` (from the Thrift enum, used by the bridge): 1 lock,
 2 doorbell, 59 camera, 89 security system.

@@ -13,7 +13,7 @@ Rectangle {
     property var photos: []
     property int pos: 0
     property bool frontIsA: true
-    property date now: new Date()
+    property date now: minute.now
     property string weatherEntity: ""
     property bool showWeather: true
     property var w: null
@@ -138,6 +138,6 @@ Rectangle {
     }
 
     Timer { interval: ss.photoSecs * 1000; running: ss.active; repeat: true; onTriggered: ss.advance() }
-    Timer { interval: 1000; running: ss.active; repeat: true; triggeredOnStart: true; onTriggered: ss.now = new Date() }
+    Minute { id: minute; running: ss.active }
     Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
 }

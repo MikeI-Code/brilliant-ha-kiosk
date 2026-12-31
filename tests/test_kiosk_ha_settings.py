@@ -189,7 +189,8 @@ def _load() -> types.ModuleType:
 
 
 _MQTT = _load()
-TABLE = list(_MQTT.SETTINGS)
+# The panel of these tests is an i350: what only an i.MX6 offers has tests of its own.
+TABLE = [s for s in _MQTT.SETTINGS if s.key not in _MQTT.IMX6_ONLY]
 KEYS = [s.key for s in TABLE]
 # What every entity of the table shows on a panel where nothing was ever set.
 UNSET = {
@@ -222,6 +223,8 @@ UNSET = {
     "intercom_mic": "OFF",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
+    "brilliant_locks": "ON",
+    "load_poll_secs": "10",
 }
 # What a change of each setting runs when the unit it belongs to is wanted (ON / a new value) and
 # when it is not (OFF). With an empty kiosk.env: no lock, and no other feature switched on.
@@ -255,10 +258,15 @@ RUNS = {
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
+    "brilliant_locks": [],  # the bridge reads it when the settings file is written
+    "load_poll_secs": [],  # this service reads it at each poll
 }
 # What a switch needs in the settings before Home Assistant may switch it on.
 NEEDS = {
     "capture_video": 'ALLOW_CAMERA="1"\n',
+    "kiosk_capture": 'ALLOW_MIC="1"\n',
+    "kiosk_voice": 'ALLOW_MIC="1"\n',
+    "intercom_mic": 'ALLOW_MIC="1"\n',
 }
 
 
@@ -339,6 +347,8 @@ def test_an_older_panel_is_not_offered_what_only_an_i350_has(
     k = _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, strips=True)
     mqtt_mod.common.backlight_max = lambda *_: 15  # an i.MX6
     assert set(mqtt_mod.SETTING_BY_KEY) - set(k.offered) == set(mqtt_mod.I350_ONLY)
+    assert set(mqtt_mod.IMX6_ONLY) <= set(k.offered)  # and it has what only an i.MX6 offers
+    assert ("switch", "bluetooth_scan_less") in _configs(k)
     assert ("switch", "camera_wifi_first") not in _configs(k)
     _send(k, "camera_wifi_first", "ON")
     assert not Path(mqtt_mod.OVERRIDES).exists()
@@ -518,7 +528,7 @@ def test_the_state_is_the_setting_as_its_reader_takes_it(
     panel.kiosk_env.write_text(line + "\n")
     assert _state(panel, key) == shown
     Path(panel.mod.OVERRIDES).parent.mkdir(parents=True, exist_ok=True)
-    panel.kiosk_env.write_text("")
+    _ready(panel, key)
     Path(panel.mod.OVERRIDES).write_text(line + "\n")  # an override wins, read the same way
     assert _state(panel, key) == shown
 
@@ -845,13 +855,18 @@ def test_every_switch_of_a_microphone_or_camera_has_its_lock(mqtt_mod: types.Mod
         ("", None, set()),  # no overrides.env at all: nothing was ever set in Home Assistant
         ("KIOSK_VOICE=1", None, {"voice"}),
         ("KIOSK_VOICE=1", "", {"voice"}),
-        ("", 'KIOSK_VOICE="1"', {"voice"}),
+        ("", 'KIOSK_VOICE="1"', set()),  # the microphone is not permitted
+        ("ALLOW_MIC=1", 'KIOSK_VOICE="1"', {"voice"}),
+        ("ALLOW_MIC=1", 'KIOSK_INTERCOM="1"\nINTERCOM_MIC="1"', {"intercom"}),
         ("KIOSK_VOICE=1", 'KIOSK_VOICE="0"', set()),
         ("KIOSK_VOICE=1\nALLOW_MIC=0", "", set()),
         ("ALLOW_MIC=0", 'KIOSK_VOICE="1"\nALLOW_MIC="1"', set()),  # the lock is not overridden
         ("", 'KIOSK_INTERCOM="1"\nINTERCOM_MIC="1"', {"intercom"}),
         ("KIOSK_INTERCOM=1\nALLOW_MIC=0", "", {"intercom"}),  # receive only still runs
-        ("", 'KIOSK_CAPTURE="1"', {"capture"}),
+        ("", 'KIOSK_CAPTURE="1"', set()),  # it records sound: the microphone is not permitted
+        ("ALLOW_MIC=1", 'KIOSK_CAPTURE="1"', {"capture"}),
+        ("ALLOW_MIC=on", 'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="1"', {"capture"}),  # sound only
+        ("KIOSK_CAPTURE=1", 'KIOSK_CAPTURE="1"', {"capture"}),  # its own
         ("ALLOW_MIC=0", 'KIOSK_CAPTURE="1"', set()),  # no microphone and no camera capture
         (
             "ALLOW_MIC=0",
@@ -861,6 +876,16 @@ def test_every_switch_of_a_microphone_or_camera_has_its_lock(mqtt_mod: types.Mod
         ("ALLOW_MIC=0\nALLOW_CAMERA=1", 'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="1"', {"capture"}),
         (
             "ALLOW_MIC=0\nCAPTURE_VIDEO=1",
+            'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="1"',
+            set(),
+        ),  # the microphone locked: Capture would turn the camera on, and that is not permitted
+        (
+            "ALLOW_MIC=0\nCAPTURE_VIDEO=1\nALLOW_CAMERA=1",
+            'KIOSK_CAPTURE="1"',
+            {"capture"},
+        ),
+        (
+            "ALLOW_MIC=0\nCAPTURE_VIDEO=1\nKIOSK_CAPTURE=1",
             'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="1"',
             {"capture"},
         ),  # its own
@@ -925,7 +950,7 @@ def test_capture_and_the_ui_come_up_in_that_order(panel: Any) -> None:
     part of the UI's unit and is restarted with it."""
     bridge = (ROOT / "systemd" / "ha-kiosk-bridge.service").read_text(encoding="utf-8")
     assert "PartOf=ha-kiosk.service" in bridge
-    panel.kiosk_env.write_text("ALLOW_CAMERA=1\n")
+    panel.kiosk_env.write_text("ALLOW_CAMERA=1\nALLOW_MIC=1\n")
     _send(panel, "kiosk_capture", "ON")
     assert panel.mod.restarts == [*on("capture"), UI]
     panel.mod.restarts.clear()
@@ -955,6 +980,7 @@ def test_the_camera_restarts_the_ui_where_the_capture_service_comes_or_goes_with
 def test_dropped_unsafe_entries_still_restart_the_display_service_once(panel: Any) -> None:
     Path(panel.mod.OVERRIDES).parent.mkdir(parents=True, exist_ok=True)
     Path(panel.mod.OVERRIDES).write_text("EVIL=$(touch pwned)\n")
+    panel.kiosk_env.write_text("ALLOW_MIC=1\n")
     _send(panel, "kiosk_voice", "ON")
     assert panel.mod.restarts == [*on("voice"), DISPLAY]
     Path(panel.mod.OVERRIDES).write_text("EVIL=$(touch pwned)\n")
@@ -1019,17 +1045,24 @@ def test_a_service_sees_an_override_of_its_own_keys_and_of_no_other(
     tmp_path: Path,
 ) -> None:
     common = mqtt_mod.common
-    environ = {"KIOSK_VOICE": "0", "ALLOW_MIC": "0", "MQTT_HOST": "broker", "VOICE_PORT": "10700"}
+    environ = {"KIOSK_INTERCOM": "0", "ALLOW_MIC": "0", "MQTT_HOST": "broker", "INTERCOM_PORT": "1"}
     path = tmp_path / "overrides.env"
-    assert common.service_env(environ, ("KIOSK_VOICE",), str(path)) is environ  # no file
+    assert common.service_env(environ, ("KIOSK_INTERCOM",), str(path)) is environ  # no file
     path.write_text('DAY_LEVEL="9"\nALLOW_MIC="1"\nMQTT_HOST="evil"\n')
-    assert common.service_env(environ, ("KIOSK_VOICE",), str(path)) is environ  # none of its keys
-    path.write_text('KIOSK_VOICE="1"\nALLOW_MIC="1"\nMQTT_HOST="evil"\nVOICE_PORT="1"\n')
-    env = common.service_env(environ, ("KIOSK_VOICE",), str(path))
-    assert env == {**environ, "KIOSK_VOICE": "1"}
-    assert environ["KIOSK_VOICE"] == "0"  # the process environment itself is left alone
+    assert (
+        common.service_env(environ, ("KIOSK_INTERCOM",), str(path)) is environ
+    )  # none of its keys
+    path.write_text('KIOSK_INTERCOM="1"\nALLOW_MIC="1"\nMQTT_HOST="evil"\nINTERCOM_PORT="2"\n')
+    env = common.service_env(environ, ("KIOSK_INTERCOM",), str(path))
+    assert env == {**environ, "KIOSK_INTERCOM": "1"}
+    assert environ["KIOSK_INTERCOM"] == "0"  # the process environment itself is left alone
     common.OVERRIDES_ENV = str(path)  # the default path is looked up at the call
-    assert common.service_env(environ, ("KIOSK_VOICE",))["KIOSK_VOICE"] == "1"
+    assert common.service_env(environ, ("KIOSK_INTERCOM",))["KIOSK_INTERCOM"] == "1"
+    # The microphone that was turned on in Home Assistant counts only with the panel's permission.
+    path.write_text('INTERCOM_MIC="1"\n')
+    assert common.service_env({}, ("INTERCOM_MIC",)) == {}
+    assert common.service_env({"INTERCOM_MIC": "1"}, ("INTERCOM_MIC",))["INTERCOM_MIC"] == "1"
+    assert common.service_env({"ALLOW_MIC": "1"}, ("INTERCOM_MIC",))["INTERCOM_MIC"] == "1"
 
 
 # ---------------------------------------------------------------- the UI
@@ -1737,6 +1770,7 @@ def test_the_result_is_said_before_the_ui_restart_ends_this_service(panel: Any) 
     panel.mod.subprocess = types.SimpleNamespace(
         run=lambda command, **_: seen.append((command, panel.last.get("settings_change")))
     )
+    panel.kiosk_env.write_text("ALLOW_MIC=1\n")
     _send(panel, "kiosk_capture", "ON")
     assert [command for command, _ in seen] == [*on("capture"), UI]
     assert seen[-1] == (UI, "applied")

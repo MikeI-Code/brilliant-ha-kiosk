@@ -10,6 +10,7 @@ import "."
 
 Flickable {
     id: page
+    readonly property real scrolled: Theme.step(contentY, height)     // for Theme.inView
     contentWidth: width
     contentHeight: body.height + 24 * Theme.u
     clip: true
@@ -45,6 +46,15 @@ Flickable {
         Panel.bridgePost("/alarm", { mode: mode }, function (r) {
             page.alarmBusy = false;
             page.alarmMsg = r.ok ? "" : "Couldn't do that: " + (r.error || "error");
+        });
+    }
+
+    function unlock(id, pin, failed) {
+        Panel.bridgePost("/lock", { id: id, locked: false, pin: pin }, function (r) {
+            if (r.ok) return;
+            console.log("lock: " + r.error);
+            failed();
+            Ha.callFailed(-1, "Couldn't unlock: " + r.error);
         });
     }
 
@@ -171,6 +181,15 @@ Flickable {
                     MouseArea {
                         id: la; anchors.fill: parent; enabled: !lk.pending && page.canLock && !page.viewOnly
                         onClicked: {
+                            if (lk.locked && Ha.unlockPin) {
+                                // The list can be made anew while the PIN is typed: only what is kept here counts then.
+                                var id = modelData.id, unlock = page.unlock;
+                                Panel.withPin(modelData.name, function (pin) {
+                                    try { lk.pending = true; lkPending.restart(); } catch (e) {}
+                                    unlock(id, pin, function () { try { lk.pending = false; } catch (e) {} });
+                                });
+                                return;
+                            }
                             if (lk.locked && !lk.confirm) { lk.confirm = true; lkConfirm.restart(); return; }
                             lk.confirm = false; lk.pending = true; lkPending.restart();
                             Panel.bridgePost("/lock", { id: modelData.id, locked: !lk.locked }, function (r) {
@@ -191,12 +210,21 @@ Flickable {
                 width: parent.width; spacing: Theme.gap
                 Repeater {
                     model: Panel.ringDevices
-                    CameraTile {
-                        width: (body.width - Theme.gap) / 2
-                        entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
-                        name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
-                              ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
-                        icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"
+                    Item {
+                        id: spot
+                        width: (body.width - Theme.gap) / 2; height: cam.height
+                        // As the tiles of the other pages (Page.qml): out of sight a tile is switched
+                        // off, and loads no pictures. This item keeps its place.
+                        readonly property real fromTop: y + parent.y + parent.parent.y + body.y
+                        CameraTile {
+                            id: cam
+                            width: parent.width
+                            visible: Theme.inView(spot.fromTop, height, page.scrolled, page.height)
+                            entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
+                            name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
+                                  ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
+                            icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"
+                        }
                     }
                 }
             }

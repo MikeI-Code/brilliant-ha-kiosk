@@ -88,6 +88,7 @@ KNOWN_KEYS = frozenset(
         "MQTT_DISCOVERY_PREFIX",
         "MQTT_DEVICE_ID",
         "DIAG_SECS",
+        "LOAD_POLL_SECS",
         "KIOSK_VOICE",
         "VOICE_PORT",
         "VOICE_NAME",
@@ -116,6 +117,8 @@ KNOWN_KEYS = frozenset(
         "CAPTURE_MIC",
         "CAPTURE_UPLOAD",
         "CAPTURE_UPLOAD_DIR",
+        "BLUETOOTH_SCAN_LESS",
+        "BRILLIANT_LOCKS",
         "CAMERA_LIVE",
         "CAMERA_LIVE_ON",
         "CAMERA_LOCKS",
@@ -143,6 +146,7 @@ KNOWN_KEYS = frozenset(
         "TEXT_SCALE",
         "TAB_LABELS",
         "CLOCK_WEIGHT",
+        "UNLOCK_SECRET_PIN",
     ]
 )
 _GESTURE_KEY_RE = re.compile(r"^GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))$")

@@ -86,6 +86,9 @@ class Clock:
     def time(self) -> float:
         return self.now
 
+    def monotonic(self) -> float:
+        return self.now
+
     def sleep(self, seconds: float) -> None:
         self.now += seconds
 
@@ -113,6 +116,9 @@ def home(
             bridge.checks.append(self.target)
 
     monkeypatch.setattr(bridge, "control", made)
+    bridge.settings = tmp_path / "kiosk.env"
+    bridge.settings.write_text("", encoding="utf-8")
+    monkeypatch.setattr(bridge.common, "KIOSK_ENV", str(bridge.settings))
     monkeypatch.setattr(bridge, "SEC_STATE", str(tmp_path / "security.json"))
     monkeypatch.setattr(bridge, "time", bridge.clock)
     monkeypatch.setattr(
@@ -427,6 +433,9 @@ def test_the_doorbell_and_the_alarm_do_not_wait_for_mqtt(
     )
     home.main()
     assert {target.__qualname__ for target in home.checks} == {
+        "FileWatch.run",
+        "bus_notices",
+        "follow_settings",
         "watch_motion",
         "RingWatch.run",
         "SecurityHealth.run",
