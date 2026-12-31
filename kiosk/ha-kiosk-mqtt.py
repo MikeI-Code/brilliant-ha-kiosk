@@ -1242,7 +1242,8 @@ class KioskMqtt:
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)
             if self.reader:
-                for kind in self._found(before, self.last):
+                # A copy: the MQTT thread adds and removes keys meanwhile.
+                for kind in self._found(before, dict(self.last)):
                     self.reader.found(kind)
             if self._wait():
                 self.look_again = time.time() + self.SETTLE_SECS

@@ -289,7 +289,8 @@ def idle_wait():
 
     The script marks that wait: KIOSK_WAIT=idle in the environment of its `timeout` (touched_within).
     So nothing has to be written for each wait, and a process number that was passed on can't be
-    somebody else's by now.
+    somebody else's by now. Only a `timeout` of GNU coreutils counts: BusyBox's is a watcher beside the
+    wait, and ending it would leave the wait without a time limit.
     """
     for pid in os.listdir(PROC):
         if not pid.isdigit():
@@ -299,8 +300,11 @@ def idle_wait():
                 if f.read().strip() != "timeout":
                     continue
             with open(os.path.join(PROC, pid, "environ"), "rb") as f:
-                if IDLE_WAIT in f.read().split(b"\0"):
-                    return int(pid)
+                if IDLE_WAIT not in f.read().split(b"\0"):
+                    continue
+            program = os.path.basename(os.readlink(os.path.join(PROC, pid, "exe")))
+            if program.startswith(("timeout", "coreutils")):     # "timeout.coreutils" on the panels
+                return int(pid)
         except (OSError, ValueError):       # it ended meanwhile
             continue
     return None

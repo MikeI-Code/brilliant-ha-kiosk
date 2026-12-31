@@ -135,15 +135,27 @@ Window {
         model: win.allPages
         onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== win.current) win.current = currentIndex
         onMovingChanged: Panel.sliding = moving
+        // The pages count as moving until the finger is lifted and the slide has settled. Within that
+        // they can stop: a finger that rests halfway, or the end of the slide. `paused` is true from
+        // 0.1 s after the last step of more than a few pixels until the next one.
+        property bool paused: false
+        property real pausedAt: 0
+        onContentXChanged: {
+            if (Math.abs(contentX - pausedAt) < 3 * Theme.u) return;    // a resting finger trembles
+            pausedAt = contentX;
+            paused = false;
+            pause.restart();
+        }
+        Timer { id: pause; interval: 100; onTriggered: pages.paused = pages.moving }
         // What is seen of a page is a picture of it. While the page stands still on the screen, the
         // picture follows it. While the pages are swiped, the pictures stay as they are and only they
         // are moved: the graphics driver of the i.MX6 panels takes about half a millisecond for every
         // drawing command, a page is 30 to 400 of them, and drawing two pages for every step of a
         // swipe gave 7 pictures a second, or one, with the favorites of the Music page.
-        // So a page that is swiped in shows as it was when it last stood on the screen, and as it is
-        // once the swipe is over. (Qt cannot keep the picture of a page that is not visible up to
-        // date: what changes there does not reach it.) Only a page that has never stood there is
-        // drawn while it comes in.
+        // So a page that is swiped in shows as it was when it last stood on the screen, until the
+        // pages pause or the swipe is over: each pause takes the pictures once more. (Qt cannot keep
+        // the picture of a page that is not visible up to date: what changes there does not reach
+        // it.) Only a page that has never stood there is drawn while it comes in.
         delegate: Item {
             id: slot
             width: pages.width; height: pages.height
@@ -167,7 +179,12 @@ Window {
                     : (modelData.type === "music" || modelData.type === "sonos") ? musicPage : gridPage
                 property var spec: modelData
             }
+            Connections {
+                target: pages
+                function onPausedChanged() { if (pages.paused && slot.onScreen) picture.scheduleUpdate(); }
+            }
             ShaderEffectSource {
+                id: picture
                 anchors.fill: parent
                 sourceItem: loader
                 hideSource: !slot.scrolling
@@ -323,7 +340,10 @@ Window {
     property string lastPage: ""
     function readDisplay(page) {
         var s = Ha.readFile("/run/ha-kiosk-display/state").trim();
-        if (s !== "" && s !== win.displayState) win.displayState = s;
+        if (s !== "" && s !== win.displayState) {
+            if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
+            win.displayState = s;
+        }
         // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (only acted on
         // when it changes, so it can't keep pulling a swipe back).
         if (!page) return;
@@ -340,6 +360,9 @@ Window {
         onTriggered: win.readDisplay(++tick % 7 === 0)             // the page about every 2 s
     }
     Timer { id: wakeLook; interval: 3000 }
+    // The second tap of a double tap on a dark screen comes when the screen is already lit. It must
+    // not press anything either, so touches are ignored for a moment after a touch woke the screen.
+    Timer { id: justWoken; interval: 400 }
     // Multi-touch gestures (see Panel.qml for the settings). Five passive PointHandlers each follow
     // one finger without taking the touch away from the tiles underneath; while 2+ fingers are down,
     // Panel.multi is set so tiles/bars/scrolling ignore the touch.
@@ -483,7 +506,7 @@ Window {
     Item {
         id: shut
         anchors.fill: parent; z: 100
-        visible: win.displayState === "asleep" || win.displayState === "photos"
+        visible: win.displayState === "asleep" || win.displayState === "photos" || justWoken.running
         MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }
         MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }
     }

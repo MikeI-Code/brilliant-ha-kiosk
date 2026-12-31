@@ -254,6 +254,45 @@ def test_a_page_that_never_stood_on_the_screen_is_drawn_while_it_comes_in() -> N
     assert _picture_is_live(cases) == [True, True, False, False]
 
 
+def _pauses(steps: str) -> Any:
+    """The times (ms) at which the pages count as paused, for [time, contentX] steps of a swipe."""
+    qml = _qml("main.qml")
+    body = re.search(r"onContentXChanged: \{\n(.*?)\n        \}\n", qml, re.DOTALL)
+    assert body
+    assert "Timer { id: pause; interval: 100; onTriggered: pages.paused = pages.moving }" in qml
+    return _node(f"""
+      var Theme = {{ u: 2 }}, contentX = 0, pausedAt = 0, paused = false, due = null, now = 0, out = [];
+      var pause = {{ restart() {{ due = now + 100; }} }};
+      function step() {{ {body.group(1)} }}
+      var steps = {steps};
+      for (now = 0; now < 1000; now++) {{
+        if (due === now) {{ due = null; paused = true; out.push(now); }}
+        steps.forEach(function (s) {{ if (s[0] === now) {{ contentX = s[1]; step(); }} }});
+      }}
+      process.stdout.write(JSON.stringify([out, paused]));
+    """)
+
+
+def test_a_swipe_pauses_when_it_stops_and_not_while_it_moves() -> None:
+    # 720 pixels in 0.22 s, a step for every frame: one pause, 0.1 s after the last step.
+    swipe = "Array.from({length: 12}, (_, i) => [20 * (i + 1), 60 * (i + 1)])"
+    assert _pauses(swipe) == [[340], True]
+
+
+def test_a_finger_that_rests_halfway_and_trembles_counts_as_a_pause_once() -> None:
+    held = "[[10,200],[20,360],[60,362],[90,359],[150,361],[300,363],[500,358]]"
+    assert _pauses(held) == [[120], True]
+    # and once more after it moved on
+    assert _pauses("[[10,200],[20,360],[300,420],[320,480]]") == [[120, 420], True]
+
+
+def test_each_pause_takes_the_pictures_of_the_pages_in_sight_once_more() -> None:
+    qml = _qml("main.qml")
+    assert "id: picture" in qml[qml.index("ShaderEffectSource {") :][:60]
+    paused = "if (pages.paused && slot.onScreen) picture.scheduleUpdate();"
+    assert f"function onPausedChanged() {{ {paused} }}" in qml
+
+
 def test_a_page_shows_as_a_picture_of_itself() -> None:
     qml = _qml("main.qml")
     slot = qml[qml.index("delegate: Item {") : qml.index("Component { id: gridPage")]
