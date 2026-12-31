@@ -19,7 +19,7 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 10 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 15 minutes |
+| `quick` | each of 12 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 17 minutes |
 | `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
 | `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
 | `look` | for the eyes only: stars with trails and the three looks of the gradient, 5 minutes each, twice | about 42 minutes |
@@ -40,7 +40,7 @@ On the 1st generation, against the photos measured in the same visit:
 If the 1st generation misses it: a lower rate, then moving for some minutes and standing still after that (standing still
 costs nothing), then only on the 2nd generation.
 
-Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 5 pictures a
+Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 15 pictures a
 second. The 15 minutes of `long` with the gradient are the time for it.
 
 ## A moving background's file
