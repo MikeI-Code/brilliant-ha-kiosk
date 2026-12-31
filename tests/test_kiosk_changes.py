@@ -611,6 +611,18 @@ def test_the_mqtt_service_waits_for_a_change_instead_of_a_second(
         (kinds, 3.0, 1),
         (kinds, 2.0, 1),
     ]
+    # LOAD_POLL_SECS sets the fallback poll: 1 to 60 seconds, and the default for anything else.
+    k.look_again = 0.0
+    polls = []
+    for value in ("1", "2.5", "0", "600", "", "often", "nan"):
+        k.env = {"LOAD_POLL_SECS": value}
+        polls.append(k._quiet_secs())
+    assert polls == [1.0, 2.5, 1.0, 60.0, 10.0, 10.0, 10.0]
+    k.env = {"LOAD_POLL_SECS": "3"}
+    k._wait()
+    assert asked[-1] == (kinds, 3.0, 1)
+    k.env = {}
+    assert k._quiet_secs() == k.QUIET_SECS == 10
     # Another integration has the loads and the movement: then only the display and the settings.
     source = (ROOT / "kiosk" / "ha-kiosk-mqtt.py").read_text(encoding="utf-8")
     assert 'changes.reader(("display", "settings") if self.kiosk_only else self.KINDS)' in source

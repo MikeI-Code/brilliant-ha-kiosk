@@ -1196,6 +1196,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
+| `LOAD_POLL_SECS` | `10` | Seconds between fallback polls of the wired loads, 1 to 60. A load is always read when it is switched or dimmed; this is how often its power (watts) is read in between. Lower it for power monitoring |
 
 ### Voice (optional)
 

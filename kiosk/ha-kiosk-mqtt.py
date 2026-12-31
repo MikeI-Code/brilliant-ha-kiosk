@@ -545,8 +545,9 @@ def lan_ip(sock, mqtt_host):
 
 
 class KioskMqtt:
-    # Poll intervals for the panel's state. QUIET_SECS: the fallback while the bridge sends change
-    # notifications (its Changes: a wired load, a movement, the display's state, a settings file).
+    # Poll intervals for the panel's state. QUIET_SECS: the default of LOAD_POLL_SECS, the fallback
+    # poll while the bridge sends change notifications (its Changes: a wired load, a movement, the
+    # display's state, a settings file).
     # BLIND_SECS: without notifications, as before. A notification triggers a read immediately (a tap
     # on the wall). Notifications that follow within GATHER_SECS are debounced (dimming sends 5 to 6 a
     # second). SETTLE_SECS after a notification there is one more read, for values that lag behind: the
@@ -1237,12 +1238,22 @@ class KioskMqtt:
                 if any(k.startswith(key) and k.endswith("state") and before.get(k) not in (None, v)
                        for k, v in after.items())]
 
+    def _quiet_secs(self):
+        """LOAD_POLL_SECS: the fallback poll interval while the bridge sends change notifications,
+        1 to 60 seconds (default QUIET_SECS). It is also how often a load's power is read while
+        nothing is switched or dimmed."""
+        try:
+            secs = float(getattr(self, "env", {}).get("LOAD_POLL_SECS", self.QUIET_SECS))
+        except (TypeError, ValueError):
+            return float(self.QUIET_SECS)
+        return max(1.0, min(60.0, secs)) if secs == secs else float(self.QUIET_SECS)
+
     def _wait(self):
         """Blocks until the bridge notifies of a change, or the fallback poll is due. True if notified."""
         if not self.reader:
             time.sleep(self.BLIND_SECS)
             return False
-        quiet = self.QUIET_SECS
+        quiet = self._quiet_secs()
         for moment in (self.motion_until, self.look_again):   # the movement is said to be over at the first
             if moment > time.time():
                 quiet = max(0.2, min(quiet, moment - time.time()))

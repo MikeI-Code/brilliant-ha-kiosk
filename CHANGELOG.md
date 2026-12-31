@@ -11,6 +11,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ### Added
 - **Reduce Bluetooth scanning**, a setting for the 1st generation (i.MX6) panels. It is off by default. Brilliant's software has every Bluetooth packet of every device in range reported, 58 a second in our kitchen, and handling them took 11 to 13 % of one of the panel's two processor cores. With the setting on, the panel listens a tenth of the time instead of half, and that falls to under 4 %. Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Turn it on with the panel's switch in Home Assistant, or with `BLUETOOTH_SCAN_LESS=1`.
+- **`LOAD_POLL_SECS`**, a setting for how often a wired load's power is read while nothing is switched or dimmed. The default is every 10 seconds; it was every second. A light that is switched or dimmed is still reported at once. Lower it, down to 1, if you use the power sensor for monitoring.
 - **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
   Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the
   time. On our test panel that left Wi-Fi less than a quarter of its speed. With the setting on, the

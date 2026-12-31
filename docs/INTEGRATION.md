@@ -376,7 +376,7 @@ HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOT
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
@@ -475,9 +475,11 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 
 `_N` suffixes appear for `gangbox_peripheral_N` with N ≥ 1 (the first gangbox has no suffix).
 `load_power` is published in watts (the bus reports deciwatts). Loads (`light/load*` and the
-per-gangbox sensors) and motion are polled every second, the other panel rows every `DIAG_SECS`
-(default 60); kiosk display rows are
-polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.env`.
+per-gangbox sensors), motion, and the kiosk display rows are read when the bridge notifies of a change
+(the bus's notifications and inotify), with a fallback poll every `LOAD_POLL_SECS` (default 10). So a
+load's power that changes without the load being switched or dimmed reaches Home Assistant up to
+`LOAD_POLL_SECS` late. Without notifications they are polled every second, as before. The other panel
+rows are polled every `DIAG_SECS` (default 60).
 
 **Plain-text notices for installers** (all retained under `<base>/`):
 
