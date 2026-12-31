@@ -22,7 +22,6 @@
 //                                   beside it: with empty ones up to that, the large lines are level
 //   property string side            "left", "center", or "right": which way its texts are aligned
 //   property color faint            for lines that matter less: a little darker than ink on the dark gradient
-//   property color shadow           the drop shadow of its texts, transparent for none (SaverShadow.qml)
 // has, widths, and feet must not depend on what is set here, and neither may implicitHeight on ink or y.
 // To add one: a line at its place at the end of this file, and its settings in ha-kiosk-mqtt.py.
 import QtQuick 2.15
@@ -198,6 +197,13 @@ Item {
     Shade { above: true; reach: front.reachTop }
     Shade { anchors.bottom: parent.bottom; reach: front.reachBottom }
 
+    // SCREENSAVER_SHADE=shadow: one for all items. It exists only while it is seen.
+    Loader {
+        anchors.fill: parent
+        active: front.active && front.shade === "shadow"
+        sourceComponent: SaverShadow { of: items }
+    }
+
     // In the order in which items at the same place stand, from the top. Where the height is short, the last ones are left out.
     Item {
         id: items
@@ -230,9 +236,6 @@ Item {
         if (card.side !== undefined) card.side = Qt.binding(function () { return front.places[i] ? front.places[i].side : "left"; });
         if (card.lines !== undefined) card.lines = Qt.binding(function () { return front.linesBeside(i); });
         if (card.faint !== undefined) card.faint = Qt.binding(function () { return front.shade === "gradient" ? "#e0e0e0" : front.inkOf(card, i); });
-        if (card.shadow !== undefined) card.shadow = Qt.binding(function () {
-            return front.shade !== "shadow" ? "transparent" : front.inkOf(card, i) === "#000000" ? "#b0ffffff" : "#b0000000";
-        });
     }
     // White on the dark gradient, else what can be read on the background at the item's place.
     function inkOf(card, i) {

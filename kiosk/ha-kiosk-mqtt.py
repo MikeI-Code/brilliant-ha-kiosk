@@ -306,7 +306,7 @@ SETTINGS = (
     _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
             ("gradient", "shadow", "nothing"), "gradient", (),
             says=("What helps to read the clock and the other items on the background. gradient: it is darker behind "
-                  "them. shadow: the texts have a drop shadow. nothing: only the texts.")),
+                  "them. shadow: the texts have a large, soft shadow. nothing: only the texts.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color"), "photos", (),

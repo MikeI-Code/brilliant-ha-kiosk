@@ -280,8 +280,9 @@ def test_nothing_runs_while_the_screensaver_is_off() -> None:
     weather = _native("SaverWeather.qml")
     assert 'readonly property bool asking: active && on && entity !== ""' in weather
     assert "running: weather.asking; repeat: true" in weather
-    # A drop shadow is one more drawing command for each text, and none while there is no shadow.
-    assert "visible: shown" in _native("SaverShadow.qml")
+    # The drop shadow is one for all items, and is there only while it is seen.
+    assert 'active: front.active && front.shade === "shadow"\n' in _native(FILE)
+    assert "sourceComponent: SaverShadow { of: items }" in _native(FILE)
 
 
 def test_only_the_foreground_darkens_the_background() -> None:
