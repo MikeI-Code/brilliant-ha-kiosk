@@ -117,15 +117,15 @@ list_stock() {    # Brilliant's preloaded art libraries, referenced in place
 }
 build_photos() {
     out="$STATE_DIR/photos.txt"
-    if [ -n "$PHOTO_DIRS" ]; then list_images $PHOTO_DIRS > "$out.tmp"; src="PHOTO_DIRS"
+    if [ "$SCREENSAVER_PHOTOS" = only_stock ]; then list_stock > "$out.tmp"; src="Brilliant stock art"
+    elif [ -n "$PHOTO_DIRS" ]; then list_images $PHOTO_DIRS > "$out.tmp"; src="PHOTO_DIRS"
     else
         list_images $OWN_PHOTO_DIRS > "$out.tmp"; src="your photos"
         [ -s "$out.tmp" ] || { list_images $BRILLIANT_PHOTO_DIRS > "$out.tmp"; src="Brilliant app photos"; }
     fi
     case "$SCREENSAVER_PHOTOS" in
-        only_mine) ;;
+        only_mine|only_stock) ;;
         mix) list_stock >> "$out.tmp"; src="$src + Brilliant stock art" ;;
-        only_stock) list_stock > "$out.tmp"; src="Brilliant stock art" ;;
         *) [ -s "$out.tmp" ] || { list_stock > "$out.tmp"; src="Brilliant stock art"; } ;;
     esac
     mv "$out.tmp" "$out"

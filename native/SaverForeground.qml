@@ -88,8 +88,7 @@ Item {
     // null for a widget that is not there; line: 0 is the upper one; x: from the left end of the room.
     function lineUp(widgets, room, gap) {
         var out = widgets.map(function () { return null; }), rows = {}, sides = ["left", "center", "right"];
-        function at(list, step) { return list[Math.min(step, list.length - 1)]; }
-        function wide(i, step) { return widgets[i].widths ? Math.min(room, at(widgets[i].widths, step)) : room; }
+        function wide(list, step) { return list ? list[Math.min(step, list.length - 1)] : room; }
         widgets.forEach(function (widget, i) {
             if (!widget) return;
             var row = widget.edge + " " + widget.row;
@@ -101,7 +100,7 @@ Item {
             var feet = used.length > 1 && ids.every(function (i) { return widgets[i].feet; });
             function need(side, step) {
                 return ids.reduce(function (most, i) {
-                    return widgets[i].side !== side ? most : Math.max(most, feet ? at(widgets[i].feet, step) : widgets[i].widths ? at(widgets[i].widths, step) : room);
+                    return widgets[i].side !== side ? most : Math.max(most, wide(feet ? widgets[i].feet : widgets[i].widths, step));
                 }, 0);
             }
             // Lines that are not broken get twice the gap, or two of them read as one.
@@ -113,8 +112,8 @@ Item {
             var together = fits(step);
             ids.forEach(function (i) {
                 var side = widgets[i].side, own = step;
-                if (!together) for (own = 0; own < 2 && widgets[i].widths && at(widgets[i].widths, own) > room;) own++;
-                var w = wide(i, own), x = side === "left" ? 0 : side === "right" ? room - w : (room - w) / 2;
+                if (!together) for (own = 0; own < 2 && wide(widgets[i].widths, own) > room;) own++;
+                var w = Math.min(room, wide(widgets[i].widths, own)), x = side === "left" ? 0 : side === "right" ? room - w : (room - w) / 2;
                 if (together && side === "center") {
                     if (used.indexOf("right") >= 0) x = Math.min(x, room - need("right", own) - gap - w);
                     if (used.indexOf("left") >= 0) x = Math.max(x, need("left", own) + gap);
@@ -189,10 +188,11 @@ Item {
         visible: front.shade === "gradient" && reach > 0
         width: front.width
         height: high ? reach + 90 * Theme.u : 220 * Theme.u
+        rotation: above ? 180 : 0
         gradient: Gradient {
-            GradientStop { position: 0; color: above ? "#99000000" : "#00000000" }
-            GradientStop { position: above ? 1 - full : full; color: "#99000000" }
-            GradientStop { position: 1; color: above ? "#00000000" : "#99000000" }
+            GradientStop { position: 0; color: "#00000000" }
+            GradientStop { position: full; color: "#99000000" }
+            GradientStop { position: 1; color: "#99000000" }
         }
     }
     Shade { above: true; reach: front.reachTop }
@@ -231,7 +231,7 @@ Item {
         widget.width = Qt.binding(function () { return front.lined[i] ? front.lined[i].width : 0; });
         widget.x = Qt.binding(function () { return front.lined[i] ? front.sideEdge + front.lined[i].x : 0; });
         widget.y = Qt.binding(function () { return front.topEdge + (front.piled.y[i] || 0); });
-        widget.opacity = Qt.binding(function () { return front.piled.y[i] === null || front.piled.y[i] === undefined ? 0 : 1; });
+        widget.opacity = Qt.binding(function () { return front.piled.y[i] == null ? 0 : 1; });
         widget.ink = Qt.binding(function () { return front.ink; });
         if (widget.step !== undefined) widget.step = Qt.binding(function () { return front.lined[i] ? front.lined[i].step : 0; });
         if (widget.side !== undefined) widget.side = Qt.binding(function () { return front.places[i] ? front.places[i].side : "left"; });

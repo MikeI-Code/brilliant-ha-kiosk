@@ -1,5 +1,5 @@
-// The drop shadow of the screensaver's foreground, for SCREENSAVER_SHADE=shadow: one large, soft shadow behind all
-// that `of` draws, black behind white texts and white behind black ones. `of` is drawn into a small picture, that is
+// The drop shadow of the screensaver's foreground, for SCREENSAVER_SHADE=shadow: one large, soft, black shadow
+// behind all that `of` draws. `of` is drawn into a small picture, that is
 // blurred across and then down, and the result lies behind it. The pictures are made anew only when something
 // in `of` changes, so over a moving background the shadow is one drawing command for all texts together.
 import QtQuick 2.15
@@ -39,6 +39,8 @@ Item {
         property var source
         property point way                               // from one point of the picture to the next
         property real wide: shadow.blur / shadow.part
+        property real gain: 0                            // for the last one: how dark the shadow gets
+        property real most: shadow.most
         width: shadow.small.width / Screen.devicePixelRatio; height: shadow.small.height / Screen.devicePixelRatio
         // Weighted as a normal distribution, 16 points of the picture to each side. Each look between two points
         // reads both, so none is left out: gaps would show as stripes behind the thin lines of a text.
@@ -47,17 +49,21 @@ Item {
             uniform sampler2D source;
             uniform highp vec2 way;
             uniform mediump float wide;
+            uniform mediump float gain;
+            uniform mediump float most;
             uniform lowp float qt_Opacity;
             void main() {
-                highp vec4 sum = texture2D(source, qt_TexCoord0);
+                highp float sum = texture2D(source, qt_TexCoord0).a;
                 highp float all = 1.0;
                 for (int i = 0; i < 8; i++) {
                     highp float far = 1.5 + 2.0 * float(i);
                     highp float share = 2.0 * exp(-far * far / (2.0 * wide * wide));
-                    sum += share * (texture2D(source, qt_TexCoord0 + far * way) + texture2D(source, qt_TexCoord0 - far * way));
+                    sum += share * (texture2D(source, qt_TexCoord0 + far * way).a + texture2D(source, qt_TexCoord0 - far * way).a);
                     all += 2.0 * share;
                 }
-                gl_FragColor = sum / all * qt_Opacity;
+                sum /= all;
+                if (gain > 0.0) sum = most * (1.0 - exp(-sum * gain));
+                gl_FragColor = vec4(0.0, 0.0, 0.0, sum) * qt_Opacity;
             }"
     }
     Picture { id: texts; sourceItem: shadow.of; hideSource: false }
@@ -65,25 +71,7 @@ Item {
     Picture { id: little; sourceItem: smaller }
     Blur { id: across; source: little; way: Qt.point(1 / shadow.small.width, 0) }
     Picture { id: half; sourceItem: across }
-    Blur { id: down; source: half; way: Qt.point(0, 1 / shadow.small.height) }
-    Picture { id: soft; sourceItem: down }
-    ShaderEffect {
-        property var source: soft
-        property real gain: shadow.gain
-        property real most: shadow.most
-        x: shadow.drop; y: shadow.drop
-        width: parent.width; height: parent.height
-        fragmentShader: "
-            varying highp vec2 qt_TexCoord0;
-            uniform sampler2D source;
-            uniform mediump float gain;
-            uniform mediump float most;
-            uniform lowp float qt_Opacity;
-            void main() {
-                highp vec4 text = texture2D(source, qt_TexCoord0);
-                highp float dark = most * (1.0 - exp(-text.a * gain));
-                highp vec3 other = 1.0 - text.rgb / max(text.a, 0.004);
-                gl_FragColor = vec4(clamp(other, 0.0, 1.0) * dark, dark) * qt_Opacity;
-            }"
-    }
+    Blur { id: down; source: half; way: Qt.point(0, 1 / shadow.small.height); gain: shadow.gain }
+    // The finished shadow, at its full size: all that is left to draw while only the background moves.
+    Picture { sourceItem: down; visible: true; x: shadow.drop; y: shadow.drop; width: shadow.width; height: shadow.height }
 }
