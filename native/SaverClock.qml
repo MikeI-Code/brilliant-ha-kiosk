@@ -1,5 +1,5 @@
 // The clock of the screensaver: the time, and the date under it. SCREENSAVER_CLOCK=0 hides it.
-// What an item of the foreground is: see SaverForeground.qml.
+// What a widget of the foreground is: see SaverForeground.qml.
 import QtQuick 2.15
 import "."
 

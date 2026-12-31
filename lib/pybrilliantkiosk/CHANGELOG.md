@@ -17,7 +17,7 @@
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `SCREENSAVER_BACKGROUND=color`, or `theme`.
 - `SCREENSAVER_GRADIENT_LOOK`, `SCREENSAVER_GRADIENT_COLOR`, `SCREENSAVER_GRADIENT_SPEED`, and `SCREENSAVER_GRADIENT_RATE` are accepted: the look, colors, speed, and frame rate of the moving gradient.
 - `SCREENSAVER_STARS_TRAILS`, `SCREENSAVER_STARS_SPEED`, `SCREENSAVER_STARS_COUNT`, `SCREENSAVER_STARS_COLOR`, and `SCREENSAVER_STARS_RATE` are accepted: the trails, speed, number, color, and frame rate of the starfield.
-- `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether anything stands on top of the background.
+- `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether it shows any widgets.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.

@@ -1,4 +1,4 @@
-// The screensaver: one background over the whole screen, and the items of the foreground on top.
+// The screensaver: one background over the whole screen, and the foreground with the widgets.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
 //
 // Background: SCREENSAVER_BACKGROUND, a name of `backgrounds`. Each is a file of its own that exists only while
@@ -14,7 +14,7 @@
 // It draws its whole picture. Only the foreground darkens anything for its texts (SCREENSAVER_SHADE).
 // To add one: its file, its name in `backgrounds`, and the option in ha-kiosk-mqtt.py.
 //
-// Foreground: SaverForeground.qml says what an item is.
+// Foreground: SaverForeground.qml says what a widget is.
 import QtQuick 2.15
 import "."
 

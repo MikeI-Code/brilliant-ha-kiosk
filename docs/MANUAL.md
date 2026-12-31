@@ -1120,18 +1120,18 @@ color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many 
 or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
 `normal`, and 15.
 
-**What stands on top.** The clock and the weather each have a place, `SCREENSAVER_CLOCK_POSITION` and
+**The widgets in the foreground.** The clock and the weather are widgets. Each has a place, `SCREENSAVER_CLOCK_POSITION` and
 `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
 one at the edge, then `middle`, and `inner` is nearest the middle of the screen. Each row has a `left`, a `center`, and a
 `right` place. The three words are joined, such as `top_outer_center` or `bottom_middle_left`. A row with nothing in it
-takes no space. Two items at the same place stand one below the other. Where the items of a row are too wide to stand
+takes no space. Two widgets at the same place stand one below the other. Where the widgets of a row are too wide to stand
 side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken first, and if that is not enough
 they stand one below the other. What is too high for the screen is left out, from the inner rows first.
 
 `SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
 soft shadow, and `nothing` leaves both out. With the last two, the texts are black on a light `SCREENSAVER_COLOR` or on light gradient colors; over photos
 they are always white. `SCREENSAVER_CLOCK=0` and `SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off`
-everything.
+hides all widgets.
 
 `STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
 means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,
@@ -1204,7 +1204,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_CLOCK` | `1` | Show the time and the date on the screensaver (`0` hides them) |
 | `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
 | `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
-| `SCREENSAVER_FOREGROUND` | `panel` | `off` = only the background, with nothing on top |
+| `SCREENSAVER_FOREGROUND` | `panel` | `panel` = the widgets that are switched on, `off` = only the background |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
 | `PHOTO_LEVEL` | `12` | Screensaver brightness |
