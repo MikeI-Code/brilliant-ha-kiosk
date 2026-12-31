@@ -309,9 +309,10 @@ SETTINGS = (
                   "them. shadow: the texts have a drop shadow. nothing: only the texts.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("photos", "color"), "photos", (),
+            ("photos", "color", "moving_gradient"), "photos", (),
             says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
-                  "photos. color: the Screensaver color.")),
+                  "photos. color: the Screensaver color. moving_gradient: colors that slowly flow into each other, "
+                  "as chosen in the Screensaver gradient settings.")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
@@ -325,6 +326,24 @@ SETTINGS = (
           says=("Used when Screensaver background is color: a color such as #1b2a41, a gradient of two to four colors and its "
                 "direction in degrees, such as #1b2a41 #5b7fa6 180 (180: top to bottom, 90: left to right), "
                 "or theme: the background of the panel's screens.")),
+    # The moving gradient (SaverDrift.qml), read as the color above.
+    _select("screensaver_gradient_look", "SCREENSAVER_GRADIENT_LOOK", "Screensaver gradient look", "mdi:waves",
+            ("bands", "waves", "areas"), "waves", (),
+            says=("Used when Screensaver background is moving_gradient. bands: straight bands that slowly turn. waves: "
+                  "bent bands, like cloth in the wind. areas: large, soft areas that wander.")),
+    _text("screensaver_gradient_color", "SCREENSAVER_GRADIENT_COLOR", "Screensaver gradient colors", "mdi:palette",
+          r"[Tt]heme|#[0-9A-Fa-f]{6}( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3}", 5, 35, "#0b1d3a #1f5f8b #6a3d7c 180",
+          "not_a_color", (),
+          says=("Used when Screensaver background is moving_gradient: two to four colors and the direction in degrees "
+                "they start from, such as #0b1d3a #1f5f8b #6a3d7c 180 (blue and purple), or theme: the background of "
+                "the panel's screens. The look areas has no direction.")),
+    _number("screensaver_gradient_speed", "SCREENSAVER_GRADIENT_SPEED", "Screensaver gradient speed", "mdi:speedometer",
+            1, 6, 3, "", (),
+            says=("How fast the colors move, 1 (slow) to 6 (fast). It costs the panel nothing.")),
+    _select("screensaver_gradient_rate", "SCREENSAVER_GRADIENT_RATE", "Screensaver gradient frame rate", "mdi:filmstrip",
+            ("10", "15", "30"), "15", (),
+            says=("How many pictures a second the moving gradient draws. More looks smoother, and makes the panel work "
+                  "harder and get warmer.")),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
             10, 600, 60, "s", (),

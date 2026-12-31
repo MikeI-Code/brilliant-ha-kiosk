@@ -7,6 +7,8 @@
 //                                 what Ha.settings() gives. Called again with nothing new, it must change nothing
 //   function ink(x, y)            the text color that can be read at this place (0 to 1 from the top left):
 //                                 "#ffffff" or "#000000", one for the whole time where the background moves
+// and, only if it moves all the time:
+//   property bool moving          true: the pages under it are not drawn, or every picture would draw them again
 // and, only if it has texts of its own to keep out of the way:
 //   property real quietTop, quietBottom    how far the foreground reaches in from the edge, in pixels. Set here
 // It draws its whole picture. Only the foreground darkens anything for its texts (SCREENSAVER_SHADE).
@@ -22,18 +24,19 @@ Rectangle {
     property bool active: false
     property string weatherEntity: ""
 
-    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml" })
+    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml" })
     property string background: "photos"
     property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     property var settings: null          // as last read
     property bool showing: false         // active, and the settings are read
+    readonly property bool covers: showing && back.item !== null && back.item.moving === true
 
     // A background that is none is photos, and the log says so once.
     function known(name) {
         name = (name || "photos").split(" ")[0];
         if (backgrounds[name]) { unknown = null; return name; }
         if (name !== unknown)
-            console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(" or ") + ", showing photos: " + name.slice(0, 40));
+            console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(", ") + ", showing photos: " + name.slice(0, 40));
         unknown = name;
         return "photos";
     }

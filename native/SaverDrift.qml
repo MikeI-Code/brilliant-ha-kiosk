@@ -1,24 +1,38 @@
-// A gradient that is never still: its colors turn into each other while they move. A draft with three looks:
-//   "bands"  straight bands that turn, and grow wide and narrow
-//   "waves"  the same bands, bent like cloth in the wind
-//   "areas"  five large, soft areas that wander and blend into each other
+// Background of the screensaver: a gradient that is never still. Its colors turn into each other while they move.
+// What a background is: see Screensaver.qml. SCREENSAVER_GRADIENT_LOOK:
+//   bands   straight bands that turn, and grow wide and narrow
+//   waves   the same bands, bent like cloth in the wind
+//   areas   five large, soft areas that wander and blend into each other
 // One drawing command. The colors are worked out at the corners of a grid, not for each pixel, so a pixel costs
 // no more than its noise. Every color on the screen is a mix of the ones that were chosen.
 import QtQuick 2.15
+import "."
 
 Item {
     id: drift
+    readonly property bool moving: true
     property bool running: true
-    property var colors: ["#0b1d3a", "#1f5f8b", "#6a3d7c"]
-    property real angle: 180            // degrees, as in CSS: 180 = top to bottom ("bands" and "waves")
-    property string look: "areas"
-    property int rate: 15               // pictures a second; 0: as many as the screen shows. 5 is too slow to the eye.
-    property real speed: 1
+    property var colors: chosen.colors
+    property real angle: chosen.angle   // degrees, as in CSS: 180 = top to bottom (bands and waves)
+    property string look: "waves"
+    property int rate: 15               // pictures a second: what this costs the processor grows with it
+    property real speed: 3
     property real levels: 255           // steps of each color that the noise hides; 0: no noise
-    property real readable: 4.5         // least contrast of the texts
-    property real textTop: 0.8          // the texts are below this, 0 to 1 from the top
     property real t: 0                  // seconds of the way, 0 to 3120, then again from 0 without a jump
     property double last: 0
+
+    // What is none of the choices is the default, as the panel's settings in Home Assistant show it.
+    function read(settings) {
+        var one = settings.get("SCREENSAVER_GRADIENT_LOOK");
+        look = ["bands", "waves", "areas"].indexOf(one) >= 0 ? one : "waves";
+        one = settings.get("SCREENSAVER_GRADIENT_RATE");
+        rate = ["10", "15", "30"].indexOf(one) >= 0 ? parseInt(one) : 15;
+        one = settings.get("SCREENSAVER_GRADIENT_SPEED");
+        speed = /^\d+$/.test(one || "") ? Math.max(1, Math.min(6, parseInt(one))) : 3;
+        chosen.read(settings);
+    }
+    // Reads the colors, and follows the theme.
+    SaverColor { id: chosen; visible: false; key: "SCREENSAVER_GRADIENT_COLOR"; unset: "#0b1d3a #1f5f8b #6a3d7c 180" }
 
     function step() {
         var now = Date.now();
@@ -27,10 +41,8 @@ Item {
     }
     onRunningChanged: last = Date.now()
     Component.onCompleted: last = Date.now()
-    Timer { interval: 1000 / Math.max(1, drift.rate); repeat: true
-            running: drift.running && drift.rate > 0 && drift.colors.length > 1; onTriggered: drift.step() }
-    NumberAnimation on t { running: drift.running && drift.rate === 0 && drift.colors.length > 1; loops: Animation.Infinite
-                           from: 0; to: 3120; duration: 3120000 / drift.speed }
+    // A theme can have a single color: nothing moves then.
+    Timer { interval: 1000 / drift.rate; repeat: true; running: drift.running && drift.colors.length > 1; onTriggered: drift.step() }
 
     // A whole number of rounds in the 3120 seconds, so that the end meets the start. 78 rounds: 40 s each.
     function round(rounds) { return 2 * Math.PI * ((rounds * t / 3120) % 1); }
@@ -38,48 +50,31 @@ Item {
     // The chosen colors in a ring: 0 is the first, 1 the second, and after the last comes the first again.
     function channels(i) { return [1, 3, 5].map(function (k) { return parseInt(colors[i % colors.length].substr(k, 2), 16) / 255; }); }
     function ring(at) {
-        if (!colors.length) return Qt.rgba(0, 0, 0, 1);
         at = ((at % colors.length) + colors.length) % colors.length;
         var one = channels(Math.floor(at)), two = channels(Math.floor(at) + 1), f = at % 1;
         f = f * f * (3 - 2 * f);
         return Qt.rgba(one[0] + (two[0] - one[0]) * f, one[1] + (two[1] - one[1]) * f, one[2] + (two[2] - one[2]) * f, 1);
     }
 
-    // Any mix of the colors can come under a text at some time. So the texts keep one ink, and where they stand
-    // all colors are made darker (white ink) or lighter (black ink), only as much as that ink needs.
-    readonly property var writing: write()
-    function ink(text) { return writing.ink; }
+    // Any mix of the colors can come under a text at some time. So the texts keep one ink all the time: the one
+    // that is easier to read on the worst of the mixes.
+    readonly property string best: bestInk()
+    function ink(x, y) { return best; }
     function luminance(c) {
         function linear(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
         return 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]);
     }
-    function mixes() {
-        var parts = 6, all = [], given = colors.map(function (c, i) { return channels(i); });
+    function bestInk() {
+        var parts = 6, lights = [], given = colors.map(function (c, i) { return channels(i); });
         (function share(i, left, sum) {
             var last = i === given.length - 1;
             for (var n = last ? left : 0; n <= left; n++) {
                 var next = sum.map(function (v, k) { return v + given[i][k] * n / parts; });
-                if (last) all.push(next); else share(i + 1, left - n, next);
+                if (last) lights.push(luminance(next)); else share(i + 1, left - n, next);
             }
         })(0, parts, [0, 0, 0]);
-        return all;
-    }
-    function contrast(all, to, shade) {
-        return Math.min.apply(null, all.map(function (c) {
-            var light = luminance(c.map(function (v) { return v + (to - v) * shade; }));
-            return to ? (light + 0.05) / 0.05 : 1.05 / (light + 0.05);
-        }));
-    }
-    function write() {
-        if (colors.length < 2) return { ink: "#ffffff", to: 0, shade: 0 };
-        var all = mixes();
-        function need(to) {
-            for (var s = 0; s < 1; s += 0.02) if (contrast(all, to, s) >= readable) return s;
-            return 1;
-        }
-        var dark = need(0), light = need(1);
-        var white = dark < light || (dark === light && contrast(all, 0, 0) >= contrast(all, 1, 0));
-        return white ? { ink: "#ffffff", to: 0, shade: dark } : { ink: "#000000", to: 1, shade: light };
+        var white = 1.05 / (Math.max.apply(null, lights) + 0.05), black = (Math.min.apply(null, lights) + 0.05) / 0.05;
+        return white >= black ? "#ffffff" : "#000000";
     }
 
     ShaderEffect {
@@ -89,7 +84,6 @@ Item {
         mesh: GridMesh { resolution: Qt.size(24, 40) }
         readonly property bool areas: drift.look === "areas"
         property real levels: drift.levels
-        property vector3d shade: Qt.vector3d(drift.writing.to, drift.writing.shade, drift.textTop)
         property real tall: width > 0 ? height / width : 1
 
         // "bands" and "waves": where in the ring of colors a place is.
@@ -121,7 +115,6 @@ Item {
             uniform highp mat4 qt_Matrix;
             attribute highp vec4 qt_Vertex;
             attribute highp vec2 qt_MultiTexCoord0;
-            uniform highp vec3 shade;
             uniform highp float tall;
             uniform lowp vec4 color0;
             uniform lowp vec4 color1;
@@ -129,7 +122,7 @@ Item {
             uniform lowp vec4 color3;
             varying highp vec3 color;
             void finish(highp vec3 c) {
-                color = mix(c, vec3(shade.x), shade.y * smoothstep(shade.z - 0.3, shade.z, qt_MultiTexCoord0.y));
+                color = c;
                 gl_Position = qt_Matrix * qt_Vertex;
             }"
         readonly property string bands: "

@@ -162,6 +162,10 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("#1B2A41 #5b7fa6 180", "#1B2A41 #5b7fa6 180"),
                 ("#111111 #222222 #333333 #444444 359", "#111111 #222222 #333333 #444444 359"),
             ],
+            "screensaver_gradient_color": [
+                ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
+                ("theme", "theme"),
+            ],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -226,6 +230,10 @@ UNSET = {
     "screensaver_background": "photos",
     "screensaver_photos": "fallback",
     "screensaver_color": "#000000",
+    "screensaver_gradient_look": "waves",
+    "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
+    "screensaver_gradient_speed": "3",
+    "screensaver_gradient_rate": "15",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -267,6 +275,10 @@ RUNS = {
     "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
     "screensaver_photos": [DISPLAY],
     "screensaver_color": [],  # as screensaver_background
+    "screensaver_gradient_look": [],
+    "screensaver_gradient_color": [],
+    "screensaver_gradient_speed": [],
+    "screensaver_gradient_rate": [],
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
@@ -657,6 +669,7 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("screensaver_color", "#1b2a41 #5b7fa6 1800"),
         ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
         ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
+        ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:

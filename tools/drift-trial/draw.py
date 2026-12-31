@@ -2,7 +2,8 @@
 
   draw.py cost <out>                   each look: drawing commands and time of a picture, at rest and after
   draw.py look <out>                   each look with several gradients: contrast of the texts over the whole way,
-                                       and the largest change from one picture to the next at 5 a second
+                                       and the largest change from one picture to the next at speed 3 and 15 a second
+  draw.py saver <out>                  the screensaver with its settings, and what is left when it ends
   LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, RATE (5) a second of the clip
 """
 import json
@@ -43,11 +44,12 @@ panel = (native / "Panel.qml").read_text()
 assert panel.count("        listen();\n") == 1
 (native / "Panel.qml").write_text(panel.replace("        listen();\n", ""))
 # The settings files are this trial's own.
-saver = (native / "Screensaver.qml").read_text()
-for path in ("/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env", "/run/ha-kiosk-display/photos.txt"):
-    assert path in saver
-    saver = saver.replace(path, f"{work}/{path.rsplit('/', 1)[1]}")
-(native / "Screensaver.qml").write_text(saver)
+for name in ("Ha.qml", "SaverPhotos.qml"):
+    text = (native / name).read_text()
+    for path in ("/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env", "/run/ha-kiosk-display/photos.txt"):
+        text = text.replace(path, f"{work}/{path.rsplit('/', 1)[1]}")
+    (native / name).write_text(text)
+assert str(work) in (native / "Ha.qml").read_text()
 (native / "shot.qml").write_text("""
 import QtQuick 2.15
 import "."
@@ -57,9 +59,8 @@ Item { width: 720; height: 1280
     property string look: "areas"
     Loader { anchors.fill: parent; sourceComponent: ({ still: still, drift: moving })[parent.kind] }
     Component { id: still; GradientFill { colors: ["#0b1d3a", "#1f5f8b", "#6a3d7c"] } }
-    Component { id: moving; SaverDrift { objectName: "drift"; look: parent.parent.look; rate: 5 } }
-    Screensaver { objectName: "ss"; anchors.fill: parent; active: false; moving: true; visible: active
-        onActiveChanged: { w = { state: "partlycloudy", attributes: { temperature: 71.6 } }; today = { temperature: 75, templow: 58 }; } } }
+    Component { id: moving; SaverDrift { objectName: "drift"; look: parent.parent.look; rate: 15 } }
+    Screensaver { objectName: "ss"; anchors.fill: parent; active: false; visible: active } }
 """)
 view = QQuickWidget()
 view.setAttribute(Qt.WA_DontShowOnScreen)       # drawn as usual, but no window appears
@@ -100,11 +101,12 @@ def grab(name):
 
 
 def drift():
-    return next((o for o in root.findChildren(QObject) if o.metaObject().indexOfProperty("textTop") >= 0), None)
+    return next((o for o in root.findChildren(QObject) if o.metaObject().indexOfProperty("levels") >= 0), None)
 
 
-def screensaver(gradient):
-    (work / "overrides.env").write_text(f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{gradient}"\n')
+def screensaver(gradient, more=""):
+    (work / "overrides.env").write_text(
+        f'SCREENSAVER_BACKGROUND=moving_gradient\nSCREENSAVER_GRADIENT_COLOR="{gradient}"\n{more}')
     ss = root.findChild(QObject, "ss")
     ss.setProperty("active", True)
     spin(0.3)
@@ -152,29 +154,38 @@ elif what == "look":
             d.setProperty("levels", 0)
             d.setProperty("colors", colors)
             d.setProperty("angle", float(angle))
-            writing = d.property("writing").toVariant()
+            ink = d.property("best")
             least, most = 99, 0
-            for t in range(0, 3120, 39):
+            for t in range(0, 3120, 78):
                 d.setProperty("t", t)
                 spin(0.02)
                 one = pixels()
-                for row in one[int(0.81 * len(one)) + 1:]:
+                for row in one:
                     for color in row:
                         own = light(color)
-                        least = min(least, (1.05 / (own + 0.05)) if writing["to"] == 0 else (own + 0.05) / 0.05)
-                d.setProperty("t", t + 0.2)
+                        least = min(least, 1.05 / (own + 0.05) if ink == "#ffffff" else (own + 0.05) / 0.05)
+                d.setProperty("t", t + 3 / 15)
                 spin(0.02)
                 two = pixels()
                 most = max(most, *(abs(a - b) for r, s in zip(one, two) for p, q in zip(r, s) for a, b in zip(p, q)))
-            print(f"{look}, {name}: ink {writing['ink']}, shade {writing['shade']:.2f}, "
-                  f"least contrast {least:.2f}, largest step {most} of 255")
+            print(f"{look}, {name}: ink {ink}, least contrast {least:.2f} (without the foreground's shade), "
+                  f"largest step {most} of 255")
     root.setProperty("kind", "")
-    ss = screensaver(GRADIENTS["default"])
-    spin(1)         # a new window draws at the full rate at first
-    print("screensaver on: exists", drift() is not None, "| pictures in 2 s:", spin(2)[0])
-    ss.setProperty("active", False)
-    spin(0.3)
-    print("after it ended: exists", drift() is not None, "| pictures in 1 s:", spin(1)[0])
+elif what == "saver":
+    # The settings, as the screensaver reads them, and what is left afterwards.
+    for more, shown in (("", ["waves", 15, 3]), ("SCREENSAVER_GRADIENT_LOOK=areas\nSCREENSAVER_GRADIENT_RATE=30\nSCREENSAVER_GRADIENT_SPEED=6", ["areas", 30, 6]),
+                        ("SCREENSAVER_GRADIENT_LOOK=bands\nSCREENSAVER_GRADIENT_RATE=10", ["bands", 10, 3])):
+        ss = screensaver(GRADIENTS["default"], more)
+        spin(1)     # a new window draws at the full rate at first
+        d = drift()
+        start = d.property("t")
+        n = spin(3)[0] / 3
+        print([d.property(k) for k in ("look", "rate", "speed")], "expected", shown, "| covers", ss.property("covers"),
+              f"| {n:.1f} pictures a second | {(d.property('t') - start) / 3:.1f} seconds of the way each second")
+        grab(f"saver-{shown[0]}")
+        ss.setProperty("active", False)
+        spin(0.3)
+        print("   after it ended: exists", drift() is not None, "| covers", ss.property("covers"), "| pictures in 1 s:", spin(1)[0])
 elif what == "clip":
     screensaver(GRADIENTS[os.environ.get("GRADIENT", "default")])
     d = drift()

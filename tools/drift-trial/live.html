@@ -10,16 +10,16 @@ h1{font-size:20px;font-weight:600;margin:0 0 12px}
 button{font:inherit;color:inherit;background:#24262b;border:1px solid #3a3d44;border-radius:8px;padding:6px 14px;cursor:pointer}
 button[aria-pressed=true]{background:#ececec;color:#121316}
 :focus-visible{outline:2px solid #8ab4ff;outline-offset:2px}
-#row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:1500px}
+#row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1500px}
 figure{margin:0}canvas{width:100%;display:block;border-radius:6px}
 figcaption{margin-bottom:6px}figcaption small{color:#a5a8ae;display:block}
 @media(max-width:640px){#row{grid-template-columns:repeat(2,minmax(0,1fr))}body{padding:16px}}
 </style></head><body>
-<h1>The same gradient, drawn live at four rates</h1>
+<h1>The same gradient, drawn live at three rates</h1>
 <div class="bar">
 <div id="looks" role="group" aria-label="Look"></div>
 <div id="sets" role="group" aria-label="Colors"></div>
-<label>Speed <input id="speed" type="range" min="0.5" max="6" step="0.5" value="1"><span id="much">1</span></label>
+<label>Speed <input id="speed" type="range" min="1" max="6" step="1" value="3"><span id="much">3</span></label>
 <button id="play">Pause</button>
 </div>
 <div id="row"></div>
@@ -28,8 +28,8 @@ figcaption{margin-bottom:6px}figcaption small{color:#a5a8ae;display:block}
 // The same movement and the same colors as native/SaverDrift.qml, here worked out for each pixel.
 const SETS = {"Blue and purple": ["#0b1d3a","#1f5f8b","#6a3d7c"], "Evening": ["#1b1147","#7a1f5c","#b8432f","#14506b"]};
 const TILT = {"Blue and purple": 180, "Evening": 160};
-const RATES = [5, 10, 15, 30], W = 540, H = 960, tall = H / W;
-let look = "waves", set = "Blue and purple", speed = 1, t = 0, last = performance.now();
+const RATES = [10, 15, 30], W = 540, H = 960, tall = H / W;
+let look = "waves", set = "Blue and purple", speed = 3, t = 0, last = performance.now();
 let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 const glc = document.createElement("canvas"); glc.width = W; glc.height = H;
 const gl = glc.getContext("webgl", {preserveDrawingBuffer: true, antialias: false});
