@@ -372,7 +372,9 @@ installed tool so a newer bundle can add keys):
 ```
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
-SCREENSAVER_BACKGROUND SCREENSAVER_COLOR
+SCREENSAVER_BACKGROUND SCREENSAVER_PHOTOS SCREENSAVER_COLOR
+SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
+SCREENSAVER_WEATHER_POSITION
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
@@ -467,7 +469,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
-| `select/screensaver_background`, `text/screensaver_color` (config) | kiosk | same name | `<key>/set`, see 0.12 |
+| `select/screensaver_background`, `select/screensaver_photos`, `text/screensaver_color` (config) | kiosk | same name | `<key>/set`, see 0.12 |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
@@ -564,9 +566,15 @@ hand-written until they became its first lines, and these:
 | `photo_level` | number | `PHOTO_LEVEL` | 1-15 | restart `ha-kiosk-display` |
 | `min_level` | number | `MIN_LEVEL` | 1-15, written no higher than the current `DAY_LEVEL` | nothing (`ha-kiosk-ambient.py` reads both files every `AMBIENT_SECS`) |
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
-| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
-| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `fallback`/`only_mine`/`mix`/`only_stock`/`color`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_BACKGROUND` and leaves `STOCK_ART` as it is. The display service takes both the same way | restart `ha-kiosk-display` |
-| `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows a color when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
+| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_weather_position` | select | `SCREENSAVER_WEATHER_POSITION` | `top`/`bottom`, `outer`/`middle`/`inner` (the row, outer is at the edge), and `left`/`center`/`right`, joined by `_`, such as `bottom_outer_right`, which anything else in the files shows as | nothing (as `screensaver_color`) |
+| `screensaver_clock` | switch | `SCREENSAVER_CLOCK` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_clock_position` | select | `SCREENSAVER_CLOCK_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
+| `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
+| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`; anything else in the files shows as `photos` | nothing (as `screensaver_color`) |
+| `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
+| `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |

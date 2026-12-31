@@ -191,9 +191,22 @@ def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, s
                    pattern=pattern, refusal=refusal, says=says)
 
 
-# STOCK_ART, the old name of SCREENSAVER_BACKGROUND, and what its values are called now (ha-kiosk-display.sh).
+# STOCK_ART, the old name of SCREENSAVER_PHOTOS, and what its values are called now (ha-kiosk-display.sh).
 OLD_STOCK_ART = {"fallback": "fallback", "mix": "mix", "off": "only_mine"}
 SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
+# The places of the screensaver's items: three rows at each edge of the screen (outer: at the edge), and three
+# places in each. SaverForeground.qml reads them.
+SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
+                     for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
+
+
+def _saver_place(item, name, icon, default):
+    return _select(f"screensaver_{item}_position", f"SCREENSAVER_{item.upper()}_POSITION",
+                   f"Screensaver {name} position", icon, SAVER_PLACES, default, (),
+                   says=(f"Where the {name} stands on the screensaver: at the top or the bottom, in the outer (at the "
+                         "edge), middle, or inner row, and left, center, or right. Two items can share a place."))
+
+
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
@@ -272,19 +285,38 @@ SETTINGS = (
     _number("min_level", "MIN_LEVEL", "Darkest brightness", "mdi:brightness-3", 1, 15, 5, "", (),
             says=("The lowest brightness Smart dimming goes down to in a dark room, 1 to 15. Does nothing with "
                   "Smart dimming off.")),
-    # Screensaver.qml reads these two each time the screensaver starts.
     _number("photo_secs", "PHOTO_SECS", "Seconds per photo", "mdi:image-multiple-outline",
             5, 3600, 15, "s", (),
             says=("How long each photo stays on the screensaver.")),
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
             says=("Shows the current weather on the screensaver, over the photos or the color.")),
-    # What the screensaver shows. ha-kiosk-display.sh lists the photos for it when it starts.
+    # Screensaver.qml reads these, the two above, and the three below when the screensaver starts, and in it when a
+    # settings file is written.
+    _saver_place("weather", "weather", "mdi:weather-partly-cloudy", "bottom_outer_right"),
+    _switch("screensaver_clock", "SCREENSAVER_CLOCK", "Screensaver clock",
+            "mdi:clock-outline", (), default="1", reader="unless_off",
+            says=("Shows the time and the date on the screensaver.")),
+    _saver_place("clock", "clock", "mdi:clock-outline", "bottom_outer_left"),
+    _select("screensaver_foreground", "SCREENSAVER_FOREGROUND", "Screensaver foreground", "mdi:layers-outline",
+            ("panel", "off"), "panel", (),
+            says=("What stands on top of the background. panel: what is switched on for this panel, such as the clock "
+                  "and the weather. off: nothing.")),
+    # Not "none": Home Assistant takes that for a select without a value.
+    _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
+            ("gradient", "shadow", "nothing"), "gradient", (),
+            says=("What helps to read the clock and the other items on the background. gradient: it is darker behind "
+                  "them. shadow: the texts have a drop shadow. nothing: only the texts.")),
+    # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("fallback", "only_mine", "mix", "only_stock", "color"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
-            says=("What the screensaver shows. fallback: your photos, or the built-in pictures if you have none. "
-                  "only_mine: only your photos. mix: both. only_stock: only the built-in pictures. "
-                  "color: the Screensaver color, no photos.")),
+            ("photos", "color"), "photos", (),
+            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
+                  "photos. color: the Screensaver color.")),
+    # Which photos. ha-kiosk-display.sh lists them when it starts.
+    _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
+            ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
+            says=("Used when Screensaver background is photos. fallback: your photos, or the built-in pictures if "
+                  "you have none. only_mine: only your photos. mix: both. only_stock: only the built-in pictures.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
     # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
     # when the screensaver starts, and in it when a settings file is written.
