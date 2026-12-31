@@ -103,7 +103,7 @@ def test_a_case_starts_again_when_somebody_uses_the_screen(panel, capsys):
     touched = []
 
     def touch():
-        if panel.clock[0] > 1060 and not touched:
+        if panel.clock[0] > 1180 and not touched:
             touched.append(1)
             Path(panel.STATE).write_text("awake")
         elif touched:
@@ -122,7 +122,7 @@ def test_a_case_starts_again_when_somebody_uses_the_screen(panel, capsys):
 @pytest.mark.parametrize("what", ["stop", "night"])
 def test_it_puts_the_panel_back_when_it_ends_early(panel, capsys, what):
     def act():
-        if panel.clock[0] > 1100:
+        if panel.clock[0] > 1200:
             panel.during.clear()
             if what == "stop":
                 raise SystemExit("stopped")
