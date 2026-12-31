@@ -1100,6 +1100,10 @@ class KioskMqtt:
         self.change = (outcome, key, why)
         self.last.pop(key, None)            # say the value again, also after a refusal
         self.said = None
+        try:                                # now, not at the poll loop's next look
+            self._poll_settings()
+        except Exception as e:  # noqa: BLE001 - the next look says it
+            print(f"mqtt: {topic}: {e}", flush=True)
 
     def _publish_change(self):
         state, entity, why = self.change

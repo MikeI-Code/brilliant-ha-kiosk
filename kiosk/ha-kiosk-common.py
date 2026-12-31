@@ -218,7 +218,7 @@ def service_env(environ, keys, path=None):
     returned: nothing changes for a panel that was never sent such a command.
     """
     over = read_env(path or OVERRIDES_ENV)
-    found = {k: over[k] for k in keys if k in over and may_set(environ, k, over[k])}
+    found = {k: over[k] for k in keys if k in over and may_set(environ, k, over[k], over)}
     if not found:
         return environ
     env = dict(environ)

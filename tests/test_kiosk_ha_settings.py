@@ -706,8 +706,8 @@ def test_the_older_entities_write_and_restart_what_they_always_did(panel: Any) -
 def test_the_states_are_worked_out_again_only_when_a_setting_changed(
     panel: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The service looks once a second. With the same two files as at the last look, it works
-    nothing out; after a change, a command, or a discovery, it does."""
+    """With the same two files as at the last look, the service works nothing out; after a
+    change or a discovery it does, and a command is answered at once."""
     worked: list[bool] = []
     real = panel._publish_settings
     monkeypatch.setattr(
@@ -725,12 +725,14 @@ def test_the_states_are_worked_out_again_only_when_a_setting_changed(
     panel.kiosk_env.write_text("DIM_LEVEL=7\n")  # changed by hand, or by the setup tool
     assert looks() == 1
     assert panel.last["dim_level"] == "7"
-    _send(panel, "photo_secs", "20")  # written by a command
-    assert looks() == 1
-    _send(panel, "photo_secs", "abc")  # refused: the old value is said again
+    worked.clear()
+    _send(panel, "photo_secs", "20")  # written by a command: said at once, not at the next look
+    assert len(worked) == 1
+    assert looks() == 0
     panel.c.published.clear()
-    assert looks() == 1
+    _send(panel, "photo_secs", "abc")  # refused: the old value is said again
     assert (f"{BASE}/photo_secs", "20", True) in panel.c.published
+    assert looks() == 0
     panel.publish_discovery()  # Home Assistant restarted
     assert looks() == 1
     assert looks() == 0

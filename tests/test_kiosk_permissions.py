@@ -262,6 +262,37 @@ def test_without_that_permission_it_goes_on_once_the_other_is_off(
 
 
 @pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
+def test_the_service_itself_reads_it_the_same_way(
+    panel: Any, tmp_path: Path, key: str, env: str, other: str, permission: str
+) -> None:
+    """The intercom and Capture take their settings from overrides.env themselves (service_env).
+    Found on a panel: the intercom was turned on with its microphone off, started, and left again,
+    because it did not see that the microphone was off."""
+    common = panel.mod.common
+    environ = common.parse_env(env)[0]
+    var, with_it = _var(panel, key), _var(panel, other)
+    file = tmp_path / "overrides.env"
+    file.write_text(f'{var}="1"\n{with_it}="0"\n')
+    took = common.service_env(environ, (var, with_it), str(file))
+    assert (took[var], took[with_it]) == ("1", "0")
+    file.write_text(
+        f'{var}="1"\n'
+    )  # the microphone or the camera still on: not without the permission
+    assert var not in common.service_env(environ, (var, with_it), str(file))
+    assert common.service_env({**environ, permission: "1"}, (var, with_it), str(file))[var] == "1"
+
+
+def test_a_change_is_said_at_once(panel: Any) -> None:
+    """Not at the poll loop's next look, which can be a while away."""
+    panel.c.published.clear()
+    _send(panel, "idle_dim_secs", "44")
+    said = {
+        topic.removeprefix(panel.base + "/"): payload for topic, payload, _ in panel.c.published
+    }
+    assert (said["idle_dim_secs"], said["settings_change"]) == ("44", "applied")
+
+
+@pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
 def test_a_lock_or_the_panels_own_choice_needs_none(
     panel: Any, key: str, env: str, other: str, permission: str
 ) -> None:
