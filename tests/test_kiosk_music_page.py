@@ -38,7 +38,7 @@ def test_a_page_that_is_not_on_screen_is_not_visible() -> None:
 def _calls(steps: str) -> dict[str, Any]:
     """Taps on the page's favourites against the real call and answer code."""
     done: dict[str, Any] = _node(f"""
-      var WebSocket = {{ Open: 1 }}, sock = {{ status: 1, sendTextMessage: function (t) {{ sent.push(JSON.parse(t)); }} }};
+      var unlockPin = false, WebSocket = {{ Open: 1 }}, sock = {{ status: 1, sendTextMessage: function (t) {{ sent.push(JSON.parse(t)); }} }};
       var sent = [], shown = [], done = [], log = [], _nextId = 1, _pending = {{}}, _svc = {{}}, _subs = {{}};
       var playingId = "", titleAtTap = "", playCall = -1, entity = "media_player.bath", a = {{}};
       var playingClear = {{ restart: function () {{}} }}, page;

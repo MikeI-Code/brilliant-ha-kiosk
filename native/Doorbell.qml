@@ -285,6 +285,7 @@ Rectangle {
         if (img.status === Image.Ready && img !== (frontIsA ? imgA : imgB)) frontIsA = (img === imgA);
     }
     function open(cam, t, sub, wake) {
+        Panel.cancelPin();                           // it was for a lock of the view before
         if (active) closedAt[camera] = Date.now();
         camera = cam || ""; title = t; subtitle = sub;
         console.log("doorbell: showing " + cam + " (" + t + ", " + sub + ")");
@@ -304,6 +305,7 @@ Rectangle {
         }
     }
     function close() {
+        Panel.cancelPin();
         if (active) closedAt[camera] = Date.now();
         active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
         stopVideo(); live = "";
@@ -364,6 +366,7 @@ Rectangle {
 
     Connections {
         target: Panel
+        function onPinUsed() { if (db.active) closeTimer.restart(); }
         function onShowCamera(entity, t) { db.open(entity, t || db.niceName(entity), "Camera", false); }
     }
 

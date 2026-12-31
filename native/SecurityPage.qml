@@ -48,6 +48,15 @@ Flickable {
         });
     }
 
+    function unlock(id, pin, failed) {
+        Panel.bridgePost("/lock", { id: id, locked: false, pin: pin }, function (r) {
+            if (r.ok) return;
+            console.log("lock: " + r.error);
+            failed();
+            Ha.callFailed(-1, "Couldn't unlock: " + r.error);
+        });
+    }
+
     Column {
         id: body
         x: Theme.gap; y: Theme.gap
@@ -171,6 +180,15 @@ Flickable {
                     MouseArea {
                         id: la; anchors.fill: parent; enabled: !lk.pending && page.canLock && !page.viewOnly
                         onClicked: {
+                            if (lk.locked && Ha.unlockPin) {
+                                // The list can be made anew while the PIN is typed: only what is kept here counts then.
+                                var id = modelData.id, unlock = page.unlock;
+                                Panel.withPin(modelData.name, function (pin) {
+                                    try { lk.pending = true; lkPending.restart(); } catch (e) {}
+                                    unlock(id, pin, function () { try { lk.pending = false; } catch (e) {} });
+                                });
+                                return;
+                            }
                             if (lk.locked && !lk.confirm) { lk.confirm = true; lkConfirm.restart(); return; }
                             lk.confirm = false; lk.pending = true; lkPending.restart();
                             Panel.bridgePost("/lock", { id: modelData.id, locked: !lk.locked }, function (r) {

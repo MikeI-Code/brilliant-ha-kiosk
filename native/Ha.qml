@@ -47,9 +47,24 @@ Item {
         var env = readFile("/etc/ha-kiosk/kiosk.env");
         var m = env.match(/^\s*HA_URL\s*=\s*"?(https?:\/\/[^\/\s"]+)/m);
         baseUrl = m ? m[1] : "";
+        unlockPin = pinIsSet(env);
         token = readFile("/etc/ha-kiosk/token").trim().replace(/[^A-Za-z0-9._-]/g, "");
         console.log("ha: base=" + baseUrl + " token=" + (token ? "yes" : "MISSING"));
         if (baseUrl && token) sock.active = true; else status = "not_configured";
+    }
+
+    // ---- The PIN for unlocking (UNLOCK_SECRET_PIN) ----
+    // With one set, a call that unlocks goes out only from Panel.withPin(), once the bridge has taken the
+    // code. The check is in callService(), so no button or gesture can miss it.
+    property bool unlockPin: false
+    property bool pinGiven: false
+    function pinIsSet(env) {             // the last line counts: kiosk.env can be several files put together
+        var re = /^[ \t]*UNLOCK_SECRET_PIN[ \t]*=[ \t]*["']?([^"'\r\n]*)/gm, m, last = "";
+        while ((m = re.exec(env)) !== null) last = m[1].trim();
+        return last !== "";
+    }
+    function unlocks(domain, service) {
+        return String(domain).toLowerCase() === "lock" && String(service).toLowerCase() !== "lock";
     }
 
     function get(entityId) {
@@ -272,6 +287,10 @@ Item {
     // entityId: an entity id, a list of them, or a whole target ({area_id: "kitchen"}).
     // sayOnFail: what the screen says when HA rejects it, instead of HA's own, often technical, words.
     function callService(domain, service, data, entityId, cb, sayOnFail) {
+        if (unlockPin && !pinGiven && unlocks(domain, service)) {
+            callFailed(-1, "Couldn't do that: unlocking needs the PIN");
+            return -1;
+        }
         var msg = { type: "call_service", domain: domain, service: service };
         if (data) msg.service_data = data;
         if (entityId) msg.target = typeof entityId === "object" && entityId.length === undefined

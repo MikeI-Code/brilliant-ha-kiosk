@@ -383,7 +383,7 @@ CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC
 CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA WEATHER_FX TEXT_SCALE TAB_LABELS
-SLIDER_OVERLAY CLOCK_WEIGHT
+SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
 ```
 
 **Rendering.** The saved copy is rewritten from the parsed dict as one header comment
@@ -1022,6 +1022,7 @@ Validators (excerpt; `config.v1.json` is the authority and also marks each key `
 | `KIOSK_MQTT` | `kiosk`, `full`, `off` (`1`/`0` accepted as `full`/`off`) |
 | `MQTT_HOST` | DNS name, IPv4 or IPv6 literal, or empty |
 | `*_PORT` (`MQTT`, `VOICE`, `INTERCOM`, `BRIDGE`) | integer 1–65535 |
+| `UNLOCK_SECRET_PIN` | 4 to 8 digits, or empty |
 | `MQTT_USER`, `MQTT_PASSWORD` | printable per the rules above (`#` allowed), ≤ 128 / 256 |
 | `MQTT_BASE`, `MQTT_DISCOVERY_PREFIX` | `^[A-Za-z0-9_-]{1,64}(/[A-Za-z0-9_-]{1,64})*$` |
 | `MQTT_DEVICE_ID` | `^[A-Za-z0-9_-]{1,64}$` |

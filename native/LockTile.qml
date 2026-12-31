@@ -24,6 +24,7 @@ Tile {
         if (locked || stateText === "locking") {
             // Unlock path: code locks are refused, others need the arm-confirm tap.
             if (needsCode) { codeHint = true; hintTimer.restart(); return; }
+            if (Ha.unlockPin) { Panel.withPin(t.name, function () { t.sent(Ha.callService("lock", "unlock", null, t.entity)); }); return; }
             if (!armed) { armed = true; disarm.restart(); return; }
             armed = false;
             sent(Ha.callService("lock", "unlock", null, entity));
