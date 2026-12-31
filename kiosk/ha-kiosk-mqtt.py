@@ -372,18 +372,38 @@ SETTINGS = (
             says=("How long each photo stays on the screensaver.")),
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
-            says=("Shows the current weather on the screensaver.")),
-    # Screensaver.qml reads these, the two above, and the three below when the screensaver starts, and in it when a
+            says=("Shows the weather on the screensaver.")),
+    # Screensaver.qml reads these, the two above, and the ones up to the frame rates below when the screensaver starts, and in it when a
     # settings file is written.
     _saver_place("weather", "weather", "mdi:weather-partly-cloudy", "bottom_outer_right"),
+    _select("screensaver_weather_form", "SCREENSAVER_WEATHER_FORM", "Screensaver weather form",
+            "mdi:weather-partly-cloudy", ("large", "small", "text", "hours", "days"), "large", (),
+            says=("How the weather looks. Large: icon, temperature, condition, high, and low. Small: icon and "
+                  "temperature. Text Only: as Large, in small text. Next Hours and Next Days: five in a row, if the "
+                  "weather entity has such a forecast."),
+            names=("Large", "Small", "Text Only", "Next Hours", "Next Days")),
     _switch("screensaver_clock", "SCREENSAVER_CLOCK", "Screensaver clock",
             "mdi:clock-outline", (), default="1", reader="unless_off",
-            says=("Shows the time and the date on the screensaver.")),
+            says=("Shows the time on the screensaver.")),
     _saver_place("clock", "clock", "mdi:clock-outline", "bottom_outer_left"),
+    _select("screensaver_clock_form", "SCREENSAVER_CLOCK_FORM", "Screensaver clock form", "mdi:clock-outline",
+            ("large", "small", "giant", "stacked", "analog", "tiny"), "large", (),
+            says=("How the clock looks. Large, Small, or Giant: as wide as the screen allows. Stacked: the hour above "
+                  "the minutes. Analog: a face with two hands. Tiny: very small, and in the corner if its place is one."),
+            names=("Large", "Small", "Giant", "Stacked", "Analog", "Tiny")),
+    _switch("screensaver_date", "SCREENSAVER_DATE", "Screensaver date",
+            "mdi:calendar-blank-outline", (), default="1", reader="unless_off",
+            says=("Shows the date on the screensaver.")),
+    _saver_place("date", "date", "mdi:calendar-blank-outline", "bottom_outer_left"),
+    _select("screensaver_date_form", "SCREENSAVER_DATE_FORM", "Screensaver date form", "mdi:calendar-blank-outline",
+            ("long", "short", "weekday", "tiny_mdy", "tiny_dmy"), "long", (),
+            says=("How the date looks. Long: Wednesday, December 30. Short: Wed, Dec 30. Large Weekday: the weekday in "
+                  "large letters. Tiny: 12/30/26 or 30/12/26, very small, and in the corner if its place is one."),
+            names=("Long", "Short", "Large Weekday", "Tiny MM/DD/YY", "Tiny DD/MM/YY")),
     _select("screensaver_foreground", "SCREENSAVER_FOREGROUND", "Screensaver foreground", "mdi:layers-outline",
             ("panel", "off"), "panel", (),
-            says=("The widgets in front of the background. panel: those switched on for this panel, such as the clock "
-                  "and the weather. off: none.")),
+            says=("The widgets in front of the background. panel: those switched on for this panel, such as the clock, "
+                  "the date, and the weather. off: none.")),
     # Not "none": Home Assistant takes that for a select without a value.
     _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
             ("gradient", "shadow", "nothing"), "gradient", (),

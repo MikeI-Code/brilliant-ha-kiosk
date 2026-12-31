@@ -16,13 +16,19 @@
 //   readonly property var widths    how wide it is, from its widest way of breaking its lines to its narrowest: up
 //                                   to three numbers. Without this it takes the whole row, and nothing stands beside it
 //   property int step               which of these to use, 0 to 2
-//   readonly property var feet      as widths, but only of the small lines at its foot. Two widgets that both have it
-//                                   stand beside each other if these fit, as the clock and the weather always did
+//   readonly property var feet      as widths, but only of the small lines at its foot, and
+//   readonly property real head     how wide the rest above them is. Where all places of a row end in small lines,
+//                                   these are compared with each other, and what is above them with each other, as
+//                                   the date and the clock always stood beside the weather
 //   readonly property int footLines, property int lines    how many small lines it has, and the most of any widget
 //                                   beside it: with empty ones up to that, the large lines are level
 //   property string side            "left", "center", or "right": which way its texts are aligned
 //   property color faint            for lines that matter less: a little darker than ink with the dark gradient
-// has, widths, and feet must not depend on what is set here, and neither may implicitHeight on y.
+//   property date now               the time, set at each full minute: one clock for all of them
+//   property real room              the width between the edges of the screen
+//   readonly property bool joins    it stands right under the widget before it at the same place, without a gap
+//   readonly property bool snug     it is very small. Where all at a place in the outer row are, they stand in the corner
+// has, widths, head, and feet must not depend on what is set here but form, now, and room, and implicitHeight not on y.
 // To add one: a line at its place at the end of this file, and its settings in ha-kiosk-mqtt.py.
 import QtQuick 2.15
 import "."
@@ -39,6 +45,7 @@ Item {
     visible: active
 
     readonly property real sideEdge: 24 * Theme.u
+    readonly property real corner: 8 * Theme.u       // in place of the three edges, for what is snug
     readonly property real topEdge: 24 * Theme.u
     readonly property real bottomEdge: 28 * Theme.u
     readonly property real beside: 12 * Theme.u      // between widgets in one line
@@ -71,7 +78,8 @@ Item {
         var list = [];
         for (var i = 0; i < widgets.children.length; i++) {
             var widget = widgets.children[i], at = places[i];
-            list.push(at && widget.has ? { edge: at.edge, row: at.row, side: at.side, widths: widget.widths, feet: widget.feet } : null);
+            list.push(at && widget.has ? { edge: at.edge, row: at.row, side: at.side, widths: widget.widths, feet: widget.feet,
+                                              head: widget.head, joins: widget.joins === true, snug: widget.snug === true } : null);
         }
         return lineUp(list, width - 2 * sideEdge, beside);
     }
@@ -97,28 +105,42 @@ Item {
         });
         Object.keys(rows).forEach(function (row) {
             var ids = rows[row], used = sides.filter(function (side) { return ids.some(function (i) { return widgets[i].side === side; }); });
-            var feet = used.length > 1 && ids.every(function (i) { return widgets[i].feet; });
-            function need(side, step) {
-                return ids.reduce(function (most, i) {
-                    return widgets[i].side !== side ? most : Math.max(most, wide(feet ? widgets[i].feet : widgets[i].widths, step));
-                }, 0);
+            var last = {};
+            ids.forEach(function (i) { last[widgets[i].side] = i; });
+            var feet = used.length > 1 && used.every(function (side) { return widgets[last[side]].feet; });
+            // How wide a widget is in its small lines, and in the rest: 0 is none. Without feet all of it is one.
+            function part(i, step, small) {
+                if (!feet) return small ? wide(widgets[i].widths, step) : 0;
+                if (last[widgets[i].side] !== i) return small ? 0 : wide(widgets[i].widths, step);
+                return small ? wide(widgets[i].feet, step) : widgets[i].head || 0;
             }
-            // Lines that are not broken get twice the gap, or two of them read as one.
+            function need(side, step, small) {
+                return ids.reduce(function (most, i) { return widgets[i].side === side ? Math.max(most, part(i, step, small)) : most; }, 0);
+            }
+            // Lines that are not broken get twice the gap, or two of them read as one. Large ones need none.
             function fits(step) {
-                return used.reduce(function (sum, side) { return sum + need(side, step); }, 0) + (used.length - 1) * gap * (step ? 1 : 2) <= room;
+                return [true, false].every(function (small) {
+                    var needs = used.map(function (side) { return need(side, step, small); }).filter(function (w) { return w > 0; });
+                    return needs.reduce(function (sum, w) { return sum + w; }, 0) + (small ? (needs.length - 1) * gap * (step ? 1 : 2) : 0) <= room;
+                });
             }
             var step = 0;
             while (step < 2 && !fits(step)) step++;
             var together = fits(step);
+            // The middle of the center place gives way to its neighbors, for all that stands there together.
+            var middle = room / 2;
+            if (together && used.indexOf("center") >= 0) [true, false].forEach(function (small) {
+                var half = need("center", step, small) / 2, left = need("left", step, small), right = need("right", step, small), space = small ? gap : 0;
+                if (!half) return;
+                if (right) middle = Math.min(middle, room - right - space - half);
+                if (left) middle = Math.max(middle, left + space + half);
+            });
             ids.forEach(function (i) {
                 var side = widgets[i].side, own = step;
                 if (!together) for (own = 0; own < 2 && wide(widgets[i].widths, own) > room;) own++;
-                var w = Math.min(room, wide(widgets[i].widths, own)), x = side === "left" ? 0 : side === "right" ? room - w : (room - w) / 2;
-                if (together && side === "center") {
-                    if (used.indexOf("right") >= 0) x = Math.min(x, room - need("right", own) - gap - w);
-                    if (used.indexOf("left") >= 0) x = Math.max(x, need("left", own) + gap);
-                }
-                out[i] = { edge: widgets[i].edge, row: widgets[i].row, side: side, step: own, line: together ? 0 : used.indexOf(side), x: x, width: w };
+                var w = Math.min(room, wide(widgets[i].widths, own)), x = side === "left" ? 0 : side === "right" ? room - w : middle - w / 2;
+                out[i] = { edge: widgets[i].edge, row: widgets[i].row, side: side, step: own, line: together ? 0 : used.indexOf(side), x: x, width: w,
+                           joins: widgets[i].joins, snug: widgets[i].snug };
             });
         });
         return out;
@@ -133,7 +155,7 @@ Item {
             ids.forEach(function (i) {
                 var line = lined[i].line, place = line + lined[i].side;
                 if (m.lines.indexOf(line) < 0) m.lines.push(line);
-                m.own[place] = m.own[place] === undefined ? heights[i] : m.own[place] + under + heights[i];
+                m.own[place] = m.own[place] === undefined ? heights[i] : m.own[place] + (lined[i].joins ? 0 : under) + heights[i];
                 m.tall[line] = Math.max(m.tall[line] || 0, m.own[place]);
             });
             m.lines.sort();
@@ -159,15 +181,23 @@ Item {
                         var side = lined[i].side;
                         if (lined[i].line !== line) return;
                         // Beside a taller one it stands at the edge's end of the line.
-                        if (next[side] === undefined) next[side] = from + (edge === "top" ? 0 : m.tall[line] - m.own[line + side]);
-                        y[i] = next[side];
-                        next[side] += heights[i] + under;
+                        y[i] = next[side] === undefined ? from + (edge === "top" ? 0 : m.tall[line] - m.own[line + side])
+                                                        : next[side] + (lined[i].joins ? 0 : under);
+                        next[side] = y[i] + heights[i];
                     });
                     from += m.tall[line] + under;
                 });
             });
         });
         return { y: y, top: reach.top, bottom: reach.bottom };
+    }
+    // Whether widget i stands in a corner of the screen: all at its place are snug, and nothing is nearer to the edge.
+    function tucked(lined, i) {
+        var me = lined[i];
+        return !!me && me.row === "outer" && me.side !== "center" && lined.every(function (other) {
+            if (!other || other.edge !== me.edge || other.row !== me.row) return true;
+            return other.side === me.side ? other.snug : me.edge === "top" ? other.line >= me.line : other.line <= me.line;
+        });
     }
     // The most small lines of the widgets in the line of widget i.
     function linesBeside(i) {
@@ -205,6 +235,8 @@ Item {
         sourceComponent: SaverShadow { of: widgets }
     }
 
+    Minute { id: minute; running: front.active }
+
     // In the order in which widgets at the same place stand, from the top. Where the height is short, the last ones are left out.
     Item {
         id: widgets
@@ -214,6 +246,8 @@ Item {
         }
 
         SaverClock {}
+
+        SaverDate {}
 
         SaverWeather { entity: front.weatherEntity }
 
@@ -229,13 +263,21 @@ Item {
     function place(widget, i) {
         widget.active = Qt.binding(function () { return front.active; });
         widget.width = Qt.binding(function () { return front.lined[i] ? front.lined[i].width : 0; });
-        widget.x = Qt.binding(function () { return front.lined[i] ? front.sideEdge + front.lined[i].x : 0; });
-        widget.y = Qt.binding(function () { return front.topEdge + (front.piled.y[i] || 0); });
+        widget.x = Qt.binding(function () {
+            var at = front.lined[i], out = front.tucked(front.lined, i) ? front.sideEdge - front.corner : 0;
+            return at ? front.sideEdge + at.x + (at.side === "right" ? out : -out) : 0;
+        });
+        widget.y = Qt.binding(function () {
+            var out = !front.tucked(front.lined, i) ? 0 : front.lined[i].edge === "top" ? front.corner - front.topEdge : front.bottomEdge - front.corner;
+            return front.topEdge + (front.piled.y[i] || 0) + out;
+        });
         widget.opacity = Qt.binding(function () { return front.piled.y[i] == null ? 0 : 1; });
         widget.ink = Qt.binding(function () { return front.ink; });
         if (widget.step !== undefined) widget.step = Qt.binding(function () { return front.lined[i] ? front.lined[i].step : 0; });
         if (widget.side !== undefined) widget.side = Qt.binding(function () { return front.places[i] ? front.places[i].side : "left"; });
         if (widget.lines !== undefined) widget.lines = Qt.binding(function () { return front.linesBeside(i); });
+        if (widget.now !== undefined) widget.now = Qt.binding(function () { return minute.now; });
+        if (widget.room !== undefined) widget.room = Qt.binding(function () { return front.width - 2 * front.sideEdge; });
         if (widget.faint !== undefined) widget.faint = Qt.binding(function () { return front.faint; });
     }
 }

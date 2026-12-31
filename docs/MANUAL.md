@@ -279,7 +279,9 @@ so they have no effect with the kiosk installed.
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
-| **Screensaver clock**, **Screensaver weather**, **Screensaver clock position**, **Screensaver weather position** | `SCREENSAVER_CLOCK` and `SCREENSAVER_WEATHER` show or hide them. `SCREENSAVER_CLOCK_POSITION` and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
+| **Screensaver clock**, **Screensaver date**, **Screensaver weather** | `SCREENSAVER_CLOCK`, `SCREENSAVER_DATE`, and `SCREENSAVER_WEATHER` show or hide them. Nothing is restarted |
+| **Screensaver clock position**, **Screensaver date position**, **Screensaver weather position** | `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
+| **Screensaver clock form**, **Screensaver date form**, **Screensaver weather form** | `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_FORM`, and `SCREENSAVER_WEATHER_FORM`: how each one looks (section 6). Nothing is restarted |
 | **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the widgets), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
 | **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: **Still Photos** (`photos`), **Still Color/Gradient** (`color`; no photos: the widgets on the **Screensaver color**, one color or a gradient that does not move), **Moving Color/Gradient** (`moving_gradient`; colors that flow into each other), **Starfield** (`starfield`; stars that fly toward you), **Rain** (`rain`), or **Snow** (`snow`). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For **Moving Color/Gradient**. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
@@ -1170,18 +1172,43 @@ and `SCREENSAVER_SNOW_WIND` are `calm`, `light_left`, `light_right`, `strong_lef
 and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but both
 draw 30 pictures a second unless you choose fewer, and rain is light blue (`#a9c8f0`) unless you choose a color.
 
-**The widgets in the foreground.** The clock and the weather are widgets. Each has a place, `SCREENSAVER_CLOCK_POSITION` and
-`SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
+**The widgets in the foreground.** The clock, the date, and the weather are widgets. Each has a place: `SCREENSAVER_CLOCK_POSITION`,
+`SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
 one at the edge, then `middle`, and `inner` is nearest the middle of the screen. Each row has a `left`, a `center`, and a
 `right` place. The three words are joined, such as `top_outer_center` or `bottom_middle_left`. A row with nothing in it
 takes no space. Two widgets at the same place stand one below the other. Where the widgets of a row are too wide to stand
 side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken first, and if that is not enough
 they stand one below the other. What is too high for the screen is left out, from the inner rows first.
 
+Each also has several forms, which are its ways to look:
+
+| Setting | Form | In Home Assistant | What it shows |
+|---|---|---|---|
+| `SCREENSAVER_CLOCK_FORM` | `large` (default) | **Large** | The time in large, thin numbers |
+| | `small` | **Small** | The same, half as large |
+| | `giant` | **Giant** | The time as wide as the screen allows. Nothing stands beside it |
+| | `stacked` | **Stacked** | The hour above the minutes |
+| | `analog` | **Analog** | A clock face with an hour and a minute hand |
+| | `tiny` | **Tiny** | The time in very small text |
+| `SCREENSAVER_DATE_FORM` | `long` (default) | **Long** | Wednesday, December 30 |
+| | `short` | **Short** | Wed, Dec 30 |
+| | `weekday` | **Large Weekday** | The weekday in large letters, and the day below it |
+| | `tiny_mdy` | **Tiny MM/DD/YY** | 12/30/26 in very small text |
+| | `tiny_dmy` | **Tiny DD/MM/YY** | 30/12/26 in very small text |
+| `SCREENSAVER_WEATHER_FORM` | `large` (default) | **Large** | Icon and temperature, and below them the condition and today's high and low |
+| | `small` | **Small** | A smaller icon and the temperature |
+| | `text` | **Text Only** | Temperature, condition, high, and low in small text |
+| | `hours` | **Next Hours** | The next five hours, each with its icon and temperature |
+| | `days` | **Next Days** | Five days from today, each with its icon, high, and low |
+
+A tiny clock or date in an outer row, on the left or the right, stands right in the corner of the screen, unless
+something larger has the same place. **Next Hours** and **Next Days** take about the full width, and show nothing if the
+weather entity has no such forecast. A form that a panel does not know shows as the default one.
+
 `SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
 soft shadow, and `nothing` leaves both out. The background and the widgets do not affect each other: the texts are white
-over every background, so with `nothing` they can be hard to read on a light one. `SCREENSAVER_CLOCK=0` and
-`SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets.
+over every background, so with `nothing` they can be hard to read on a light one. `SCREENSAVER_CLOCK=0`,
+`SCREENSAVER_DATE=0`, and `SCREENSAVER_WEATHER=0` each hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets.
 
 `STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
 means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,
@@ -1252,8 +1279,9 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `DIM_LEVEL` | `4` | Idle brightness when `SCREENSAVER=0` |
 | `IDLE_DIM_SECS` | `300` | Seconds without a touch before the screensaver |
 | `SCREENSAVER_WEATHER` | `1` | Show current weather on the screensaver (`0` hides it) |
-| `SCREENSAVER_CLOCK` | `1` | Show the time and the date on the screensaver (`0` hides them) |
-| `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
+| `SCREENSAVER_CLOCK` / `SCREENSAVER_DATE` | `1` | Show the time, and the date, on the screensaver (`0` hides it) |
+| `SCREENSAVER_CLOCK_FORM` / `SCREENSAVER_DATE_FORM` / `SCREENSAVER_WEATHER_FORM` | `large` / `long` / `large` | How they look, see above |
+| `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_DATE_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
 | `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
 | `SCREENSAVER_FOREGROUND` | `panel` | `panel` = the widgets that are switched on, `off` = only the background |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |

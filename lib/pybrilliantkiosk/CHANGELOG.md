@@ -20,7 +20,8 @@
 - `SCREENSAVER_GRADIENT_LOOK`, `SCREENSAVER_GRADIENT_COLOR`, `SCREENSAVER_GRADIENT_SPEED`, and `SCREENSAVER_GRADIENT_RATE` are accepted: the look, colors, speed, and frame rate of the moving gradient.
 - `SCREENSAVER_STARS_TRAILS`, `SCREENSAVER_STARS_SPEED`, `SCREENSAVER_STARS_COUNT`, `SCREENSAVER_STARS_COLOR`, and `SCREENSAVER_STARS_RATE` are accepted: the trails, speed, number, color, and frame rate of the starfield.
 - The same for the rain and the snow, with `WIND` in place of `TRAILS`: `SCREENSAVER_RAIN_SPEED`, `SCREENSAVER_RAIN_WIND`, `SCREENSAVER_RAIN_COUNT`, `SCREENSAVER_RAIN_COLOR`, `SCREENSAVER_RAIN_RATE`, `SCREENSAVER_SNOW_SPEED`, `SCREENSAVER_SNOW_WIND`, `SCREENSAVER_SNOW_COUNT`, `SCREENSAVER_SNOW_COLOR`, and `SCREENSAVER_SNOW_RATE`.
-- `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether it shows any widgets.
+- `SCREENSAVER_CLOCK`, `SCREENSAVER_DATE`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock and the date, what helps to read the widgets, and whether it shows any.
+- `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_DATE_FORM`, `SCREENSAVER_WEATHER_POSITION`, and `SCREENSAVER_WEATHER_FORM` are accepted: where each widget of the screensaver stands, and how it looks.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `ALLOW_FIRMWARE_BLOCK` is accepted: lets Home Assistant block Brilliant's firmware updates.

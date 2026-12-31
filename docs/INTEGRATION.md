@@ -380,7 +380,8 @@ SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENS
 SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
 SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
 SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
-SCREENSAVER_WEATHER_POSITION
+SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
+SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
@@ -611,8 +612,13 @@ hand-written until they became its first lines, and these:
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `screensaver_color`) |
 | `screensaver_weather_position` | select | `SCREENSAVER_WEATHER_POSITION` | `top`/`bottom`, `outer`/`middle`/`inner` (the row, outer is at the edge), and `left`/`center`/`right`, joined by `_`, such as `bottom_outer_right`, which anything else in the files shows as | nothing (as `screensaver_color`) |
+| `screensaver_weather_form` | select | `SCREENSAVER_WEATHER_FORM` | `large`, `small`, `text`, `hours`, or `days`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
 | `screensaver_clock` | switch | `SCREENSAVER_CLOCK` | `ON`/`OFF` | nothing (as `screensaver_color`) |
 | `screensaver_clock_position` | select | `SCREENSAVER_CLOCK_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_clock_form` | select | `SCREENSAVER_CLOCK_FORM` | `large`, `small`, `giant`, `stacked`, `analog`, or `tiny`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
+| `screensaver_date` | switch | `SCREENSAVER_DATE` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_date_position` | select | `SCREENSAVER_DATE_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_date_form` | select | `SCREENSAVER_DATE_FORM` | `long`, `short`, `weekday`, `tiny_mdy`, or `tiny_dmy`; anything else in the files shows as `long` | nothing (as `screensaver_color`) |
 | `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
 | `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
 | `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |

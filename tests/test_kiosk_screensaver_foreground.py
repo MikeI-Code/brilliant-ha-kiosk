@@ -15,6 +15,7 @@ import pytest
 
 from tests.test_kiosk_dashboard_buttons import _node
 from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
+from tests.test_kiosk_hardening import ROOT
 from tests.test_kiosk_screensaver_color import _function, _native
 
 ROOM, HIGH, BESIDE, UNDER, BETWEEN = 624, 1176, 24, 28, 48
@@ -22,24 +23,27 @@ FILE = "SaverForeground.qml"
 Widget = dict[str, Any]
 
 
-def _widget(place: str, widths: list[int] | None, feet: list[int] | None = None) -> Widget:
+def _widget(
+    place: str, widths: list[int] | None, feet: list[int] | None = None, **more: Any
+) -> Widget:
     edge, row, side = place.split("_")
     found: Widget = {"edge": edge, "row": row, "side": side}
     if widths:
         found["widths"] = widths
     if feet:
         found["feet"] = feet
-    return found
+    return found | more
 
 
 def _lay_out(cases: list[tuple[list[Widget | None], list[int]]], high: int = HIGH) -> list[Any]:
     """[lined, piled] of each (widgets, their heights)."""
     script = (
         'var input = JSON.parse(require("fs").readFileSync(0, "utf8"));\n'
-        f"{_function(FILE, 'lineUp')}\n{_function(FILE, 'pile')}\n"
+        f"{_function(FILE, 'lineUp')}\n{_function(FILE, 'pile')}\n{_function(FILE, 'tucked')}\n"
         "console.log(JSON.stringify(input.map(function (c) {\n"
         f"    var lined = lineUp(c[0], {ROOM}, {BESIDE});\n"
-        f"    return [lined, pile(lined, c[1], {high}, {BETWEEN}, {UNDER})];\n"
+        f"    return [lined, pile(lined, c[1], {high}, {BETWEEN}, {UNDER}),\n"
+        "            lined.map(function (w, i) { return tucked(lined, i); })];\n"
         "})));"
     )
     found = _node(script, cases)
@@ -47,10 +51,12 @@ def _lay_out(cases: list[tuple[list[Widget | None], list[int]]], high: int = HIG
     return found
 
 
-def _two(date: int, sky: int, word: int) -> list[Widget | None]:
+def _two(date: int, sky: int, word: int, head: int = 254) -> list[Widget | None]:
+    """The clock, the date under it, and the weather beside them, as they stand unless set."""
     return [
-        _widget("bottom_outer_left", [date, date, date // 2], [date, date, date // 2]),
-        _widget("bottom_outer_right", [max(sky, 254), 254, 254], [sky, word, word]),
+        _widget("bottom_outer_left", [323]),
+        _widget("bottom_outer_left", [date, date, date // 2], [date, date, date // 2], joins=True),
+        _widget("bottom_outer_right", [max(sky, head), head, head], [sky, word, word], head=head),
     ]
 
 
@@ -70,11 +76,40 @@ def test_clock_and_weather_beside_each_other_break_their_lines_when_they_must(
     date: int, sky: int, word: int, step: int
 ) -> None:
     """They were once drawn over each other. 1: the weather in two lines, 2: the date as well."""
-    lined = _lay_out([(_two(date, sky, word), [220, 180])])[0][0]
-    assert [widget["step"] for widget in lined] == [step, step]
-    assert [widget["line"] for widget in lined] == [0, 0]
-    assert lined[0]["x"] == 0
-    assert lined[1]["x"] + lined[1]["width"] == ROOM
+    lined, piled, _ = _lay_out([(_two(date, sky, word), [174, 46, 180])])[0]
+    assert [widget["step"] for widget in lined] == [step] * 3
+    assert [widget["line"] for widget in lined] == [0] * 3
+    assert lined[0]["x"] == lined[1]["x"] == 0
+    assert lined[2]["x"] + lined[2]["width"] == ROOM
+    assert piled["y"] == [HIGH - 46 - 174, HIGH - 46, HIGH - 180], (
+        "the date is right under the time"
+    )
+
+
+@needs_node
+def test_large_lines_are_not_drawn_over_each_other_either() -> None:
+    def line(head: int) -> int:
+        return int(_lay_out([(_two(197, 263, 90, head), [174, 46, 180])])[0][0][2]["line"])
+
+    assert line(ROOM - 323) == 0  # they may touch: 100° beside 10:12 does nearly
+    assert line(ROOM - 322) == 1
+
+
+@needs_node
+def test_what_is_very_small_stands_in_the_corner_unless_something_else_is_there() -> None:
+    def tucked(*widgets: Widget) -> list[bool]:
+        return list(_lay_out([(list(widgets), [30] * len(widgets))])[0][2])
+
+    left, right = _widget("bottom_outer_left", [70], snug=True), _widget("bottom_outer_right", [90])
+    assert tucked(left, right) == [True, False]
+    assert tucked(left, left | {"joins": True}, right) == [True, True, False]
+    assert tucked(left, _widget("bottom_outer_left", [300]), right) == [False, False, False]
+    assert tucked(_widget("bottom_middle_left", [70], snug=True)) == [False]
+    assert tucked(_widget("top_outer_center", [70], snug=True)) == [False]
+    # Where they stand below each other, only the one at the edge is in the corner.
+    assert tucked(left, right | {"widths": [ROOM]}) == [False, False]
+    top = [left | {"edge": "top"}, right | {"edge": "top", "widths": [ROOM]}]
+    assert tucked(*top) == [True, False]
 
 
 @needs_node
@@ -82,7 +117,7 @@ def test_what_does_not_fit_beside_the_others_stands_below_them() -> None:
     widgets = [
         _widget(f"top_outer_{side}", [500, 300, 250]) for side in ("right", "left", "center")
     ]
-    lined, piled = _lay_out([(widgets, [100, 50, 70])])[0]
+    lined, piled, _ = _lay_out([(widgets, [100, 50, 70])])[0]
     assert [widget["line"] for widget in lined] == [2, 0, 1]  # from the left place to the right one
     assert [widget["step"] for widget in lined] == [0, 0, 0], (
         "each has the whole row, so none is broken"
@@ -93,7 +128,7 @@ def test_what_does_not_fit_beside_the_others_stands_below_them() -> None:
 @needs_node
 def test_an_item_that_does_not_say_how_wide_it_is_has_the_row_for_itself() -> None:
     widgets = [_widget("bottom_middle_left", None), _widget("bottom_middle_right", [100])]
-    lined, piled = _lay_out([(widgets, [60, 40])])[0]
+    lined, piled, _ = _lay_out([(widgets, [60, 40])])[0]
     assert [(widget["line"], widget["width"]) for widget in lined] == [(0, ROOM), (1, 100)]
     assert piled["y"] == [HIGH - 40 - UNDER - 60, HIGH - 40]
 
@@ -163,7 +198,7 @@ def test_nothing_is_ever_drawn_over_something_else_or_outside_the_screen() -> No
         ([_widget(p, w) for p, (w, _) in zip(at, sizes, strict=True)], [h for _, h in sizes])
         for at in itertools.product(places, repeat=3)
     ]
-    for (widgets, heights), (lined, piled) in zip(cases, _lay_out(cases), strict=True):
+    for (widgets, heights), (lined, piled, _) in zip(cases, _lay_out(cases), strict=True):
         boxes = [
             (one["x"], y, one["x"] + one["width"], y + high)
             for one, y, high in zip(lined, piled["y"], heights, strict=True)
@@ -195,7 +230,7 @@ def _said(widget: str, name: str) -> str:
 @needs_node
 def test_every_item_has_the_places_that_home_assistant_offers() -> None:
     settings = {s.var: s for s in TABLE}
-    assert _widgets()[:2] == ["SaverClock", "SaverWeather"]
+    assert _widgets()[:3] == ["SaverClock", "SaverDate", "SaverWeather"]
     for widget in _widgets():
         key, home = _said(widget, "key").strip('"'), _said(widget, "home").strip('"')
         line = settings[f"SCREENSAVER_{key}_POSITION"]
@@ -222,6 +257,52 @@ def test_the_forms_of_an_item_are_the_ones_that_home_assistant_offers() -> None:
         else:
             assert line is not None, widget
             assert (line.options, line.default) == (forms, forms[0]), widget
+
+
+def test_every_form_is_drawn_and_said_in_the_manual() -> None:
+    """A form that no line of the widget names would look like another one."""
+    settings = {s.var: s for s in TABLE}
+    manual = (ROOT / "docs" / "MANUAL.md").read_text(encoding="utf-8")
+    for widget in _widgets():
+        text = _native(f"{widget}.qml")
+        forms = re.findall(r'"(\w+)"', _said(widget, "forms"))
+        body = re.sub(r"//.*", "", text.replace(_said(widget, "forms"), ""))
+        for form in forms[1:]:
+            assert re.search(rf'"{form}"|\b{form}: ', body), f"{widget}: {form}"
+        line = settings.get(f"SCREENSAVER_{_said(widget, 'key').strip(chr(34))}_FORM")
+        for form, name in zip(line.options, line.names, strict=True) if line else ():
+            assert re.search(rf"\| `{form}`(?: \(default\))? \| \*\*{name}\*\* \|", manual), form
+
+
+@needs_node
+def test_the_next_hours_begin_after_now_and_the_days_with_today() -> None:
+    shown = _said("SaverWeather", "shown") + "".join(
+        _native("SaverWeather.qml").split("readonly property var shown: ")[1].split("\n")[1:2]
+    )
+    script = (
+        'var input = JSON.parse(require("fs").readFileSync(0, "utf8"));\n'
+        "console.log(JSON.stringify(input.map(function (form) {\n"
+        '    var weather = { form: form, now: new Date("2026-12-30T10:12:00Z") }, list = [], table = form !== "large";\n'
+        "    for (var h = 9; h < 20; h++)\n"
+        '        list.push({ datetime: "2026-12-30T" + (h < 10 ? "0" : "") + h + ":00:00Z" });\n'
+        f"    return ({shown.strip().rstrip(';')}).map(function (e) {{ return +e.datetime.slice(11, 13); }});\n"
+        "})));"
+    )
+    assert _node(script, ["hours", "days", "large"]) == [
+        [11, 12, 13, 14, 15],
+        [9, 10, 11, 12, 13],
+        [],
+    ]
+
+
+def test_a_forecast_that_comes_late_is_not_taken_for_another_form() -> None:
+    weather = _native("SaverWeather.qml")
+    assert "if (weather.form === asked) weather.list = l; });" in weather
+    assert "onFormChanged: { list = []; load(); }" in weather
+    assert (
+        "function onAllLoaded() { if (weather.asking && !weather.list.length) weather.load(); }"
+        in weather
+    )
 
 
 @needs_node
@@ -278,7 +359,7 @@ def test_a_setting_comes_from_the_overrides_first(
 def test_nothing_runs_while_the_screensaver_is_off() -> None:
     assert "active: ss.showing && on" in _native("Screensaver.qml")
     assert "widget.active = Qt.binding(function () { return front.active; })" in _native(FILE)
-    assert "Minute { id: minute; running: clock.active && clock.on }" in _native("SaverClock.qml")
+    assert "Minute { id: minute; running: front.active }" in _native(FILE)
     weather = _native("SaverWeather.qml")
     assert 'readonly property bool asking: active && on && entity !== ""' in weather
     assert "running: weather.asking; repeat: true" in weather
@@ -293,7 +374,7 @@ def test_the_background_and_the_widgets_do_not_affect_each_other() -> None:
     backgrounds = re.findall(r'"(Saver\w+\.qml)"', saver)
     assert backgrounds
     widgets = re.findall(r"^        (Saver\w+) \{", _native(FILE), re.M)
-    assert {"SaverClock", "SaverWeather"} <= set(widgets)
+    assert {"SaverClock", "SaverDate", "SaverWeather"} <= set(widgets)
 
     def code(text: str) -> str:
         return re.sub(r"//.*", "", text)
@@ -302,7 +383,7 @@ def test_the_background_and_the_widgets_do_not_affect_each_other() -> None:
     front = front[: front.index("\n    }")]
     assert not re.search(r"\bfront\b", back)
     assert not re.search(r"\bback\b|background", front)
-    other = r"\bink\b|\bquiet|SCREENSAVER_(CLOCK|WEATHER|SHADE|FOREGROUND)"
+    other = r"\bink\b|\bquiet|SCREENSAVER_(CLOCK|DATE|WEATHER|SHADE|FOREGROUND)"
     for file in backgrounds:
         text = code(_native(file))
         assert not re.search(other, text), file
