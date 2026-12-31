@@ -1,4 +1,5 @@
-// Stars that fly toward the viewer from the center of a black screen.
+// Background of the screensaver: stars that fly toward the viewer from the middle of a black screen.
+// What a background is: see Screensaver.qml.
 // All stars are one drawing command: a GridMesh of one row with three columns for each star, which the
 // vertex shader folds into small diamonds (inner corner, both sides, outer corner). With a trail, the inner
 // corner stays back where the star was a moment ago. The strip between two stars has no area, so nothing is
@@ -7,16 +8,36 @@ import QtQuick 2.15
 
 Item {
     id: stars
+    readonly property bool moving: true
     property bool running: true
     property int count: 120
-    property int rate: 15               // pictures a second; 0: as many as the screen shows
+    property int rate: 15               // pictures a second: what this costs the processor grows with it
     property real speed: 0.07           // how much of its way a star flies in a second
     property real trail: 0              // how long the trail is, in seconds of flight at speed 0.07; 0: none
     property color color: "white"       // white: some stars a little blue, some a little yellow
-    property real quietHeight: 440      // from the bottom, where the clock and weather stand:
-    property real quiet: 0.3            // the stars' brightness there
     property real t: 0                  // 0 to 64, then again from 0 without a jump
     property double last: 0
+    property var refused: null          // the setting that was last reported as no color
+
+    // What is none of the choices is the default, as the panel's settings in Home Assistant show it.
+    function read(settings) {
+        function pick(name, from, unset) {
+            var one = settings.get("SCREENSAVER_STARS_" + name);
+            return from[from.hasOwnProperty(one) ? one : unset];
+        }
+        trail = pick("TRAILS", { off: 0, short: 0.25, medium: 0.6, long: 1.5 }, "off");
+        rate = pick("RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, "15");
+        speed = pick("SPEED", { slow: 0.035, normal: 0.07, fast: 0.14 }, "normal");
+        count = pick("COUNT", { few: 60, normal: 120, many: 300 }, "normal");
+        var text = settings.get("SCREENSAVER_STARS_COLOR");
+        if (text === null) text = "#ffffff";
+        if (!/^#[0-9a-f]{6}$/i.test(text)) {
+            if (text !== refused) console.log("screensaver: SCREENSAVER_STARS_COLOR is not a color, showing white: " + text.slice(0, 40));
+            refused = text; text = "#ffffff";
+        } else refused = null;
+        color = text;
+    }
+    function ink(x, y) { return "#ffffff"; }
 
     function step() {
         var now = Date.now();
@@ -25,22 +46,17 @@ Item {
     }
     onRunningChanged: last = Date.now()
     Component.onCompleted: { last = Date.now(); t = Math.random() * 64; }
-    Timer { interval: 1000 / Math.max(1, stars.rate); repeat: true
-            running: stars.running && stars.rate > 0; onTriggered: stars.step() }
-    NumberAnimation on t { running: stars.running && stars.rate === 0; loops: Animation.Infinite
-                           from: 0; to: 64; duration: 64000 / stars.speed }
+    Timer { interval: 1000 / stars.rate; repeat: true; running: stars.running; onTriggered: stars.step() }
 
+    Rectangle { anchors.fill: parent; color: "black" }
     ShaderEffect {
         anchors.fill: parent
-        visible: stars.count > 0
         property real t: stars.t
         property real columns: 3 * stars.count - 1
         property size area: Qt.size(width, height)
-        property real quietHeight: stars.quietHeight
-        property real quiet: stars.quiet
         property real trail: stars.trail * 0.07
         property color color: stars.color
-        mesh: GridMesh { resolution: Qt.size(3 * Math.max(1, stars.count) - 1, 1) }
+        mesh: GridMesh { resolution: Qt.size(3 * stars.count - 1, 1) }
         vertexShader: "
             uniform highp mat4 qt_Matrix;
             attribute highp vec4 qt_Vertex;
@@ -48,8 +64,6 @@ Item {
             uniform highp float t;
             uniform highp float columns;
             uniform highp vec2 area;
-            uniform highp float quietHeight;
-            uniform highp float quiet;
             uniform highp float trail;
             uniform lowp vec4 color;
             varying highp vec3 at;      // from the star's middle, in radiuses: outward, sideways; the inner corner's distance
@@ -76,7 +90,6 @@ Item {
                 place += (outward * at.x + vec2(-outward.y, outward.x) * at.y) * radius;
                 gl_Position = qt_Matrix * vec4(place, 0.0, 1.0);
                 highp float light = smoothstep(0.0, 0.15, way) * (0.5 + 0.5 * way);
-                light *= mix(quiet, 1.0, clamp((area.y - quietHeight - place.y) / 80.0 + 1.0, 0.0, 1.0));
                 highp float warm = random(star, 0.8);
                 tint = vec4(mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.93, 0.8), warm) * color.rgb, 1.0) * light;
             }"

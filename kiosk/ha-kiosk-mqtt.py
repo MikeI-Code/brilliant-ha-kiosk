@@ -309,10 +309,10 @@ SETTINGS = (
                   "them. shadow: the texts have a drop shadow. nothing: only the texts.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("photos", "color", "moving_gradient"), "photos", (),
-            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
-                  "photos. color: the Screensaver color. moving_gradient: colors that slowly flow into each other, "
-                  "as chosen in the Screensaver gradient settings.")),
+            ("photos", "color", "moving_gradient", "starfield"), "photos", (),
+            says=("What fills the screen behind the clock and weather. photos: see Screensaver photos. color: the "
+                  "Screensaver color. moving_gradient: colors that flow into each other. starfield: stars that fly "
+                  "toward you. Each has settings of its own.")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
@@ -343,6 +343,23 @@ SETTINGS = (
     _select("screensaver_gradient_rate", "SCREENSAVER_GRADIENT_RATE", "Screensaver gradient frame rate", "mdi:filmstrip",
             ("10", "15", "30"), "15", (),
             says=("How many pictures a second the moving gradient draws. More looks smoother, and makes the panel work "
+                  "harder and get warmer.")),
+    # The starfield (SaverStars.qml), read as the color above.
+    _select("screensaver_stars_trails", "SCREENSAVER_STARS_TRAILS", "Screensaver stars trails", "mdi:star-shooting",
+            ("off", "short", "medium", "long"), "off", (),
+            says=("Used when Screensaver background is starfield. How long a trail each star leaves behind.")),
+    _select("screensaver_stars_speed", "SCREENSAVER_STARS_SPEED", "Screensaver stars speed", "mdi:speedometer",
+            ("slow", "normal", "fast"), "normal", (),
+            says=("How fast the stars fly. It costs the panel nothing.")),
+    _select("screensaver_stars_count", "SCREENSAVER_STARS_COUNT", "Screensaver stars number", "mdi:star-outline",
+            ("few", "normal", "many"), "normal", (),
+            says=("How many stars there are. few: 60. normal: 120. many: 300.")),
+    _text("screensaver_stars_color", "SCREENSAVER_STARS_COLOR", "Screensaver stars color", "mdi:palette",
+          r"#[0-9A-Fa-f]{6}", 7, 7, "#ffffff", "not_a_color", (),
+          says=("The color of the stars, such as #6fb7ff. The background stays black.")),
+    _select("screensaver_stars_rate", "SCREENSAVER_STARS_RATE", "Screensaver stars frame rate", "mdi:filmstrip",
+            ("10", "15", "20", "30"), "15", (),
+            says=("How many pictures a second the starfield draws. More looks smoother, and makes the panel work "
                   "harder and get warmer.")),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",

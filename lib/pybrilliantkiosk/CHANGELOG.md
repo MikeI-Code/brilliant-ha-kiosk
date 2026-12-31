@@ -11,11 +11,12 @@
   `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
   wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
 - `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
-- `SCREENSAVER_BACKGROUND` is accepted: what the screensaver shows, `photos`, `color`, or `moving_gradient`.
+- `SCREENSAVER_BACKGROUND` is accepted: what the screensaver shows, `photos`, `color`, `moving_gradient`, or `starfield`.
 - `SCREENSAVER_PHOTOS` is accepted: which photos. It replaces `STOCK_ART`, which stays accepted and counts on
   the panel while `SCREENSAVER_PHOTOS` is not set.
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `SCREENSAVER_BACKGROUND=color`, or `theme`.
 - `SCREENSAVER_GRADIENT_LOOK`, `SCREENSAVER_GRADIENT_COLOR`, `SCREENSAVER_GRADIENT_SPEED`, and `SCREENSAVER_GRADIENT_RATE` are accepted: the look, colors, speed, and frame rate of the moving gradient.
+- `SCREENSAVER_STARS_TRAILS`, `SCREENSAVER_STARS_SPEED`, `SCREENSAVER_STARS_COUNT`, `SCREENSAVER_STARS_COLOR`, and `SCREENSAVER_STARS_RATE` are accepted: the trails, speed, number, color, and frame rate of the starfield.
 - `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether anything stands on top of the background.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.

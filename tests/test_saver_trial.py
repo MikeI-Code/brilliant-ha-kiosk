@@ -2,12 +2,24 @@
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("saver_trial", ROOT / "tools/saver-trial/measure.py")
+
+
+def old(path):
+    """The file as the panels have it: the trial does not fit this branch's own screensaver."""
+    return subprocess.run(  # noqa: S603
+        ["git", "show", f"73dfc69:{path}"],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
 @pytest.fixture
@@ -20,8 +32,8 @@ def panel(tmp_path, monkeypatch):
     m.KEEP = [m.DISPLAY]
     (tmp_path / "native").mkdir()
     for name in ("Screensaver.qml", "main.qml"):
-        (tmp_path / "native" / name).write_text((ROOT / "native" / name).read_text())
-    (tmp_path / "display.sh").write_text((ROOT / "kiosk/ha-kiosk-display.sh").read_text())
+        (tmp_path / "native" / name).write_text(old(f"native/{name}"))
+    (tmp_path / "display.sh").write_text(old("kiosk/ha-kiosk-display.sh"))
     (tmp_path / "run/files").mkdir(parents=True)
     for name in ("SaverStars.qml", "StarsImages.qml", "StarsParticles.qml"):
         (tmp_path / "run/files" / name).write_text("")

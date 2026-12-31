@@ -166,6 +166,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
                 ("theme", "theme"),
             ],
+            "screensaver_stars_color": [("#6fb7ff", "#6fb7ff"), ("#FFFFFF", "#FFFFFF")],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -234,6 +235,11 @@ UNSET = {
     "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
     "screensaver_gradient_speed": "3",
     "screensaver_gradient_rate": "15",
+    "screensaver_stars_trails": "off",
+    "screensaver_stars_speed": "normal",
+    "screensaver_stars_count": "normal",
+    "screensaver_stars_color": "#ffffff",
+    "screensaver_stars_rate": "15",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -279,6 +285,11 @@ RUNS = {
     "screensaver_gradient_color": [],
     "screensaver_gradient_speed": [],
     "screensaver_gradient_rate": [],
+    "screensaver_stars_trails": [],
+    "screensaver_stars_speed": [],
+    "screensaver_stars_count": [],
+    "screensaver_stars_color": [],
+    "screensaver_stars_rate": [],
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
@@ -670,6 +681,8 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
         ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
         ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
+        ("screensaver_stars_color", "#1b2a41 #5b7fa6 180"),  # no gradient
+        ("screensaver_stars_color", "theme"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:

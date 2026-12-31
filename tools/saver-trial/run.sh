@@ -3,7 +3,7 @@
 # Sends the trial to a panel's memory disk and starts it there as a unit of its own (saver-trial), so that a lost
 # connection does not stop it. "log" shows what it wrote. "stop" ends it, and it puts the panel back.
 # AT_NIGHT=1: also in the panel's night hours; the screen is then lit until the trial ends.
-# DRIFT=<file>: the moving gradient (default: SaverDrift.qml of the saver-gradient worktree, when it is there).
+# DRIFT=<file>: the moving gradient (default: the last one that works alone, abfe9b8).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 P="$ROOT/../work/tools/p-ip"; PANEL="${1:?panel number}"; WHAT="${2:?what to measure}"; shift 2
@@ -17,10 +17,9 @@ quick|long|wake|look) ;;
 *) echo "unknown: $WHAT"; exit 1 ;;
 esac
 case "$*" in *[!0-9]*) echo "not a number: $*"; exit 1 ;; esac
-DRIFT="${DRIFT:-$ROOT/../saver-gradient/native/SaverDrift.qml}"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/files"
 cp "$ROOT/native/SaverStars.qml" "$HERE"/*.qml "$HERE/star.png" "$T/files/"
-[ ! -f "$DRIFT" ] || cp "$DRIFT" "$T/files/SaverDrift.qml"
+if [ -n "$DRIFT" ]; then cp "$DRIFT" "$T/files/SaverDrift.qml"; else git -C "$ROOT" show abfe9b8:native/SaverDrift.qml > "$T/files/SaverDrift.qml"; fi
 cp "$HERE/measure.py" "$HERE/cases.json" "$T/"
 "$P" "$PANEL" 'systemctl is-active -q saver-trial' && { echo "a trial is running on this panel already"; exit 1; }
 (cd "$T"; COPYFILE_DISABLE=1 tar cf - .) | "$P" "$PANEL" 'rm -rf /run/saver-trial; umask 077; mkdir /run/saver-trial; tar xf - -C /run/saver-trial 2>/dev/null'

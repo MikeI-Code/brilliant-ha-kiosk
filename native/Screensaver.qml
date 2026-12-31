@@ -24,7 +24,7 @@ Rectangle {
     property bool active: false
     property string weatherEntity: ""
 
-    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml" })
+    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml", starfield: "SaverStars.qml" })
     property string background: "photos"
     property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     property var settings: null          // as last read

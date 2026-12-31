@@ -46,4 +46,4 @@ second. The 15 minutes of `long` with the gradient are the time for it.
 ## A moving background's file
 
 An `Item` that fills its parent, with `property bool running` and, if it has one, `property int rate` (pictures a second).
-It exists only while the screensaver shows. `run.sh` takes `SaverDrift.qml` from the `saver-gradient` worktree, or from `DRIFT=`.
+It exists only while the screensaver shows. `run.sh` takes `SaverDrift.qml` from commit abfe9b8, or from `DRIFT=`.

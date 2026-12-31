@@ -235,7 +235,7 @@ def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> No
     colors, said = _saver("look(); return [colors, said];", [case])[0]
     assert colors == []
     assert said == [  # once, not at every look
-        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, showing photos: {bad}"
+        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, showing photos: {bad}"
     ]
 
 
