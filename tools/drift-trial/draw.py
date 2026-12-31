@@ -3,7 +3,7 @@
   draw.py cost <out>                   each look: drawing commands and time of a picture, at rest and after
   draw.py look <out>                   each look with several gradients: contrast of the texts over the whole way,
                                        and the largest change from one picture to the next at 5 a second
-  LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, 5 a second of the clip
+  LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, RATE (5) a second of the clip
 """
 import json
 import os
@@ -96,7 +96,7 @@ def spin(secs):
 
 
 def grab(name):
-    view.grabFramebuffer().save(str(out / f"{name}.png"))
+    view.grabFramebuffer().save(str(out / f"{name}.png"), "PNG", 90)      # little packing: faster
 
 
 def drift():
@@ -180,8 +180,9 @@ elif what == "clip":
     d = drift()
     d.setProperty("running", False)
     d.setProperty("look", os.environ.get("LOOK", "areas"))
-    for frame in range(int(float(sys.argv[3]) * 5)):
-        d.setProperty("t", frame / 5 * float(sys.argv[4]))
+    rate = int(os.environ.get("RATE", "5"))
+    for frame in range(int(float(sys.argv[3]) * rate)):
+        d.setProperty("t", frame / rate * float(sys.argv[4]))
         spin(0.02)
         grab(f"{frame:04d}")
 problems = sorted({x for x in lines if re.search(r"Error|Cannot|Unable|hader|not a type|Binding loop", x)})

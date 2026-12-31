@@ -12,7 +12,7 @@ Item {
     property var colors: ["#0b1d3a", "#1f5f8b", "#6a3d7c"]
     property real angle: 180            // degrees, as in CSS: 180 = top to bottom ("bands" and "waves")
     property string look: "areas"
-    property int rate: 5                // pictures a second; 0: as many as the screen shows
+    property int rate: 15               // pictures a second; 0: as many as the screen shows. 5 is too slow to the eye.
     property real speed: 1
     property real levels: 255           // steps of each color that the noise hides; 0: no noise
     property real readable: 4.5         // least contrast of the texts
