@@ -157,24 +157,36 @@ levels() {
     else echo "$DAY_LEVEL $PHOTO_LEVEL"; fi
 }
 
+# ha-kiosk-ambient.py stays and prints a line every AMBIENT_SECS ("<awake> <screensaver> <ambient>
+# <what it went by>"), and none while Home Assistant cannot be asked: the levels then stay as they
+# are. Starting a new Python for each reading took about 3 % of a processor core on an i.MX6 panel,
+# all day. Should it ever end, it is started again after AMBIENT_SECS.
 ambient_loop() {
-    last=""
     while :; do
-        if out=$(python3 /etc/ha-kiosk/ha-kiosk-ambient.py 2>/dev/null); then
-            set -- $out
-            echo "$1 $2" > "$STATE_DIR/levels.tmp" && mv "$STATE_DIR/levels.tmp" "$STATE_DIR/levels"
-            case "$(cat "$STATE_DIR/state" 2>/dev/null)" in
-                awake) lvl=$1 ;; photos) lvl=$2 ;; *) lvl="" ;;
-            esac
-            [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$(raw_level "$lvl")" ] && raw_level "$lvl" > "$BL/brightness"
-            [ "$1 $2" != "$last" ] && echo "display: smart dim -> awake $1, screensaver $2 ($3 $4 $5)"
-            last="$1 $2"
-        fi
+        python3 /etc/ha-kiosk/ha-kiosk-ambient.py --every "$AMBIENT_SECS" 2>/dev/null | {
+            last=""
+            while read -r awake saver why; do
+                # Written only when it has changed: every write makes the bridge notify the UI and the
+                # MQTT service.
+                if [ "$awake $saver" != "$last" ] || [ ! -s "$STATE_DIR/levels" ]; then
+                    echo "$awake $saver" > "$STATE_DIR/levels.tmp" && mv "$STATE_DIR/levels.tmp" "$STATE_DIR/levels"
+                fi
+                case "$(cat "$STATE_DIR/state" 2>/dev/null)" in
+                    awake) lvl=$awake ;; photos) lvl=$saver ;; *) lvl="" ;;
+                esac
+                [ -n "$lvl" ] && [ "$(cat "$BL/brightness")" != "$(raw_level "$lvl")" ] && raw_level "$lvl" > "$BL/brightness"
+                [ "$awake $saver" != "$last" ] && echo "display: smart dim -> awake $awake, screensaver $saver ($why)"
+                last="$awake $saver"
+            done
+        }
         sleep "$AMBIENT_SECS"
     done
 }
 
 set_state() {  # set_state <awake|dim|photos|asleep>
+    # Waking: set the awake CPU governor first. The steps below are slow at the idle speed, and they
+    # delay the screen lighting after a touch or a movement.
+    [ "$1" = awake ] && set_gov "$CPU_AWAKE_GOV"
     set_gpu "$1"
     case "$1" in
         awake)  lvl=$(levels | cut -d' ' -f1); gov=$CPU_AWAKE_GOV ;;
@@ -183,7 +195,10 @@ set_state() {  # set_state <awake|dim|photos|asleep>
         asleep) lvl=0;            gov=$CPU_SLEEP_GOV ;;
     esac
     set_gov "$gov"
-    # State file first when going dark (so touches are swallowed), last when waking.
+    # State file first when going dark (so touches are swallowed), last when waking. There is no pause
+    # before "awake": the tap that woke the screen was the UI's while the state still said dark, so it
+    # presses nothing. A pause only made the lit screen ignore touches for a second, and a screen
+    # that movement woke has no such tap at all.
     [ "$1" != awake ] && echo "$1" > "$STATE_DIR/state"
     if [ "$lvl" -eq 0 ]; then
         echo 0 > "$BL/brightness"; echo 4 > "$BL/bl_power"
@@ -191,7 +206,7 @@ set_state() {  # set_state <awake|dim|photos|asleep>
         echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null   # undo any blanking (Brilliant's own screen-off)
         echo 0 > "$BL/bl_power"; raw_level "$lvl" > "$BL/brightness"
     fi
-    [ "$1" = awake ] && { sleep 1; echo awake > "$STATE_DIR/state"; }
+    [ "$1" = awake ] && echo awake > "$STATE_DIR/state"
     echo "display: $1 (level $lvl, cpu $gov)"
 }
 
@@ -204,6 +219,9 @@ is_night() {
 
 # Returns 0 if the touchscreen produced an event within $1 seconds. A wake request that is already
 # there skips the wait (not 0; see wake_requested); one that comes during it counts when it ends.
+# $2 names the wait to others in KIOSK_WAIT. "idle" is the wait of a dark or idle screen: whoever knows
+# that a movement has begun, or has asked for a wake, ends that wait at once (nudge_display in
+# ha-kiosk-common.py), so the screen need not stay dark until the two seconds are over.
 # Never put the reader in the background and "wait" for it: the bash on the panels leaves a signal that
 # interrupts "wait" blocked, so only the first wake request would ever arrive. Other builds of the same
 # version (5.1.16) do not, so this only shows on a panel.
@@ -214,7 +232,7 @@ touch_said=
 touched_within() {
     tw_left=$1
     while [ "$WAKE" = 0 ]; do
-        timeout "$tw_left" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
+        KIOSK_WAIT=$2 timeout "$tw_left" head -c "$EVENT_BYTES" "$TOUCH" >/dev/null 2>&1
         case $? in
             0) touch_said=; return 0 ;;
             124|137|143) touch_said=; return 1 ;;      # the time is up (coreutils, busybox)
@@ -231,6 +249,15 @@ touched_within() {
 
 # True once after a wake request. One that came while the screen was changing state is kept until here.
 wake_requested() { [ "$WAKE" = 1 ] && WAKE=0; }
+
+# Returns once the screen has gone unused for $1 seconds. After a touch it rests for TOUCH_REST seconds
+# before it waits for the next one. A finger on the screen sends about a hundred events a second, and
+# each wait is two new processes (timeout and head): restarting the wait after every event started 10 to 20
+# processes a second, just while the screen has the most to draw.
+TOUCH_REST=1
+stay_while_used() {
+    while touched_within "$1" || wake_requested; do sleep "$TOUCH_REST"; done
+}
 
 idle_state() {
     if is_night; then echo asleep
@@ -270,7 +297,7 @@ if [ "$SMART_DIM" = 1 ]; then ambient_loop & AMB_PID=$!; fi
 while true; do
     set_state awake
     if is_night; then hold=$NIGHT_WAKE_SECS; else hold=$IDLE_DIM_SECS; fi
-    while touched_within "$hold" || wake_requested; do :; done        # stay awake while being used
+    stay_while_used "$hold"
     cur=$(idle_state)
     [ "$cur" = photos ] && build_photos             # pick up newly synced photos
     set_state "$cur"
@@ -278,7 +305,7 @@ while true; do
     # Idle: wake on touch or (if allowed) motion; re-check the schedule every ~30 s.
     was_on=0; brilliant_screen_on && was_on=1
     motion_at=$(motion_signal); n=0
-    while ! touched_within 2 && ! wake_requested; do
+    while ! touched_within 2 idle && ! wake_requested; do
         now_on=0; brilliant_screen_on && now_on=1
         now_motion=$(motion_signal)
         if motion_wake_allowed "$cur" && { [ "$now_motion" != "$motion_at" ] ||

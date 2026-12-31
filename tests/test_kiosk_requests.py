@@ -141,6 +141,7 @@ def _panel(run: str, status: int, answer: Any) -> Any:
         f"const given = {json.dumps(given)};{REQUESTS}"
         f"{_functions('Ha.qml', 'answered')} const Ha = {{ answered }}, bridge = '/load';"
         "var wired = true, noLoad = 0, available = true, on = true, level = 1, name = 'Lamp', dims = true;"
+        "var told = {};"
         f"function changed() {{}} {_functions('Panel.qml', '_req')}\n{run}\n"
         "console.log(JSON.stringify([wired, available, log]));"
     )
@@ -173,6 +174,13 @@ def test_without_a_load_the_screen_looks_once_a_minute_after_a_while() -> None:
     run = f"""const seen = []; for (let i = 0; i < 45; i++) {{ seen.push({_interval()}); _req("GET"); }}
         log.length = 0; log.push(...seen);"""
     assert _panel(run, 200, {"load": False}) == [False, False, [3000] * 40 + [60000] * 5]
+
+
+def test_a_bridge_that_is_told_of_the_load_is_asked_once_a_minute() -> None:
+    """The bridge says when the load changed (Panel.kindChanged): the look by the clock is only behind that."""
+    run = f"""const seen = [{_interval()}]; told = {{ load: true }}; seen.push({_interval()});
+        told = {{ load: false }}; seen.push({_interval()}); log.length = 0; log.push(...seen);"""
+    assert _panel(run, 200, {"load": False})[2] == [3000, 60000, 3000]
 
 
 def test_a_load_that_appears_late_after_a_restart_is_used_within_seconds() -> None:

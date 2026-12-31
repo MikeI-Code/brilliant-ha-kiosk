@@ -16,13 +16,7 @@ Tile {
         x: Theme.pad; y: Theme.pad
         width: 56 * Theme.u; height: width; radius: 10 * Theme.u
         color: Theme.track; clip: true
-        Image {
-            anchors.fill: parent
-            source: t.art; asynchronous: true; cache: true
-            sourceSize.width: parent.width; sourceSize.height: parent.height
-            fillMode: Image.PreserveAspectCrop
-            visible: status === Image.Ready
-        }
+        Picture { anchors.fill: parent; keep: true; from: t.art }
         Icon { anchors.centerIn: parent; size: 26; name: "music"; visible: !t.art; color: t.playing ? Theme.blue : Theme.textDim }
     }
     Column {

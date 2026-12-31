@@ -362,7 +362,9 @@ Rectangle {
         };
         x.open("GET", "http://127.0.0.1:8765/ring"); x.send();
     }
-    Timer { interval: 1500; repeat: true; running: true; triggeredOnStart: true; onTriggered: db.pollRing() }
+    // The bridge says when its answer has changed (Panel.kindChanged). Only without that: every 1.5 s.
+    Timer { interval: 1500; repeat: true; running: !Panel.told.security; triggeredOnStart: true; onTriggered: db.pollRing() }
+    Connections { target: Panel; function onKindChanged(kind) { if (kind === "security") db.pollRing(); } }
 
     Connections {
         target: Panel

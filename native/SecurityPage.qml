@@ -10,6 +10,7 @@ import "."
 
 Flickable {
     id: page
+    readonly property real scrolled: Theme.step(contentY, height)     // for Theme.inView
     contentWidth: width
     contentHeight: body.height + 24 * Theme.u
     clip: true
@@ -209,12 +210,21 @@ Flickable {
                 width: parent.width; spacing: Theme.gap
                 Repeater {
                     model: Panel.ringDevices
-                    CameraTile {
-                        width: (body.width - Theme.gap) / 2
-                        entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
-                        name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
-                              ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
-                        icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"
+                    Item {
+                        id: spot
+                        width: (body.width - Theme.gap) / 2; height: cam.height
+                        // As the tiles of the other pages (Page.qml): out of sight a tile is switched
+                        // off, and loads no pictures. This item keeps its place.
+                        readonly property real fromTop: y + parent.y + parent.parent.y + body.y
+                        CameraTile {
+                            id: cam
+                            width: parent.width
+                            visible: Theme.inView(spot.fromTop, height, page.scrolled, page.height)
+                            entity: (Ha.rev, Panel.cameraForName(modelData.name))   // redone after HA restarts
+                            name: modelData.name + (modelData.kind === "doorbell" && modelData.last_press
+                                  ? " · rang " + Qt.formatTime(new Date(modelData.last_press * 1000), "h:mm AP") : "")
+                            icon: modelData.kind === "doorbell" ? "doorbell-video" : "cctv"
+                        }
                     }
                 }
             }

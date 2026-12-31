@@ -28,11 +28,17 @@ def test_nothing_loads_the_favourites_but_a_visible_page() -> None:
 
 def test_a_reconnect_and_another_speaker_ask_for_new_ones() -> None:
     assert "function onStatesLoaded() { page.refresh(); page.wantFavorites(); }" in PAGE
-    assert "onEntityChanged: { refresh(); favorites = []; wantFavorites(); }" in PAGE
+    assert (
+        "onEntityChanged: { refresh(); favWaiting = null; favorites = []; wantFavorites(); }"
+        in PAGE
+    )
 
 
 def test_a_page_that_is_not_on_screen_is_not_visible() -> None:
-    assert "visible: x + width > pages.contentX && x < pages.contentX + pages.width" in MAIN
+    on_screen = "onScreen: x + width > pages.contentX && x < pages.contentX + pages.width"
+    assert f"readonly property bool {on_screen}" in MAIN
+    loader = MAIN[MAIN.index("id: loader") : MAIN.index("ShaderEffectSource {")]
+    assert loader.count("visible: slot.onScreen") == 1  # see also test_kiosk_page_pictures.py
 
 
 def _calls(steps: str) -> dict[str, Any]:
