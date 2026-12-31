@@ -67,15 +67,58 @@ Item {
         return String(domain).toLowerCase() === "lock" && String(service).toLowerCase() !== "lock";
     }
 
-    // ---- Can the states be believed? ----
-    // Qt notices a connection that was cut without a word only much later, and until then "connected"
-    // and the last states stay. Whoever must know (the night, in main.qml) calls ping() every 10 s:
-    // Home Assistant answers at once, and any message from it counts as an answer. Never before the
-    // sign-in is done: it would take the ping for a bad one.
-    property int _silent: 0              // pings since Home Assistant last said something
-    property bool _current: false        // the first states of this connection have come
-    function ping() { if (connected && send({ type: "ping" }) > 0) _silent++; }
-    function live() { return connected && _current && _silent < 6; }
+    // ---- Detecting a lost connection ----
+    // If Home Assistant's host loses power or the network fails, the socket is not closed, and Qt can keep
+    // reporting it as open for many minutes. Any message proves that the connection works. Without one:
+    //  * In the background, checked every 30 s: a ping after 1 minute, a reconnect after 2 minutes.
+    //  * After a service call: a ping after 3 s, "waiting" after 5 s, a reconnect after 20 s. The ping is
+    //    needed because a script can take longer than that to finish.
+    //  * When the screen wakes (checkNow): a ping at once, "waiting" after 2 s, a reconnect after 17 s.
+    // "waiting" shows a banner (main.qml), so a busy Home Assistant has time to reply before we reconnect.
+    property bool waiting: false         // a ping was not answered yet
+    property int _quietChecks: 0         // background checks since the last message
+    property bool _pinged: false         // since the last message, by a service call or a wake
+    property bool current: false         // the initial states of this connection have been received
+    function _received() {
+        _quietChecks = 0; _pinged = false; waiting = false;
+        replyTimer.stop();
+    }
+    function _checkConnection() {
+        _quietChecks++;
+        if (_quietChecks === 3) send({ type: "ping" });
+        else if (_quietChecks === 4) waiting = true;
+        else if (_quietChecks >= 5) _timedOut();
+    }
+    function _expectReply(ms) {
+        replyTimer.interval = ms;
+        replyTimer.restart();
+    }
+    function _noReply() {
+        if (waiting) return _timedOut();
+        if (_pinged) waiting = true;
+        else { _pinged = true; send({ type: "ping" }); }
+        _expectReply(waiting ? 15000 : 2000);
+    }
+    // Is the connection still working? Asked only if no message has arrived for a while.
+    function checkNow() {
+        if (connected && _quietChecks > 0 && !replyTimer.running) _noReply();
+    }
+    function _timedOut() {
+        console.log("ha: no reply, reconnecting");
+        _connectionLost();
+        sock.active = false;
+    }
+    // Resets the state of a connection that was closed, failed, or timed out, and schedules a reconnect.
+    function _connectionLost() {
+        var wasConnected = connected;
+        _received();
+        connected = false; current = false;
+        _pending = {}; _svc = {}; _subs = {};
+        nextGroup.stop();
+        if (status !== "auth_failed") status = downSince || wasConnected ? "reconnecting" : "connecting";
+        if (!downSince) downSince = Date.now();
+        reconnect.restart();
+    }
 
     function get(entityId) {
         _used[entityId] = true;
@@ -129,7 +172,7 @@ Item {
             ids.forEach(function (id) { if (!_seen[id]) delete states[id]; });   // gone meanwhile
             _ring = ({});
             rev++;
-            _current = true;
+            current = true;
             statesLoaded();
             var not = { domains: _soon.slice(), entities: ids };
             _groups = _all ? [] : _later.map(function (g) {
@@ -309,7 +352,10 @@ Item {
         if (cb) msg.return_response = true;
         var id = send(msg, cb);
         if (id < 0) callFailed(-1, "Couldn't do that: Not connected to Home Assistant");
-        else _svc[id] = { call: domain + "." + service, target: msg.target, data: data, say: sayOnFail || "" };
+        else {
+            _svc[id] = { call: domain + "." + service, target: msg.target, data: data, say: sayOnFail || "" };
+            if (!replyTimer.running) _expectReply(3000);
+        }
         return id;
     }
 
@@ -351,11 +397,10 @@ Item {
     }
 
     function _handle(m) {
-        _silent = 0;
+        _received();
         if (m.type === "auth_required") {
             sock.sendTextMessage(JSON.stringify({ type: "auth", access_token: token }));
         } else if (m.type === "auth_ok") {
-            _current = false;            // the states are still those of the last connection
             connected = true; status = "connected"; downSince = 0;
             console.log("ha: connected, HA " + m.ha_version);
             // Waiting messages may come together, as a list (sock below).
@@ -394,15 +439,12 @@ Item {
             if (status === WebSocket.Error || status === WebSocket.Closed) {
                 if (ha.connected || status === WebSocket.Error)
                     console.log("ha: socket " + (status === WebSocket.Error ? "error: " + errorString : "closed"));
-                ha.connected = false;
-                ha._pending = {}; ha._svc = {}; ha._subs = {};
-                nextGroup.stop();
-                if (ha.status !== "auth_failed") ha.status = ha.downSince ? "reconnecting" : "connecting";
-                if (!ha.downSince) ha.downSince = Date.now();
-                reconnect.restart();
+                ha._connectionLost();
             }
         }
     }
+    Timer { interval: 30000; running: ha.connected; repeat: true; onTriggered: ha._checkConnection() }
+    Timer { id: replyTimer; onTriggered: ha._noReply() }
     Timer { id: nextGroup; interval: 4000; onTriggered: ha._next() }
     Timer { id: reconnect; interval: 5000; onTriggered: { sock.active = false; sock.active = true; } }
 }

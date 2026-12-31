@@ -27,6 +27,14 @@ FUNCTIONS = (
     "_subscribe",
     "_take",
     "_handle",
+    "_received",
+    "_checkConnection",
+    "_expectReply",
+    "_noReply",
+    "checkNow",
+    "_timedOut",
+    "callService",
+    "_connectionLost",
 )
 HOUSE = r"""
 var WebSocket = { Open: 1 }, sock = { status: 1, sendTextMessage: function (t) { out.push(JSON.parse(t)); } };
@@ -34,7 +42,10 @@ var out = [], told = [], loads = 0, all = 0, state = "RUNNING", refuse = false, 
 var connected = false, status = "", downSince = 0, token = "t", rev = 0, states = {};
 var _nextId = 1, _pending = {}, _svc = {}, _ring = {};
 var _used = {}, _asked = {}, _seen = {}, _subs = {}, _groups = [], _all = false, _starting = false, loaded = false;
-var _silent = 0, _current = false;
+var _quietChecks = 0, current = false, reconnects = 0, reconnect = { restart: function () { reconnects++; } };
+var waiting = false, _pinged = false, unlockPin = false;
+var replyTimer = { running: false, interval: 0, left: 0, stop: function () { replyTimer.running = false; },
+                   restart: function () { replyTimer.running = true; replyTimer.left = replyTimer.interval; } };
 var nextGroup = { interval: 0, restart: function () { due = nextGroup.interval; }, stop: function () { due = 0; } };
 console.log = function () {};
 function entityUpdated(id) { told.push(id); }
@@ -42,6 +53,7 @@ function statesLoaded() { loads++; }
 function allLoaded() { all++; }
 function lovelaceUpdated() {}
 function callFailed() {}
+function callDone() {}
 var house = {}, asked = [];
 ["light.hall", "light.den", "sun.sun", "camera.door", "cover.garage", "event.door_ding", "sensor.door_info",
  "sensor.attic", "sensor.wind", "sensor.7up", "switch.fan", "switch.pump", "number.level", "text.name",
@@ -222,9 +234,147 @@ def test_a_refused_filter_leaves_nothing_out() -> None:
 def test_messages_may_come_as_a_list_and_a_lost_connection_ends_the_groups() -> None:
     assert "coalesce_messages: 1" in _functions("Ha.qml", "_handle")
     assert "if (Array.isArray(m)) m.forEach(ha._handle); else ha._handle(m);" in HA_QML
-    lost = HA_QML[HA_QML.index("ha._pending = {}") : HA_QML.index("reconnect.restart();")]
-    assert "ha._subs = {};" in lost
-    assert "nextGroup.stop();" in lost
+    closed = HA_QML[HA_QML.index("onStatusChanged: {") :]
+    assert "ha._connectionLost();" in closed[: closed.index("Timer {")]
+    got = _panel("""connect();
+        const before = [due > 0, Object.keys(_subs).length];
+        _connectionLost();
+        return [before, due, Object.keys(_subs).length, connected, current, status, reconnects];""")
+    assert got == [[True, 1], 0, 0, False, False, "reconnecting", 1]
+
+
+# look(n): n checks, 30 s apart. Returns what each one sent, or "down" once disconnected.
+LOOKS = """
+function look(n) {
+  const seen = [];
+  for (let i = 0; i < n; i++) {
+    out = []; _checkConnection();
+    seen.push(out.map((m) => m.type).join() || (connected ? "" : "down"));
+  }
+  return seen;
+}
+sock.active = true;
+"""
+
+
+def test_a_lost_connection_gets_one_ping_and_is_then_closed() -> None:
+    """The socket never reports being closed: a ping after 1 minute, a reconnect after 2."""
+    got = _panel(f"""{LOOKS} connect(); rest(); downSince = 0;
+        return [current, look(5), current, status, sock.active, reconnects, downSince > 0];""")
+    assert got == [True, ["", "", "ping", "", "down"], False, "reconnecting", False, 1, True]
+    timer = "Timer { interval: 30000; running: ha.connected; repeat: true; onTriggered: ha._checkConnection() }"
+    assert timer in HA_QML
+
+
+# seconds(n): n seconds pass. Returns [second, event] for each ping, and for each change of the banner.
+SECONDS = """
+function banner() { return !connected ? "disconnected" : waiting ? "waiting" : ""; }
+function seconds(n) {
+  const seen = [];
+  for (let s = 1; s <= n; s++) {
+    const before = banner();
+    out = [];
+    if (replyTimer.running && (replyTimer.left -= 1000) <= 0) { replyTimer.running = false; _noReply(); }
+    out.forEach((m) => seen.push([s, m.type]));
+    if (banner() !== before) seen.push([s, banner()]);
+  }
+  return seen;
+}
+sock.active = true;
+"""
+
+
+def test_a_tap_without_a_reply_shows_waiting_and_then_disconnected() -> None:
+    got = _panel(f"""{SECONDS} connect(); rest();
+        callService("light", "toggle", null, "light.den");
+        const first = seconds(2);
+        callService("light", "toggle", null, "light.den");  // does not start the wait again
+        return [first, seconds(30), sock.active, reconnects];""")
+    assert got == [[], [[1, "ping"], [3, "waiting"], [18, "disconnected"]], False, 1]
+
+
+def test_the_banner_goes_away_when_a_busy_home_assistant_replies() -> None:
+    got = _panel(f"""{SECONDS} connect(); rest();
+        callService("light", "toggle", null, "light.den");
+        const seen = seconds(15);
+        _handle({{ id: 1, type: "pong" }});
+        return [seen, banner(), seconds(60), connected];""")
+    assert got == [[[3, "ping"], [5, "waiting"]], "", [], True]
+
+
+def test_a_slow_script_is_no_lost_connection() -> None:
+    """The script itself has not finished, but the ping is answered."""
+    got = _panel(f"""{SECONDS} connect(); rest();
+        callService("script", "good_night");
+        const seen = seconds(3);
+        _handle({{ id: 1, type: "pong" }});
+        return [seen, seconds(60), connected];""")
+    assert got == [[[3, "ping"]], [], True]
+
+
+def test_a_tap_that_is_answered_sends_no_ping() -> None:
+    got = _panel(f"""{SECONDS} connect(); rest();
+        const id = callService("light", "toggle", null, "light.den");
+        _handle({{ id: id, type: "result", success: true, result: null }});
+        return seconds(60);""")
+    assert got == []
+
+
+def test_waking_the_screen_checks_a_quiet_connection() -> None:
+    got = _panel(f"""{SECONDS} connect(); rest();
+        out = []; checkNow();
+        const active = out.length;
+        _checkConnection();  // 30 s without a message
+        out = []; checkNow(); checkNow();
+        const quiet = out.map((m) => m.type);
+        const seen = seconds(30);
+        out = []; checkNow();  // nothing to check while disconnected
+        return [active, quiet, seen, out.length];""")
+    assert got == [0, ["ping"], [[2, "waiting"], [17, "disconnected"]], 0]
+    main = (NATIVE / "main.qml").read_text(encoding="utf-8")
+    assert '_prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }' in main
+
+
+def test_the_banner_says_waiting_in_the_background_too() -> None:
+    got = _panel(f"""{SECONDS} connect(); rest();
+        const seen = [];
+        for (let i = 0; i < 5; i++) {{ _checkConnection(); seen.push(banner()); }}
+        return seen;""")
+    assert got == ["", "", "", "waiting", "disconnected"]
+    main = (NATIVE / "main.qml").read_text(encoding="utf-8")
+    assert 'if (Ha.connected) return "Waiting for Home Assistant to respond";' in main
+    assert "visible: (!Ha.connected || Ha.waiting) &&" in main
+
+
+def test_a_quiet_connection_stays_open_when_the_ping_is_answered() -> None:
+    got = _panel(f"""{LOOKS} connect(); rest();
+        const seen = [];
+        for (let i = 0; i < 20; i++) {{ seen.push(look(3).join()); _handle({{ id: 1, type: "pong" }}); }}
+        return [Array.from(new Set(seen)), connected, reconnects];""")
+    assert got == [[",,ping"], True, 0]
+
+
+def test_no_ping_is_sent_while_messages_arrive() -> None:
+    got = _panel(f"""{LOOKS} connect(); rest();
+        const seen = [];
+        for (let i = 0; i < 20; i++) {{
+          seen.push(look(2).join());
+          change({{ c: {{ "light.den": {{ "+": {{ s: "off" }} }} }} }});
+        }}
+        return [Array.from(new Set(seen)), connected, reconnects];""")
+    assert got == [[","], True, 0]
+
+
+def test_current_is_false_until_the_new_states_are_received() -> None:
+    """After a reconnect, the states of the previous connection are still in memory."""
+    got = _panel("""connect(); rest(); _connectionLost();
+        const seen = [current, !!states["light.den"]];
+        statesLoaded = function () { seen.push(current); };
+        _handle({ type: "auth_ok", ha_version: "1" });
+        seen.push(connected, current, !!states["light.den"]);
+        answer();
+        return seen;""")
+    assert got == [False, True, True, False, True, True]
 
 
 def test_what_is_used_without_being_on_a_dashboard_is_asked_for_too() -> None:

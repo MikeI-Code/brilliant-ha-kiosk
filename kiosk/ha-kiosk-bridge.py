@@ -571,8 +571,8 @@ class Night:
     other one. The answer to a heartbeat tells the UI which entity that is, so a new choice needs
     no restart. "on" and "off" go to FILE with the time, where ha-kiosk-display.sh sees them. It
     believes them for NIGHT_STALE seconds, so a restart of Home Assistant does not switch the
-    screen, and then goes by its clock. Any other answer leaves the file as it is. The UI says no
-    state while Home Assistant does not answer it, also when the connection still looks open.
+    screen, and then goes by its clock. Any other answer leaves the file as it is. The UI sends no
+    state while it is disconnected. It detects a lost connection itself (see Ha.qml).
 
     What is new is passed on at once: "night" in Changes, for the sensor "Night decided by", and the
     idle wait of ha-kiosk-display.sh is ended (nudge_display), so that it sees the file now.
@@ -585,7 +585,7 @@ class Night:
         self.entity = ""
         self.state = ""                 # what the UI said last; None: no such entity, "": no answer
         self.word, self.at = "", 0      # what is in FILE
-        self.order = [0, 0]             # the UI's last heartbeat: which start of the UI, its number
+        self.order = [0, 0]             # of the last heartbeat: [start of the UI, sequence number]
         self.failed = False
 
     def settings(self):
@@ -614,16 +614,16 @@ class Night:
             return "", 0
 
     def _late(self, order):
-        """Was a newer heartbeat of the same UI here first? Each has a thread of its own."""
+        """True if a newer heartbeat was already handled: each one runs in its own thread."""
         if not (isinstance(order, list) and len(order) == 2 and all(type(n) is int for n in order)):
-            return False                # a UI that does not number them
+            return False                # an older UI sends no sequence number
         if order[0] == self.order[0] and order[1] < self.order[1]:
             return True
         self.order = order
         return False
 
     def heard(self, said, order=None):
-        """The UI's word: {"entity", "state"}, or None while Home Assistant does not answer it."""
+        """The UI's word: {"entity", "state"}, or None while it has no connection."""
         with self.lock:
             if self._late(order):
                 return

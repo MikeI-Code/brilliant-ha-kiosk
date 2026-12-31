@@ -913,8 +913,11 @@ radio, ...). A **Source** row appears for players with inputs (Wi-Fi, Bluetooth,
 the grouping row only appears for players whose integration supports grouping. Buttons the
 player does not support are hidden.
 
-**Connection**: if the panel loses Home Assistant it shows a red *Connecting to Home Assistant…*
-banner and reconnects on its own every few seconds. The wired light still works locally. After
+**Connection**: if the panel loses Home Assistant it shows a red *Reconnecting to Home Assistant*
+banner and reconnects on its own every few seconds. If Home Assistant does not reply, a yellow
+*Waiting for Home Assistant to respond* banner comes first: about 5 seconds after a tap, or 2 seconds
+after the screen wakes. Without a reply, the red banner follows about 15 seconds later. While nobody uses
+the panel, it takes about 2 minutes to detect this. The wired light still works locally. After
 connecting, a panel first loads what its screens show, and the rest over about a minute. If Home
 Assistant is still starting, the rest waits until it has started.
 
@@ -1066,8 +1069,8 @@ The **`ha-kiosk-display`** service owns the screen:
     for 10 minutes, so a restart of Home Assistant doesn't switch the screen. After that, and at once
     when the entity doesn't exist or was never `on` or `off`, `SLEEP_START` and `SLEEP_END` decide
     until the entity answers again. So set those two as well. **Night decided by** says what counts now.
-  * If the network fails without closing the panel's connection, the panel notices within a minute, and
-    the 10 minutes start then.
+  * If Home Assistant's computer loses power or the network fails, the panel detects it after about 2 minutes.
+    The 10 minutes start then.
   * This needs the native UI. With `KIOSK_MODE=web` the clock always decides.
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
   screensaver or night, the panel returns to the Home tab.

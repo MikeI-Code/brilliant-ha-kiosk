@@ -348,13 +348,22 @@ HA connection state is; it does not say that a frame was rendered.
 **Night by an entity.** The reply to a heartbeat is `{"ok": true, "night": "<entity id>"}`: `NIGHT_ENTITY`
 while `NIGHT_SOURCE=entity`, else empty. The UI follows that entity over its own connection to Home
 Assistant (`subscribe_entities`) and adds `"night": {"entity": "<id>", "state": "<state>"}` to the heartbeat
-(`state` is null for an entity Home Assistant does not have). With each of these heartbeats it sends Home
-Assistant a `ping`, and it leaves `night` out while it is not connected, until the states of a new connection
-have come, and once 6 pings (about a minute) went by without any message from Home Assistant. `"order":
-[<start of the UI, ms>, <number>]` numbers the heartbeats, and the bridge ignores the `night` of one that a newer
-one has overtaken. A change of the entity sends a heartbeat at once. The bridge writes `on` and `off` to
-`/run/ha-kiosk-shadow/night`, which `ha-kiosk-display.sh` reads every 2 s while the screen is idle, and at once
-when the answer is new (the bridge ends its wait). Nothing asks Home Assistant for the state on a timer.
+(`state` is null for an entity Home Assistant does not have). It omits `night` while it is disconnected,
+and after a reconnect until the new states have been received. `"order": [<start time of the UI, ms>, <sequence
+number>]` lets the bridge ignore the `night` of a heartbeat that it handles after a newer one. A change of the
+entity sends a heartbeat at once. The bridge writes `on` and `off` to `/run/ha-kiosk-shadow/night`, which
+`ha-kiosk-display.sh` reads every 2 s while the screen is idle, and at once when the answer is new (the
+bridge ends its wait). The state is never requested on a timer.
+
+**Lost connection.** Any message on the WebSocket proves that the connection works. Without one, the UI sends a
+`ping`, shows "Waiting for Home Assistant to respond", and then closes the socket, sets `ha` to `reconnecting`,
+and tries to connect every 5 s. The times depend on what started the check:
+
+| Started by | `ping` | "Waiting" banner | Reconnect |
+|---|---|---|---|
+| No message, checked every 30 s | 1 to 1.5 min | 1.5 to 2 min | 2 to 2.5 min |
+| A service call without a reply | 3 s | 5 s | 20 s |
+| The screen wakes after at least one check without a message | at once | 2 s | 17 s |
 
 There is no transaction log and no boot-time recovery: an interruption during activation leaves
 `state=activating`, which `status` reports as `failed`; re-running `install` or `reapply` is safe.
