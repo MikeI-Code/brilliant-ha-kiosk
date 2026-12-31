@@ -167,19 +167,22 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
 #            nearest the number that is set; "stock_art": where it is not set, what the setting's
 #            old name STOCK_ART says (OLD_STOCK_ART)
+#   names    what Home Assistant calls the options of a select, one for each, where the words of the
+#            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
 #            attribute "explanation" (setting_config)
 Setting = namedtuple(
-    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says",
-    defaults=("", 0, 0, "", (), "", "", "", "", ""))
+    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says names",
+    defaults=("", 0, 0, "", (), "", "", "", "", "", ()))
 
 
 def _number(key, var, name, icon, low, high, default, unit, restart, reader="", says=""):
     return Setting(key, var, "number", name, icon, restart, str(default), low, high, unit, reader=reader, says=says)
 
 
-def _select(key, var, name, icon, options, default, restart, reader="", says=""):
-    return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says)
+def _select(key, var, name, icon, options, default, restart, reader="", says="", names=()):
+    return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says,
+                   names=names)
 
 
 def _switch(key, var, name, icon, restart, default="0", lock="", reader="", says=""):
@@ -198,7 +201,7 @@ SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
             default="1",
-            says=("On: a clock and other information atop a photo slideshow or a color. Off: the screen "
+            says=("On: a clock and other widgets atop a photo slideshow or a color. Off: the screen "
                   "only dims, to Dimmed brightness.")),
     _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
             default="1",
@@ -279,23 +282,25 @@ SETTINGS = (
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
             says=("Shows the current weather on the screensaver, over the photos or the color.")),
-    # What fills the screen behind the clock and weather. Screensaver.qml reads it when the screensaver
+    # The screensaver background, behind the widgets (clock, weather). Screensaver.qml reads it when the screensaver
     # starts, and in it when a settings file is written.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color"), "photos", (),
-            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
-                  "photos. color: the Screensaver color.")),
+            says=("What fills the screen behind the widgets. Still Photos: pictures that do not move, chosen "
+                  "in Screensaver photos. Still Color/Gradient: one color, or a gradient that does not move, chosen in "
+                  "Screensaver color."),
+            names=("Still Photos", "Still Color/Gradient")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
-            says=("Used when Screensaver background is photos. fallback: your photos, or the built-in pictures if "
+            says=("Used when Screensaver background is Still Photos. fallback: your photos, or the built-in pictures if "
                   "you have none. only_mine: only your photos. mix: both. only_stock: only the built-in pictures.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
     # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
     # when the screensaver starts, and in it when a settings file is written.
     _text("screensaver_color", "SCREENSAVER_COLOR", "Screensaver color", "mdi:palette",
           r"[Tt]heme|#[0-9A-Fa-f]{6}(( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3})?", 5, 35, "#000000", "not_a_color", (),
-          says=("Used when Screensaver background is color: a color such as #1b2a41, a gradient of two to four colors and its "
+          says=("For the background Still Color/Gradient: a color such as #1b2a41, a gradient of two to four colors and its "
                 "direction in degrees, such as #1b2a41 #5b7fa6 180 (180: top to bottom, 90: left to right), "
                 "or theme: the background of the panel's screens.")),
     # How long this service's Motion sensor stays on: it takes the new value at once.
@@ -393,7 +398,11 @@ def setting_config(s, base):
         if s.unit:
             cfg["unit_of_measurement"] = s.unit
     elif s.kind == "select":
-        cfg["options"] = list(s.options)
+        cfg["options"] = list(s.names or s.options)
+        if s.names:
+            pairs = list(zip(s.options, s.names))
+            cfg["value_template"] = "{{ %s.get(value, value) }}" % json.dumps(dict(pairs))
+            cfg["command_template"] = "{{ %s.get(value, value) }}" % json.dumps({n: o for o, n in pairs})
     elif s.kind == "text":
         cfg.update({"mode": "text", "min": s.low, "max": s.high, "pattern": s.pattern})
     if s.kind == "switch":          # besides its state: what is stored, and what keeps it off (switch_said)

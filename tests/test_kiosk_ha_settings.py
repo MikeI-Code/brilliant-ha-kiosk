@@ -338,7 +338,7 @@ def test_every_setting_is_offered_on_the_panels_device(
             assert (config["min"], config["max"], config["step"]) == (s.low, s.high, 1)
             assert config.get("unit_of_measurement", "") == s.unit
         if s.kind == "select":
-            assert config["options"] == list(s.options)
+            assert config["options"] == list(s.names or s.options)
         if s.kind == "text":
             assert (config["mode"], config["min"], config["max"]) == ("text", s.low, s.high)
             assert config["pattern"] == s.pattern

@@ -1,4 +1,4 @@
-"""What the screensaver shows (``SCREENSAVER_BACKGROUND``): photos, and which (``SCREENSAVER_PHOTOS``),
+"""The screensaver background (``SCREENSAVER_BACKGROUND``): photos, and which (``SCREENSAVER_PHOTOS``),
 or a color (``SCREENSAVER_COLOR``).
 
 Three programs take part: ha-kiosk-display.sh lists the photos, whatever the background is,
@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jinja2 import Environment
 
 from tests.test_kiosk_ha_settings import (
     DISPLAY,
@@ -523,6 +524,29 @@ def test_a_background_that_is_none_is_refused(panel: Any, payload: str) -> None:
     _send(panel, "screensaver_background", payload)
     assert _change(panel) == ("refused", "screensaver_background", "not_an_option")
     assert _overrides(panel) == {}
+
+
+def test_home_assistant_says_what_is_still_and_the_topics_keep_the_words(panel: Any) -> None:  # noqa: F811
+    """The dropdown has names of its own; what goes over MQTT and into the files does not change."""
+    line = panel.mod.SETTING_BY_KEY["screensaver_background"]
+    config = panel.mod.setting_config(line, "base")
+    names = {"photos": "Still Photos", "color": "Still Color/Gradient"}
+    assert dict(zip(line.options, line.names, strict=True)) == names
+    assert config["options"] == list(names.values())
+
+    def said(template: str, value: str) -> str:
+        return Environment(autoescape=True).from_string(config[template]).render(value=value)
+
+    for word, name in names.items():
+        assert said("value_template", word) == name
+        assert said("command_template", name) == word
+        assert said("command_template", word) == word
+        assert f"{name}:" in line.says
+    # A select without names is announced as before.
+    other = panel.mod.setting_config(panel.mod.SETTING_BY_KEY["screensaver_photos"], "base")
+    assert other["options"] == ["fallback", "only_mine", "mix", "only_stock"]
+    assert "value_template" not in other
+    assert "command_template" not in other
 
 
 def test_a_color_from_home_assistant_is_written_and_restarts_nothing(panel: Any) -> None:  # noqa: F811
