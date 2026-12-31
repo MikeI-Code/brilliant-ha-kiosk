@@ -56,6 +56,7 @@ KNOWN_KEYS = frozenset(
         "PHOTO_DIRS",
         "STOCK_ART",
         "SCREENSAVER_BACKGROUND",
+        "SCREENSAVER_PHOTOS",
         "SCREENSAVER_COLOR",
         "TZ",
         "TZ_LOCAL",

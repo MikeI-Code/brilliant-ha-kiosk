@@ -11,8 +11,9 @@
   `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
   wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
 - `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
-- `SCREENSAVER_BACKGROUND` is accepted: what the screensaver shows. It replaces `STOCK_ART`, which stays accepted
-  and counts on the panel while `SCREENSAVER_BACKGROUND` is not set.
+- `SCREENSAVER_BACKGROUND` is accepted: what the screensaver shows, `photos` or `color`.
+- `SCREENSAVER_PHOTOS` is accepted: which photos. It replaces `STOCK_ART`, which stays accepted and counts on
+  the panel while `SCREENSAVER_PHOTOS` is not set.
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `SCREENSAVER_BACKGROUND=color`, or `theme`.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.

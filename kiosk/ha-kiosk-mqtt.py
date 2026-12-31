@@ -191,7 +191,7 @@ def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, s
                    pattern=pattern, refusal=refusal, says=says)
 
 
-# STOCK_ART, the old name of SCREENSAVER_BACKGROUND, and what its values are called now (ha-kiosk-display.sh).
+# STOCK_ART, the old name of SCREENSAVER_PHOTOS, and what its values are called now (ha-kiosk-display.sh).
 OLD_STOCK_ART = {"fallback": "fallback", "mix": "mix", "off": "only_mine"}
 SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
 SETTINGS = (
@@ -279,12 +279,17 @@ SETTINGS = (
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
             says=("Shows the current weather on the screensaver, over the photos or the color.")),
-    # What the screensaver shows. ha-kiosk-display.sh lists the photos for it when it starts.
+    # What fills the screen behind the clock and weather. Screensaver.qml reads it when the screensaver
+    # starts, and in it when a settings file is written.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("fallback", "only_mine", "mix", "only_stock", "color"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
-            says=("What the screensaver shows. fallback: your photos, or the built-in pictures if you have none. "
-                  "only_mine: only your photos. mix: both. only_stock: only the built-in pictures. "
-                  "color: the Screensaver color, no photos.")),
+            ("photos", "color"), "photos", (),
+            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
+                  "photos. color: the Screensaver color.")),
+    # Which photos. ha-kiosk-display.sh lists them when it starts.
+    _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
+            ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
+            says=("Used when Screensaver background is photos. fallback: your photos, or the built-in pictures if "
+                  "you have none. only_mine: only your photos. mix: both. only_stock: only the built-in pictures.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
     # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
     # when the screensaver starts, and in it when a settings file is written.

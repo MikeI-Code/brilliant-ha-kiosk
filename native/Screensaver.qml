@@ -1,8 +1,8 @@
 // Photo screensaver: crossfading slideshow of the panel's photos with a clock and current weather.
 // Weather comes from the layout's weather entity; SCREENSAVER_WEATHER=0 in kiosk.env hides it.
 // Playlist: /run/ha-kiosk-display/photos.txt (written by ha-kiosk-display.sh).
-// SCREENSAVER_BACKGROUND=color: the color or gradient of SCREENSAVER_COLOR instead of photos, black
-// unless set.
+// SCREENSAVER_BACKGROUND: photos (default), or color: the color or gradient of SCREENSAVER_COLOR
+// instead, black unless set. The playlist is there either way.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
 import QtQuick 2.15
 import "."
@@ -25,6 +25,7 @@ Rectangle {
     property var colors: []
     property int angle: 180
     property var refused: null           // the SCREENSAVER_COLOR that was last reported as no color
+    property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     readonly property bool plain: colors.length > 0
     readonly property string inkLeft: plain ? inkAt(0.2, 0.88) : "#ffffff"     // of the clock
     readonly property string inkRight: plain ? inkAt(0.8, 0.88) : "#ffffff"    // of the weather
@@ -74,7 +75,8 @@ Rectangle {
     // SCREENSAVER_BACKGROUND and SCREENSAVER_COLOR, from overrides.env first. A setting's whole value counts, with
     // its spaces, less one pair of quotes around it, and the last line of a file, as everywhere.
     // "theme" is the background of the kiosk's own screens: the theme's, gradient and all, where there
-    // are themes (Theme.style). Anything that is no color or gradient is black, and the log says so once.
+    // are themes (Theme.style). Anything that is no color or gradient is black, any other background is
+    // photos, and the log says so once.
     function readColor() {
         var files = [Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env")];
         function setting(key) {
@@ -86,7 +88,13 @@ Rectangle {
             return null;
         }
         var parts = [], to = 180, one = "#[0-9a-f]{6}";
-        if (/^color( |$)/.test(setting("SCREENSAVER_BACKGROUND") || "")) {
+        var kind = (setting("SCREENSAVER_BACKGROUND") || "photos").split(" ")[0];
+        if (kind === "photos" || kind === "color") unknown = null;
+        else if (kind !== unknown) {
+            console.log("screensaver: SCREENSAVER_BACKGROUND is not photos or color, showing photos: " + kind.slice(0, 40));
+            unknown = kind;
+        }
+        if (kind === "color") {
             var text = setting("SCREENSAVER_COLOR");
             if (text === null) text = "#000000";
             if (/^[Tt]heme$/.test(text)) text = themeColor();
@@ -107,7 +115,13 @@ Rectangle {
     }
     // main.qml may take a new theme from the settings files after readColor() has looked at them.
     readonly property string themed: themeColor()
-    onThemedChanged: if (active && plain) readColor()
+    onThemedChanged: if (active && plain) readAgain()
+    // While the screensaver shows: the color as it is now, and the photos if they come or go with it.
+    function readAgain() {
+        var was = plain;
+        readColor();
+        if (plain !== was) start();
+    }
     // Black or white, whichever is easier to read on the color at this place (0 to 1, from the top left).
     function inkAt(x, y) {
         var a = angle * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
@@ -138,10 +152,14 @@ Rectangle {
         showWeather = weather !== null ? !/^(0|off|false|no)$/i.test(weather)
                                        : !/^SCREENSAVER_WEATHER=["']?(0|off|false|no)\b/mi.test(env);
         readColor();
+    }
+    function start() {
         var list = plain ? [] : Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
                      .map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
         photos = shuffle(list); pos = 0;
         console.log("screensaver: " + (plain ? "a color instead of photos" : photos.length + " photos, " + photoSecs + "s each"));
+        imgA.source = ""; imgB.source = ""; frontIsA = false;
+        advance();
     }
     // Load the next photo into the hidden image; it fades in once decoded.
     function advance() {
@@ -157,7 +175,7 @@ Rectangle {
     }
 
     onActiveChanged: {
-        if (active) { load(); loadWeather(); imgA.source = ""; imgB.source = ""; frontIsA = false; advance(); }
+        if (active) { load(); loadWeather(); start(); }
         else { imgA.source = ""; imgB.source = ""; }   // free the decoded images
     }
 
@@ -223,11 +241,12 @@ Rectangle {
     Timer { interval: ss.photoSecs * 1000; running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance() }
     Minute { id: minute; running: ss.active }
     Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
-    // A color being chosen in Home Assistant is seen on the panel meanwhile: it is read again when the
-    // bridge says that a settings file was written (Panel.kindChanged), and only without that every 5 s.
+    // A background or color being chosen in Home Assistant is seen on the panel meanwhile: both are read
+    // again when the bridge says that a settings file was written (Panel.kindChanged), and only without
+    // that every 5 s.
     Connections {
         target: Panel
-        function onKindChanged(kind) { if (kind === "settings" && ss.active && ss.plain) ss.readColor(); }
+        function onKindChanged(kind) { if (kind === "settings" && ss.active) ss.readAgain(); }
     }
-    Timer { interval: 5000; running: ss.active && ss.plain && !Panel.told.settings; repeat: true; onTriggered: ss.readColor() }
+    Timer { interval: 5000; running: ss.active && !Panel.told.settings; repeat: true; onTriggered: ss.readAgain() }
 }

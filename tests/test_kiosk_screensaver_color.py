@@ -1,9 +1,10 @@
-"""What the screensaver shows (``SCREENSAVER_BACKGROUND``), and its color (``SCREENSAVER_COLOR``).
+"""What the screensaver shows (``SCREENSAVER_BACKGROUND``): photos, and which (``SCREENSAVER_PHOTOS``),
+or a color (``SCREENSAVER_COLOR``).
 
-Three programs take part: ha-kiosk-display.sh lists the photos (none for a color), Screensaver.qml
-reads the color and draws it, and ha-kiosk-mqtt.py offers both settings to Home Assistant. Each is
-tested with what a panel that already runs the kiosk may have in ``STOCK_ART``, the old name of
-SCREENSAVER_BACKGROUND: it keeps its meaning, and counts only where the new name is not set.
+Three programs take part: ha-kiosk-display.sh lists the photos, whatever the background is,
+Screensaver.qml chooses between them and the color, and ha-kiosk-mqtt.py offers the settings to Home
+Assistant. Each is tested with what a panel that already runs the kiosk may have in ``STOCK_ART``, the
+old name of SCREENSAVER_PHOTOS: it keeps its meaning, and counts only where the new name is not set.
 """
 
 from __future__ import annotations
@@ -37,10 +38,10 @@ OLD = ["", "fallback", "mix", "off", "Mix", "none", "only", "color"]
 
 
 def _listed(
-    tmp_path: Path, background: str | None, *, photos: bool, old: str | None = None
+    tmp_path: Path, choice: str | None, *, photos: bool, old: str | None = None, more: str = ""
 ) -> tuple[set[str], str]:
-    """The pictures ``build_photos`` lists for one SCREENSAVER_BACKGROUND and one STOCK_ART
-    (None: not set), and what the service logs."""
+    """The pictures ``build_photos`` lists for one SCREENSAVER_PHOTOS and one STOCK_ART
+    (None: not set), and what the service logs. ``more``: other settings."""
     stock = tmp_path / "stock" / "nature"
     stock.mkdir(parents=True, exist_ok=True)
     own = tmp_path / "own"
@@ -54,7 +55,7 @@ def _listed(
     script = (ROOT / "kiosk" / "ha-kiosk-display.sh").read_text(encoding="utf-8")
     # The lines that settle the choice when the service starts.
     start = re.search(
-        r"^if \[ -z \"\$SCREENSAVER_BACKGROUND\" \]; then\n.*?^fi\ncase .*?^esac$",
+        r"^if \[ -z \"\$SCREENSAVER_PHOTOS\" \]; then\n.*?^fi\ncase .*?^esac$",
         script,
         re.M | re.S,
     )
@@ -62,7 +63,8 @@ def _listed(
     said = _sh(
         f"STATE_DIR='{tmp_path}' PHOTO_DIRS='' OWN_PHOTO_DIRS='{own}'"
         f" BRILLIANT_PHOTO_DIRS='{tmp_path}/none' STOCK_DIR='{tmp_path}/stock' STOCK_LIBS=nature\n"
-        + (f"SCREENSAVER_BACKGROUND='{background}'\n" if background is not None else "")
+        + more
+        + (f"SCREENSAVER_PHOTOS='{choice}'\n" if choice is not None else "")
         + (f"STOCK_ART='{old}'\n" if old is not None else "")
         + start.group()
         + "\n"
@@ -77,7 +79,7 @@ def _listed(
 
 
 @pytest.mark.parametrize(
-    ("background", "with_photos", "without"),
+    ("choice", "with_photos", "without"),
     [
         (None, {"mine"}, {"stock"}),
         ("", {"mine"}, {"stock"}),
@@ -85,16 +87,16 @@ def _listed(
         ("only_mine", {"mine"}, set()),
         ("mix", {"mine", "stock"}, {"stock"}),
         ("only_stock", {"stock"}, {"stock"}),
-        ("color", set(), set()),
         ("Mix", {"mine"}, {"stock"}),  # anything unknown is fallback
         ("off", {"mine"}, {"stock"}),  # a value of the old name only
+        ("color", {"mine"}, {"stock"}),  # a background, not a choice of photos
     ],
 )
-def test_what_each_background_lists(
-    tmp_path: Path, background: str | None, with_photos: set[str], without: set[str]
+def test_what_each_choice_of_photos_lists(
+    tmp_path: Path, choice: str | None, with_photos: set[str], without: set[str]
 ) -> None:
-    assert _listed(tmp_path, background, photos=True)[0] == with_photos
-    assert _listed(tmp_path, background, photos=False)[0] == without
+    assert _listed(tmp_path, choice, photos=True)[0] == with_photos
+    assert _listed(tmp_path, choice, photos=False)[0] == without
 
 
 @pytest.mark.parametrize(
@@ -121,33 +123,42 @@ def test_a_panel_with_the_old_name_shows_what_it_always_did(
 def test_the_new_name_wins_over_the_old_one_and_the_log_says_so(tmp_path: Path) -> None:
     listed, said = _listed(tmp_path, "only_stock", photos=True, old="off")
     assert listed == {"stock"}
-    assert "STOCK_ART=off is not used, because SCREENSAVER_BACKGROUND is set" in said
+    assert "STOCK_ART=off is not used, because SCREENSAVER_PHOTOS is set" in said
     assert "is not used" not in _listed(tmp_path, "only_stock", photos=True)[1]
     assert "is not used" not in _listed(tmp_path, None, photos=True, old="off")[1]
 
 
 @pytest.mark.parametrize(
-    ("background", "old", "reported"),
+    ("choice", "old", "reported"),
     [
         (None, None, None),
-        *[(known, None, None) for known in ("fallback", "only_mine", "mix", "only_stock", "color")],
+        *[(known, None, None) for known in ("fallback", "only_mine", "mix", "only_stock")],
         *[(None, known, None) for known in ("fallback", "mix", "off")],
-        ("colour", None, "SCREENSAVER_BACKGROUND=colour is not"),
-        ("off", None, "SCREENSAVER_BACKGROUND=off is not"),
+        ("color", None, "SCREENSAVER_PHOTOS=color is not"),
+        ("off", None, "SCREENSAVER_PHOTOS=off is not"),
         (None, "Mix", "STOCK_ART=Mix is not"),
         (None, "color", "STOCK_ART=color is not"),
     ],
 )
 def test_an_unknown_choice_is_said_in_the_log(
-    tmp_path: Path, background: str | None, old: str | None, reported: str | None
+    tmp_path: Path, choice: str | None, old: str | None, reported: str | None
 ) -> None:
-    said = _listed(tmp_path, background, photos=True, old=old)[1]
+    said = _listed(tmp_path, choice, photos=True, old=old)[1]
     assert ("using fallback" in said) is (reported is not None)
     assert reported is None or reported in said
 
 
-def test_the_log_says_that_a_color_takes_the_place_of_the_photos(tmp_path: Path) -> None:
-    assert "0 screensaver photos (a color instead)" in _listed(tmp_path, "color", photos=True)[1]
+@pytest.mark.parametrize("background", ["photos", "color", "theme", "colour"])
+def test_the_photos_are_listed_whatever_the_background_is(tmp_path: Path, background: str) -> None:
+    """The background can change, or come from elsewhere, without the display service knowing."""
+    more = f"SCREENSAVER_BACKGROUND={background}\n"
+    for choice in (None, "fallback", "only_mine", "mix", "only_stock"):
+        assert _listed(tmp_path, choice, photos=True, more=more) == _listed(
+            tmp_path, choice, photos=True
+        )
+    script = (ROOT / "kiosk" / "ha-kiosk-display.sh").read_text(encoding="utf-8")
+    code = [line for line in script.splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in code if "SCREENSAVER_BACKGROUND" in line]
 
 
 # ---------------------------------------------------------------- the screen
@@ -172,7 +183,7 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
     ``said`` is what it logged, ``theme`` stands in for Theme.qml."""
     return _ui(
         f"var Theme = {theme};\n"
-        "var colors = [], angle = 180, refused = null, width = 480, height = 800, said = [];\n"
+        "var colors = [], angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
             [_function("Screensaver.qml", name) for name in ("readColor", "themeColor", "inkAt")]
@@ -188,10 +199,14 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
 @pytest.mark.parametrize(
     "line",
     ["", *(f"STOCK_ART={old}" for old in OLD)]
-    + [f"SCREENSAVER_BACKGROUND={b}" for b in ("", "fallback", "only_mine", "mix", "only_stock")]
-    + ["SCREENSAVER_BACKGROUND=Color", "SCREENSAVER_BACKGROUND=colors"],
+    + [f"SCREENSAVER_PHOTOS={choice}" for choice in ("", "only_mine", "only_stock", "color")]
+    + [
+        "SCREENSAVER_BACKGROUND=",
+        "SCREENSAVER_BACKGROUND=photos",
+        'SCREENSAVER_BACKGROUND="photos"',
+    ],
 )
-def test_every_other_choice_shows_pictures_and_no_color(line: str) -> None:
+def test_without_the_choice_of_a_color_there_are_photos(line: str) -> None:
     cases = [
         ("", line),
         (line, ""),
@@ -199,6 +214,17 @@ def test_every_other_choice_shows_pictures_and_no_color(line: str) -> None:
         ('SCREENSAVER_COLOR="#102030 #a0b0c0 90"', line),
     ]
     assert _saver("return [colors, plain, said];", cases) == [[[], False, []]] * len(cases)
+
+
+@needs_node
+@pytest.mark.parametrize("bad", ["Color", "colors", "mix", "off"])
+def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> None:
+    case = ("", f"SCREENSAVER_BACKGROUND={bad}")
+    colors, said = _saver("readColor(); return [colors, said];", [case])[0]
+    assert colors == []
+    assert said == [  # once, not at every look
+        f"screensaver: SCREENSAVER_BACKGROUND is not photos or color, showing photos: {bad}"
+    ]
 
 
 @needs_node
@@ -216,20 +242,20 @@ def test_the_screensaver_shows_a_color_only_when_it_is_chosen() -> None:
             0,
         ],
         # Home Assistant's choice (overrides.env) wins over kiosk.env, for both settings.
-        ('SCREENSAVER_BACKGROUND="color"', "SCREENSAVER_BACKGROUND=mix"): [["#000000"], 180],
-        ('SCREENSAVER_BACKGROUND="mix"', color): [[], 180],
+        ('SCREENSAVER_BACKGROUND="color"', "SCREENSAVER_BACKGROUND=photos"): [["#000000"], 180],
+        ('SCREENSAVER_BACKGROUND="photos"', color): [[], 180],
         ('SCREENSAVER_COLOR="#a0b0c0"', color + 'SCREENSAVER_COLOR="#102030"'): [["#a0b0c0"], 180],
         # kiosk.env can be several files put together: the last line of a setting counts.
         (
             "",
-            "SCREENSAVER_BACKGROUND=mix\n"
+            "SCREENSAVER_BACKGROUND=photos\n"
             + color
             + 'SCREENSAVER_COLOR="#102030"\nSCREENSAVER_COLOR="#a0b0c0"',
         ): [
             ["#a0b0c0"],
             180,
         ],
-        ("", color + "SCREENSAVER_BACKGROUND=mix"): [[], 180],
+        ("", color + "SCREENSAVER_BACKGROUND=photos"): [[], 180],
     }
     assert _saver("return [colors, angle];", list(cases)) == list(cases.values())
 
@@ -283,7 +309,7 @@ def test_theme_is_the_background_of_the_panels_own_screens(theme: str, shown: li
     assert _saver("return [colors, angle, said];", cases, theme) == [[*shown, []]] * 3
     without = [
         ("", "SCREENSAVER_COLOR=theme"),
-        ("", "SCREENSAVER_BACKGROUND=mix\nSCREENSAVER_COLOR=theme"),
+        ("", "SCREENSAVER_BACKGROUND=photos\nSCREENSAVER_COLOR=theme"),
     ]
     assert _saver("return colors;", without, theme) == [[], []]
 
@@ -342,22 +368,45 @@ def test_the_screensaver_draws_the_color_over_the_photos_and_loads_none() -> Non
     )
     assert saver.index("id: imgB") < saver.index("GradientFill {") < saver.index("Qt.formatTime")
     assert 'var list = plain ? [] : Ha.readFile("/run/ha-kiosk-display/photos.txt")' in saver
-    assert (
-        saver.index("readColor();\n        var list") > 0
-    )  # the color is known before the photos are read
+    # The color is known before the photos are read.
+    assert "if (active) { load(); loadWeather(); start(); }" in saver
+    assert "        readColor();\n    }\n    function start() {" in saver
 
 
-def test_a_new_color_is_read_when_the_bridge_tells_of_it_and_by_the_clock_only_without_that() -> (
-    None
-):
+@needs_node
+def test_the_background_can_change_while_the_screensaver_shows() -> None:
+    """The photos come and go with it, and a look that finds nothing new leaves them alone."""
+    script = (
+        "var Theme = { bg: '#0e1013' }, colors = [], angle = 180, refused = null, unknown = null;\n"
+        "var photos = [], pos = 0, photoSecs = 15, frontIsA = true, imgA = {}, imgB = {}, shown = 0;\n"
+        "console.log = function () {}; function shuffle(a) { return a; }\n"
+        "Object.defineProperty(globalThis, 'plain', { configurable: true,\n"
+        "    get: function () { return colors.length > 0; } });\n"
+        "function advance() { if (photos.length) shown++; }\n"
+        "var background = '', read = Ha.readFile; Ha = { readFile: function (path) {\n"
+        "    return /photos.txt$/.test(path) ? '/a.jpg\\n/b.jpg\\n'\n"
+        "        : /overrides/.test(path) ? 'SCREENSAVER_BACKGROUND=' + background : read(path); } };\n"
+        + "\n".join(
+            _function("Screensaver.qml", name)
+            for name in ("readColor", "themeColor", "start", "readAgain")
+        )
+        + "\nreadColor(); start();\n"
+        "return ['photos', 'color', 'color', 'photos', 'photos'].map(function (now) {\n"
+        "    background = now; readAgain(); return [colors, photos.length, shown]; });"
+    )
+    black = [["#000000"], 0, 1]
+    assert _ui(script, [("", "")]) == [[[[], 2, 1], black, black, [[], 2, 2], [[], 2, 2]]]
+
+
+def test_a_change_is_read_when_the_bridge_tells_of_it_and_by_the_clock_only_without_that() -> None:
     saver = _native("Screensaver.qml")
     assert (
-        'function onKindChanged(kind) { if (kind === "settings" && ss.active && ss.plain) ss.readColor(); }'
+        'function onKindChanged(kind) { if (kind === "settings" && ss.active) ss.readAgain(); }'
         in saver
     )
     assert (
-        "interval: 5000; running: ss.active && ss.plain && !Panel.told.settings; repeat: true;"
-        " onTriggered: ss.readColor()" in saver
+        "interval: 5000; running: ss.active && !Panel.told.settings; repeat: true;"
+        " onTriggered: ss.readAgain()" in saver
     )
     # The photos rest while a color shows.
     assert "running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance()" in saver
@@ -367,7 +416,7 @@ def test_a_new_theme_is_taken_whichever_of_the_two_hears_of_it_first() -> None:
     """main.qml takes the theme from the same files on the same notice, maybe after readColor()."""
     saver = _native("Screensaver.qml")
     assert "readonly property string themed: themeColor()" in saver
-    assert "onThemedChanged: if (active && plain) readColor()" in saver
+    assert "onThemedChanged: if (active && plain) readAgain()" in saver
 
 
 # ---------------------------------------------------------------- Home Assistant
@@ -382,13 +431,13 @@ def test_a_new_theme_is_taken_whichever_of_the_two_hears_of_it_first() -> None:
         ("STOCK_ART=off", "only_mine"),
         ("STOCK_ART=Mix", "fallback"),  # what the display service makes of it
         ("STOCK_ART=color", "fallback"),
-        ("SCREENSAVER_BACKGROUND=only_mine", "only_mine"),
-        ("SCREENSAVER_BACKGROUND=only_stock", "only_stock"),
-        ("SCREENSAVER_BACKGROUND=color", "color"),
-        ("SCREENSAVER_BACKGROUND=off", "fallback"),
-        ("SCREENSAVER_BACKGROUND=\nSTOCK_ART=off", "only_mine"),  # empty: not set
-        ("SCREENSAVER_BACKGROUND=mix\nSTOCK_ART=off", "mix"),
-        ("SCREENSAVER_BACKGROUND=typo\nSTOCK_ART=off", "fallback"),
+        ("SCREENSAVER_PHOTOS=only_mine", "only_mine"),
+        ("SCREENSAVER_PHOTOS=only_stock", "only_stock"),
+        ("SCREENSAVER_PHOTOS=color", "fallback"),
+        ("SCREENSAVER_PHOTOS=off", "fallback"),
+        ("SCREENSAVER_PHOTOS=\nSTOCK_ART=off", "only_mine"),  # empty: not set
+        ("SCREENSAVER_PHOTOS=mix\nSTOCK_ART=off", "mix"),
+        ("SCREENSAVER_PHOTOS=typo\nSTOCK_ART=off", "fallback"),
     ],
 )
 def test_home_assistant_shows_the_choice_the_panel_goes_by_and_changes_nothing(
@@ -402,12 +451,12 @@ def test_home_assistant_shows_the_choice_the_panel_goes_by_and_changes_nothing(
     panel.kiosk_env.write_text(line + "\n")
     panel._poll()
     panel._poll()
-    assert _state(panel, "screensaver_background") == shown
+    assert _state(panel, "screensaver_photos") == shown
     assert _overrides(panel) == {}  # an update rewrites no setting of the panel
     assert panel.mod.restarts == []
     # The display service makes the same of these lines.
     values = dict(part.split("=") for part in line.splitlines())
-    new, old = values.get("SCREENSAVER_BACKGROUND"), values.get("STOCK_ART")
+    new, old = values.get("SCREENSAVER_PHOTOS"), values.get("STOCK_ART")
     for photos in (True, False):
         assert (
             _listed(tmp_path, new, photos=photos, old=old)[0]
@@ -415,19 +464,62 @@ def test_home_assistant_shows_the_choice_the_panel_goes_by_and_changes_nothing(
         )
 
 
-@pytest.mark.parametrize("choice", ["fallback", "only_mine", "mix", "only_stock", "color"])
-def test_a_choice_from_home_assistant_restarts_the_display_service(panel: Any, choice: str) -> None:  # noqa: F811
+@pytest.mark.parametrize("choice", ["fallback", "only_mine", "mix", "only_stock"])
+def test_a_choice_of_photos_from_home_assistant_restarts_the_display_service(
+    panel: Any,  # noqa: F811
+    choice: str,
+) -> None:
     panel.kiosk_env.write_text("STOCK_ART=off\n")
-    _send(panel, "screensaver_background", choice)
-    assert _overrides(panel) == {"SCREENSAVER_BACKGROUND": choice}
+    _send(panel, "screensaver_photos", choice)
+    assert _overrides(panel) == {"SCREENSAVER_PHOTOS": choice}
     assert panel.mod.restarts == [DISPLAY]
-    assert _change(panel) == ("applied", "screensaver_background", None)
-    assert _state(panel, "screensaver_background") == choice
+    assert _change(panel) == ("applied", "screensaver_photos", None)
+    assert _state(panel, "screensaver_photos") == choice
     assert panel.kiosk_env.read_text() == "STOCK_ART=off\n"
 
 
-@pytest.mark.parametrize("payload", ["off", "only", "Color", "colour", ""])
-def test_a_choice_that_is_none_is_refused(panel: Any, payload: str) -> None:  # noqa: F811
+@pytest.mark.parametrize("payload", ["off", "only", "Mix", "color", ""])
+def test_a_choice_of_photos_that_is_none_is_refused(panel: Any, payload: str) -> None:  # noqa: F811
+    _send(panel, "screensaver_photos", payload)
+    assert _change(panel) == ("refused", "screensaver_photos", "not_an_option")
+    assert _overrides(panel) == {}
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("", "photos"),
+        ("STOCK_ART=off", "photos"),
+        ("SCREENSAVER_PHOTOS=only_stock", "photos"),
+        ("SCREENSAVER_BACKGROUND=", "photos"),
+        ("SCREENSAVER_BACKGROUND=photos", "photos"),
+        ("SCREENSAVER_BACKGROUND=color", "color"),
+        ("SCREENSAVER_BACKGROUND=mix", "photos"),  # what the screen makes of it
+    ],
+)
+def test_home_assistant_shows_the_background_the_screen_goes_by(
+    panel: Any,  # noqa: F811
+    line: str,
+    shown: str,
+) -> None:
+    panel.kiosk_env.write_text(line + "\n")
+    panel._poll_settings()
+    assert panel.last["screensaver_background"] == shown
+
+
+@pytest.mark.parametrize("background", ["photos", "color"])
+def test_a_background_from_home_assistant_restarts_nothing(panel: Any, background: str) -> None:  # noqa: F811
+    panel.kiosk_env.write_text("SCREENSAVER_PHOTOS=only_stock\n")
+    _send(panel, "screensaver_background", background)
+    assert _overrides(panel) == {"SCREENSAVER_BACKGROUND": background}
+    assert panel.mod.restarts == []
+    assert _change(panel) == ("applied", "screensaver_background", None)
+    assert _state(panel, "screensaver_background") == background
+    assert panel.last["screensaver_photos"] == "only_stock"  # kept for when photos are back
+
+
+@pytest.mark.parametrize("payload", ["mix", "only_mine", "Color", "colour", ""])
+def test_a_background_that_is_none_is_refused(panel: Any, payload: str) -> None:  # noqa: F811
     _send(panel, "screensaver_background", payload)
     assert _change(panel) == ("refused", "screensaver_background", "not_an_option")
     assert _overrides(panel) == {}
