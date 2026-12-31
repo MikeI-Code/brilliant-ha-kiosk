@@ -10,11 +10,15 @@
     {"name": "stars 20, 300 of them", "file": "SaverStars.qml", "set": {"rate": 20, "count": 300}, "cover": true},
     {"name": "small pictures 20", "file": "StarsImages.qml", "set": {"rate": 20}, "cover": true},
     {"name": "particles, full rate", "file": "StarsParticles.qml", "cover": true},
-    {"name": "gradient", "file": "SaverDrift.qml", "cover": true}
+    {"name": "gradient standing still", "file": "SaverDrift.qml", "set": {"running": false}, "cover": true},
+    {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true},
+    {"name": "gradient 5", "file": "SaverDrift.qml", "set": {"rate": 5}, "cover": true},
+    {"name": "gradient 15", "file": "SaverDrift.qml", "set": {"rate": 15}, "cover": true},
+    {"name": "gradient 5, turned by Qt, no shader", "file": "SaverDrift.qml", "set": {"rate": 5, "way": "turn"}, "cover": true}
   ],
   "long": [
     {"name": "photos", "file": ""},
     {"name": "stars", "file": "SaverStars.qml", "set": {"rate": 20}, "cover": true},
-    {"name": "gradient", "file": "SaverDrift.qml", "cover": true}
+    {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true}
   ]
 }

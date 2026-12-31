@@ -93,8 +93,8 @@ def test_it_measures_every_case_and_puts_the_panel_back(panel, capsys):
     names = [
         c["name"] for c in json.loads((ROOT / "tools/saver-trial/cases.json").read_text())["quick"]
     ]
-    assert all(f"## {name}: {{" in said for name in names if name != "gradient")
-    assert "left out, its file was not sent: gradient" in said
+    assert all(f"## {name}: {{" in said for name in names if "gradient" not in name)
+    assert "left out, its file was not sent: gradient 2" in said
     assert "RESTORED, the same as before: True" in said
     assert panel.restarts == [[True, True], [False, False]] and clean(panel)
 

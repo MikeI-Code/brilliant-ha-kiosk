@@ -19,7 +19,7 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 11 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 14 minutes |
+| `quick` | each of 15 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 19 minutes |
 | `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 48 minutes |
 | `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 19 minutes |
 
@@ -31,13 +31,16 @@ Set the rates of the `long` cases from the results of `quick` first. Both panels
 ## What counts as acceptable
 
 On the 1st generation, against the photos measured in the same visit:
-- the screen program under 15 % of one core,
+- the screen program under 15 % of one core with the stars, and under 5 % with the gradient,
 - at most 3 degrees warmer after 15 minutes,
 - the median wake at most 0.05 s later,
 - memory within 5 MB, and no picture rate below the one asked for.
 
 If the 1st generation misses it: a lower rate, then moving for some minutes and standing still after that (standing still
 costs nothing), then only on the 2nd generation.
+
+Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 2 pictures a
+second. The 15 minutes of `long` with the gradient are the time for it.
 
 ## A moving background's file
 

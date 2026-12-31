@@ -1,6 +1,6 @@
 """Measures moving screensaver backgrounds on a panel. Runs ON the panel; run.sh sends and starts it.
 
-  measure.py quick          each case of cases.json: processor use for 40 s, then pictures a second for 10 s
+  measure.py quick          each case of cases.json: processor use for 45 s, then pictures a second for 10 s
   measure.py long [secs]    the "long" cases, 900 s each: temperature, memory, and processor use
   measure.py wake [times]   the "long" cases, 8 wakes each: from the wake request to the lit controls
   measure.py restore        only puts the panel back
@@ -113,7 +113,7 @@ def start(cases):
     change(RUN + "/native/main.qml", patch_main)
     change(RUN + "/display.sh", patch_display)
     show(cases[0])
-    for path, bind in zip(DROPINS, (f"{RUN}/native:{NATIVE}", f"{RUN}/display.sh:{DISPLAY}")):
+    for path, bind in zip(DROPINS, (f"{RUN}/native:{NATIVE}\nEnvironment=QSG_INFO=1", f"{RUN}/display.sh:{DISPLAY}")):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write(f"[Service]\nBindReadOnlyPaths={bind}\n")
@@ -126,6 +126,8 @@ def start(cases):
     said = sh(f"journalctl -u ha-kiosk --since @{begun:.0f} -o cat --no-pager")
     if "saver-trial:" not in said:
         raise SystemExit("the changed screensaver did not load")
+    say("bits a pixel in the screen memory:", read("/sys/class/graphics/fb0/bits_per_pixel") or "not known",
+        "|", "; ".join(re.findall(r"R/G/B/A Buffers.*", said)) or "no line about Qt's buffers")
 
 
 def restore():
@@ -249,7 +251,7 @@ def quick(case):
     show(case)
     rest(7)
     a = snapshot()
-    rest(40)
+    rest(45)                        # three whole turns of the photos, which change every 15 s
     out = use(a, snapshot())
     since = time.time()
     show(case, count=True)
