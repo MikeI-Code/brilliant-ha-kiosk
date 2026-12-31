@@ -41,10 +41,13 @@ class Mesh(Control):
         self.sent: list[tuple[dict[str, Any], str]] = []
         self.broken = False
         self.absent = False  # the bus has no mesh device
+        self.garbled = False  # it lists them, but their values cannot be read
 
     def mesh(self) -> dict[str, dict[str, Any]] | None:
         if self.broken:
             raise OSError("bus")
+        if self.garbled:
+            return {i: {} for i in self.switches}
         return None if self.absent else self.switches
 
     def apply_mesh(self, req: dict[str, Any], switch: str) -> None:
@@ -87,6 +90,19 @@ def _serving(mod: types.ModuleType, tmp_path: Path, *added: str) -> Any:
     k._poll_mesh()  # its turn: serves
     _said(k)
     return k
+
+
+def _steps_back(k: Any, mod: types.ModuleType) -> None:
+    """So many looks in a row that show no device: the panel does not offer any more."""
+    for _ in range(mod.MESH_FAILS):
+        k._poll_mesh()
+
+
+def _later(k: Any, seconds: float = 0) -> None:
+    """That much time goes by, and a panel that stepped back looks again."""
+    k.mesh_left_since -= seconds
+    k.mesh_wait = 0.0
+    k._poll_mesh()
 
 
 def test_the_first_by_name_of_those_connected_serves_them(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
@@ -427,7 +443,7 @@ def test_a_panel_that_cannot_read_them_steps_back_for_another(
     k._poll_mesh()
     k._poll_mesh()
     assert _said(k) == {}  # a hiccup: it stays, and nothing is taken away
-    assert k.mesh_left is None  # nor remembered for later
+    assert not k.mesh_left  # nor remembered for later
     k._poll_mesh()
     # the third time: no offer any more, and with no other panel the devices say so
     assert _said(k) == {
@@ -479,8 +495,7 @@ def test_stepping_back_leaves_the_devices_available_when_another_panel_is_there(
     k = _serving(mqtt_mod, tmp_path)
     _peer(k, "brilliant_zzzzzzzzzzzz")
     k.control.broken = True
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     assert _said(k) == {f"{ROOT}/mesh/offers/{k.node}": ""}
 
 
@@ -538,14 +553,6 @@ def test_one_taken_out_of_the_home_goes_after_a_while_and_not_at_one_look(
     assert LIGHT.format(HALL) in _said(k)
 
 
-def _none_for(k: Any, mod: types.ModuleType, looks: int = 1) -> None:
-    """The time it takes goes by, in looks as far apart as a panel that stepped back makes them."""
-    for _ in range(looks):
-        k.mesh_left_since -= mod.MESH_NONE / looks
-        k.mesh_wait = 0.0
-        k._poll_mesh()
-
-
 def test_the_last_one_taken_out_of_the_home_goes_too_but_only_after_a_long_while(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
@@ -555,27 +562,24 @@ def test_the_last_one_taken_out_of_the_home_goes_too_but_only_after_a_long_while
     the panel steps back first, and takes them out when the bus has listed none for a long time."""
     k = _serving(mqtt_mod, tmp_path, RECESSED)
     k.control.switches = {}  # both removed in Brilliant's app
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     assert _said(k) == {
         f"{ROOT}/mesh/offers/{k.node}": "",
         f"{ROOT}/{k.node}/mesh_serving": "offline",
     }
-    k.mesh_left_since -= mqtt_mod.MESH_NONE - 60
-    k.mesh_wait = 0.0
-    k._poll_mesh()
+    _later(k, mqtt_mod.MESH_NONE - 60)
     assert _said(k) == {}  # not yet
     capsys.readouterr()
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     # the light that was added and both "Add" switches; the other one had no light
     assert _said(k) == {LIGHT.format(RECESSED): "", ADD.format(RECESSED): "", ADD.format(HALL): ""}
     assert "none left, 2 taken out" in capsys.readouterr().out
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     assert _said(k) == {}  # once
     assert RECESSED in k._mesh_picks()  # set up again in Brilliant's app, it is still added
 
 
-@pytest.mark.parametrize("fault", ["broken", "absent"])
+@pytest.mark.parametrize("fault", ["broken", "absent", "garbled"])
 def test_a_bus_that_cannot_be_read_takes_none_out_however_long_it_lasts(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
@@ -583,19 +587,17 @@ def test_a_bus_that_cannot_be_read_takes_none_out_however_long_it_lasts(
 ) -> None:
     k = _serving(mqtt_mod, tmp_path, RECESSED)
     setattr(k.control, fault, True)
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     _said(k)
-    _none_for(k, mqtt_mod, looks=3)
-    _none_for(k, mqtt_mod, looks=3)
+    for _ in range(6):
+        _later(k, mqtt_mod.MESH_NONE / 3)
     assert _said(k) == {}
     # read again, and it lists none: the time counts from here
     setattr(k.control, fault, False)
     k.control.switches = {}
-    k.mesh_wait = 0.0
-    k._poll_mesh()
+    _later(k)
     assert _said(k) == {}
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     assert ADD.format(RECESSED) in _said(k)
 
 
@@ -606,18 +608,16 @@ def test_none_is_taken_out_while_another_panel_offers_to_serve_them(
     """A panel that offers can read them: they are still in the home."""
     k = _serving(mqtt_mod, tmp_path, RECESSED)
     k.control.switches = {}
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     _said(k)
     for _ in range(3):
         _peer(k, "brilliant_zzzzzzzzzzzz")  # its word, every few seconds
-        _none_for(k, mqtt_mod)
+        _later(k, mqtt_mod.MESH_NONE)
     assert _said(k) == {}
     _peer(k, "brilliant_zzzzzzzzzzzz", offers=False)  # it found none either
-    k.mesh_wait = 0.0
-    k._poll_mesh()
+    _later(k)
     assert _said(k) == {}  # the time counts from when nobody offers
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     assert ADD.format(RECESSED) in _said(k)
 
 
@@ -629,12 +629,9 @@ def test_those_that_come_back_stay_and_one_that_does_not_goes_as_any_other(
     k = _serving(mqtt_mod, tmp_path, RECESSED, HALL)
     switches = k.control.switches
     k.control.switches = {}
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
-    k.mesh_left_since -= mqtt_mod.MESH_NONE - 60
+    _steps_back(k, mqtt_mod)
     k.control.switches = {RECESSED: switches[RECESSED]}  # one is back, the other is not
-    k.mesh_wait = 0.0
-    k._poll_mesh()  # reads them: offers
+    _later(k, mqtt_mod.MESH_NONE - 60)  # reads them: offers
     _said(k)
     k._poll_mesh()  # serves
     said = _said(k)
@@ -647,7 +644,7 @@ def test_those_that_come_back_stay_and_one_that_does_not_goes_as_any_other(
     said = _said(k)
     assert (said[LIGHT.format(HALL)], said[ADD.format(HALL)]) == ("", "")
     assert said[LIGHT.format(RECESSED)]
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     assert _said(k) == {}  # nothing is left to take out later
 
 
@@ -657,13 +654,12 @@ def test_a_panel_told_to_keep_out_of_it_forgets_what_it_served(
 ) -> None:
     k = _serving(mqtt_mod, tmp_path, RECESSED)
     k.control.switches = {}
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     k.env["MESH_LIGHTS"] = "off"
     k._poll_mesh()
     k.env["MESH_LIGHTS"] = "on"
     _said(k)
-    _none_for(k, mqtt_mod)
+    _later(k, mqtt_mod.MESH_NONE)
     assert _said(k) == {}
 
 
