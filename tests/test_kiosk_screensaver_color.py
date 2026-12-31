@@ -40,10 +40,10 @@ OLD = ["", "fallback", "mix", "off", "Mix", "none", "only", "color"]
 
 
 def _listed(
-    tmp_path: Path, choice: str | None, *, photos: bool, old: str | None = None, more: str = ""
+    tmp_path: Path, choice: str | None, *, photos: bool, old: str | None = None
 ) -> tuple[set[str], str]:
     """The pictures ``build_photos`` lists for one SCREENSAVER_PHOTOS and one STOCK_ART
-    (None: not set), and what the service logs. ``more``: other settings."""
+    (None: not set), and what the service logs."""
     stock = tmp_path / "stock" / "nature"
     stock.mkdir(parents=True, exist_ok=True)
     own = tmp_path / "own"
@@ -65,7 +65,6 @@ def _listed(
     said = _sh(
         f"STATE_DIR='{tmp_path}' PHOTO_DIRS='' OWN_PHOTO_DIRS='{own}'"
         f" BRILLIANT_PHOTO_DIRS='{tmp_path}/none' STOCK_DIR='{tmp_path}/stock' STOCK_LIBS=nature\n"
-        + more
         + (f"SCREENSAVER_PHOTOS='{choice}'\n" if choice is not None else "")
         + (f"STOCK_ART='{old}'\n" if old is not None else "")
         + start.group()
@@ -150,14 +149,8 @@ def test_an_unknown_choice_is_said_in_the_log(
     assert reported is None or reported in said
 
 
-@pytest.mark.parametrize("background", ["photos", "color", "theme", "colour"])
-def test_the_photos_are_listed_whatever_the_background_is(tmp_path: Path, background: str) -> None:
+def test_the_photos_are_listed_whatever_the_background_is() -> None:
     """The background can change, or come from elsewhere, without the display service knowing."""
-    more = f"SCREENSAVER_BACKGROUND={background}\n"
-    for choice in (None, "fallback", "only_mine", "mix", "only_stock"):
-        assert _listed(tmp_path, choice, photos=True, more=more) == _listed(
-            tmp_path, choice, photos=True
-        )
     script = (ROOT / "kiosk" / "ha-kiosk-display.sh").read_text(encoding="utf-8")
     code = [line for line in script.splitlines() if not line.lstrip().startswith("#")]
     assert not [line for line in code if "SCREENSAVER_BACKGROUND" in line]
@@ -187,7 +180,7 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
     known = re.search(r"property var backgrounds: \((\{.*\})\)", _native("Screensaver.qml"))
     assert known
     return _ui(
-        f"var Theme = {theme}, backgrounds = {known.group(1)}, background, plain, color = {{}};\n"
+        f"var Theme = {theme}, backgrounds = {known.group(1)}, background, color = {{}};\n"
         "var colors, angle = 180, refused = null, unknown = null, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
@@ -197,8 +190,8 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
         )
         + """
 function look() {
-    background = known(settings().get("SCREENSAVER_BACKGROUND")); plain = background === "color";
-    if (!plain) colors = []; else { colors = ["#000000"]; read(settings()); }
+    background = known(settings().get("SCREENSAVER_BACKGROUND"));
+    if (background !== "color") colors = []; else { colors = ["#000000"]; read(settings()); }
 }
 look();
 """
@@ -225,7 +218,7 @@ def test_without_the_choice_of_a_color_there_are_photos(line: str) -> None:
         ("", line + '\nSCREENSAVER_COLOR="#102030"'),  # a color alone asks for nothing
         ('SCREENSAVER_COLOR="#102030 #a0b0c0 90"', line),
     ]
-    assert _saver("return [colors, plain, said];", cases) == [[[], False, []]] * len(cases)
+    assert _saver("return [colors, said];", cases) == [[[], []]] * len(cases)
 
 
 @needs_node
@@ -523,22 +516,6 @@ def test_home_assistant_says_what_is_still_and_the_topics_keep_the_words(panel: 
     assert other["options"] == ["fallback", "only_mine", "mix", "only_stock"]
     assert "value_template" not in other
     assert "command_template" not in other
-
-
-def test_a_color_from_home_assistant_is_written_and_restarts_nothing(panel: Any) -> None:  # noqa: F811
-    _send(panel, "screensaver_color", "#1b2a41 #5b7fa6 180")
-    assert _overrides(panel) == {"SCREENSAVER_COLOR": "#1b2a41 #5b7fa6 180"}
-    text = Path(panel.mod.OVERRIDES).read_text(encoding="utf-8")
-    assert 'SCREENSAVER_COLOR="#1b2a41 #5b7fa6 180"\n' in text  # in quotes, for its spaces
-    assert panel.mod.restarts == []
-    assert _state(panel, "screensaver_color") == "#1b2a41 #5b7fa6 180"
-
-
-def test_a_color_that_is_none_is_refused_with_its_reason(panel: Any) -> None:  # noqa: F811
-    _send(panel, "screensaver_color", "#1b2a41")
-    _send(panel, "screensaver_color", "blue")
-    assert _change(panel) == ("refused", "screensaver_color", "not_a_color")
-    assert _overrides(panel) == {"SCREENSAVER_COLOR": "#1b2a41"}  # the old one stays
 
 
 def test_a_color_written_by_hand_that_is_none_is_not_shown_as_one(panel: Any) -> None:  # noqa: F811

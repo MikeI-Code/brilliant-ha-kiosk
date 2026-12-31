@@ -25,6 +25,7 @@ from tests.test_kiosk_always_on_load import ALWAYS_ON, DIMMER, Control
 from tests.test_kiosk_dashboard_buttons import NODE as NODE_JS
 from tests.test_kiosk_dashboard_buttons import _node
 from tests.test_kiosk_discovery_withdraw import NODE, _kiosk_mqtt
+from tests.test_kiosk_hardening import _functions
 from tests.test_kiosk_i350 import _shell_function
 from tests.test_kiosk_overrides import (
     mqtt_mod,  # noqa: F401  (fixture)
@@ -604,6 +605,7 @@ def test_a_valid_command_is_written_and_restarts_what_reads_it(panel: Any, key: 
         ("tab_labels", "", "not_an_option"),
         ("screensaver", "yes", "not_an_option"),
         ("screensaver", "", "not_an_option"),
+        ("screensaver_color", "blue", "not_a_color"),
     ],
 )
 def test_a_bad_value_is_refused_and_the_old_one_stays(
@@ -1123,14 +1125,10 @@ def _ui(script: str, cases: list[tuple[str, str]]) -> Any:
     )
 
 
-_settings = re.search(
-    r"^    function settings\(\) \{.*?^    \}$",
-    (ROOT / "native" / "Ha.qml").read_text(encoding="utf-8"),
-    re.M | re.S,
-)
-assert _settings
 # Ha.settings() of the screen, on the files of _ui.
-UI_SETTINGS = "function readFile(path) { return Ha.readFile(path); }\n" + _settings.group()
+UI_SETTINGS = "function readFile(path) { return Ha.readFile(path); }\n" + _functions(
+    "Ha.qml", "settings"
+)
 
 
 @needs_node
