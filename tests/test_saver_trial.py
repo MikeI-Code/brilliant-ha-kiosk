@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -31,12 +32,12 @@ def panel(tmp_path, monkeypatch):
     m.DROPINS = [str(tmp_path / f"{unit}.d/zz.conf") for unit in ("ui", "display")]
     m.KEEP = [m.DISPLAY]
     (tmp_path / "native").mkdir()
-    for name in ("Screensaver.qml", "main.qml"):
+    for name in ("Screensaver.qml", "main.qml", "Ha.qml"):
         (tmp_path / "native" / name).write_text(old(f"native/{name}"))
     (tmp_path / "display.sh").write_text(old("kiosk/ha-kiosk-display.sh"))
     (tmp_path / "run/files").mkdir(parents=True)
-    for name in ("SaverStars.qml", "StarsImages.qml", "StarsParticles.qml"):
-        (tmp_path / "run/files" / name).write_text("")
+    shutil.copy(ROOT / "native/Screensaver.qml", tmp_path / "run/files")
+    shutil.copy(ROOT / "native/Ha.qml", tmp_path / "run/Ha-new.qml")
     (tmp_path / "run/cases.json").write_text((ROOT / "tools/saver-trial/cases.json").read_text())
     (tmp_path / "state").write_text("photos")
     m.clock, m.restarts, m.during = [1000.0], [], []
@@ -104,9 +105,7 @@ def test_it_measures_every_case_and_puts_the_panel_back(panel, capsys):
     said = capsys.readouterr().out
     cases = json.loads((ROOT / "tools/saver-trial/cases.json").read_text())["quick"]
     names = [c["name"] for c in cases]
-    drift = [c["name"] for c in cases if c["file"] == "SaverDrift.qml"]
-    assert drift and all(f"left out, its file was not sent: {name}" in said for name in drift)
-    assert all(f"## {name}: {{" in said for name in names if name not in drift)
+    assert all(f"## {name}: {{" in said for name in names)
     assert "RESTORED, the same as before: True" in said
     assert panel.restarts == [[True, True], [False, False]] and clean(panel)
 
@@ -166,3 +165,18 @@ def test_the_display_copy_only_waits_less_and_ignores_movement(panel):
     assert [line for line in after.split("\n") if line not in before.split("\n")] == [
         "IDLE_DIM_SECS=30; MOTION_ENDS_SCREENSAVER=0"
     ]
+
+
+def test_the_new_screensaver_reads_the_cases_settings_and_not_the_panels(panel):
+    native = Path(panel.RUN) / "copy"
+    shutil.copytree(panel.NATIVE, native)
+    panel.graft(str(native))
+    ha = (native / "Ha.qml").read_text()
+    assert ha.count("function settings()") == 1 and f"{panel.RUN}/overrides.env" in ha
+    saver = (native / "Screensaver.qml").read_text()
+    assert "SaverProbe { active: ss.showing; onChanged: ss.read() }" in saver
+    assert "interval: 5000" not in saver
+    assert (native / "main.qml").read_text().count("saver.covers ? 0") == 2
+    panel.show({"name": "x", "env": {"SCREENSAVER_SHADE": "shadow"}})
+    lines = (Path(panel.RUN) / "overrides.env").read_text().split("\n")
+    assert 'SCREENSAVER_SHADE="shadow"' in lines and 'SCREENSAVER_CLOCK="1"' in lines

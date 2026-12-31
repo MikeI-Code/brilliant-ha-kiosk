@@ -2,10 +2,12 @@
 
 Not part of a release. To be removed, with `tests/test_saver_trial.py`, before a pull request.
 
-- `draw.py`: draws the cases off screen on a computer with PyQt5 5.15, and counts drawing commands.
+- `draw.py <installed native folder> <out>`: draws the cases off screen on a computer with PyQt5 5.15, inside a copy of a panel's installed screen files, and counts drawing commands.
 - `run.sh <77|69|87> quick|long|wake|look|log|stop|restore`: measures on a panel. `measure.py` is what runs there.
-- `cases.json`: the cases. Rate, number of stars, and speed are in `set`.
-- `StarsImages.qml`, `StarsParticles.qml`: the two other ways to draw the stars, for comparison only.
+- `cases.json`: the cases, as the settings of the screensaver.
+
+The panel needs v1.7.8-themes.11-perf.8 or a build with the same parts (Kitchen and Foyer have it, Office does not). Only the screensaver is new in the trial's copy;
+all pages are the installed ones.
 
 ## What happens on a panel
 
@@ -19,20 +21,17 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 12 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 17 minutes |
-| `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
-| `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
-| `look` | for the eyes only: stars with trails and the three looks of the gradient, 5 minutes each, twice | about 42 minutes |
+| `quick` | each of 14 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 20 minutes |
+| `long` | photos, stars with trails and shadow, and waves with shadow, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
+| `wake` | the same three, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
+| `look` | for the eyes only: speeds, trails, the gradient's looks, and the shadow, 2 minutes each, twice | about 42 minutes |
 
-Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 9, 33, and 14 minutes. To add another
-background later, add its file and its cases in `cases.json`; nothing in `measure.py` changes.
-
-Set the `long` cases from the results of `quick`, and the gradient's look to the one the user picked, first. Both panels can run at the same time.
+Both panels can run at the same time.
 
 ## What counts as acceptable
 
 On the 1st generation, against the photos measured in the same visit:
-- the screen program under 15 % of one core with the stars, and under 5 % with the gradient,
+- the screen program under 15 % of one core with the stars and with the gradient, without the shadow (the user accepts more for the shadow on the 1st generation),
 - at most 3 degrees warmer after 15 minutes,
 - the median wake at most 0.05 s later,
 - memory within 5 MB, and no picture rate below the one asked for.
@@ -40,10 +39,4 @@ On the 1st generation, against the photos measured in the same visit:
 If the 1st generation misses it: a lower rate, then moving for some minutes and standing still after that (standing still
 costs nothing), then only on the 2nd generation.
 
-Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 15 pictures a
-second. The 15 minutes of `long` with the gradient are the time for it.
-
-## A moving background's file
-
-An `Item` that fills its parent, with `property bool running` and, if it has one, `property int rate` (pictures a second).
-It exists only while the screensaver shows. `run.sh` takes `SaverDrift.qml` from commit abfe9b8, or from `DRIFT=`.
+Only a look at both panels tells whether the gradient shows steps or grain, whether it moves smoothly, and how the trails and the shadow look: `look`.

@@ -1,7 +1,7 @@
 """Draws the trial's cases off screen on this computer (needs PyQt5 5.15): counts the drawing commands of a
-picture, times the work for one, counts the pictures, and saves pictures for a look or a clip.
+picture, times the work for one, counts the pictures and saves a picture of each.
 
-  draw.py <native folder> <out folder> [clip <case name> <seconds>]
+  draw.py <native folder> <out folder>
 """
 import json
 import os
@@ -21,6 +21,7 @@ from PyQt5.QtQuickWidgets import QQuickWidget
 from PyQt5.QtWidgets import QApplication
 
 HERE = Path(__file__).parent
+ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import measure  # noqa: E402
 
@@ -31,23 +32,29 @@ native, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp())
 shutil.copytree(native, work / "native")
-for path in [*HERE.glob("*.qml"), HERE / "star.png", HERE.parent.parent / "native/SaverStars.qml"]:
-    shutil.copy(path, work / "native")
-drift = os.environ.get("DRIFT")
-if drift:
-    shutil.copy(drift, work / "native")
-measure.change(work / "native/Screensaver.qml", measure.patch_screensaver)
-for name, old, new in (("SaverTrial.qml", measure.RUN, str(work)), ("Panel.qml", "        listen();\n", "")):
+(work / "files").mkdir()
+for path in [*(ROOT / "native").glob("Saver*.qml"), ROOT / "native/Screensaver.qml", HERE / "SaverProbe.qml"]:
+    shutil.copy(path, work / "files")
+shutil.copy(ROOT / "native/Ha.qml", work / "Ha-new.qml")
+probe = work / "files/SaverProbe.qml"
+probe.write_text(probe.read_text().replace(measure.RUN, str(work)))
+measure.RUN = str(work)
+measure.graft(str(work / "native"))
+for name, old, new in (
+    ("Panel.qml", "        listen();\n", ""),
+    ("Ha.qml", "    function get(entityId) {\n", "    function get(entityId) {\n        if (entityId === 'weather.made_up') return "
+     "{ state: 'partlycloudy', attributes: { temperature: 71.6 } };\n"),
+    ("Ha.qml", "    function getForecast(entityId, type, cb) {\n", "    function getForecast(entityId, type, cb) {\n"
+     "        if (entityId === 'weather.made_up') return cb([{ temperature: 75, templow: 58 }]);\n")):
     text = (work / "native" / name).read_text()
-    assert old in text or name == "Panel.qml", name        # older ones do not listen to the bridge
+    assert old in text, (name, old)
     (work / "native" / name).write_text(text.replace(old, new))
 (work / "native/shot.qml").write_text("""
 import QtQuick 2.15
 import "."
 Item { width: 720; height: 1280
     Rectangle { anchors.fill: parent; color: "#ff00ff" }
-    Screensaver { objectName: "ss"; anchors.fill: parent; active: false
-        onActiveChanged: { w = { state: "partlycloudy", attributes: { temperature: 71.6 } }; today = { temperature: 75, templow: 58 }; } } }
+    Screensaver { objectName: "ss"; anchors.fill: parent; active: false; visible: active; weatherEntity: "weather.made_up" } }
 """)
 
 view = QQuickWidget()
@@ -85,28 +92,11 @@ def spin(secs):
     return drawn["n"], drawn["secs"]
 
 
-def show(case):
-    (work / "case.json").write_text(json.dumps(case))
-
-
 saver = root.findChild(QObject, "ss")
-cases = [c for c in json.loads((HERE / "cases.json").read_text())["quick"]
-         if not c["file"] or (work / "native" / c["file"]).exists()]
-clip = sys.argv[4] if sys.argv[3] == "clip" else None
-for case in cases:
-    if clip and case["name"] != clip:
-        continue
-    show(case)
+for case in json.loads((HERE / "cases.json").read_text())["quick"]:
+    measure.show(case)
     saver.setProperty("active", True)
     spin(1)
-    if clip:
-        stars = next(o for o in saver.findChildren(QObject) if o.property("quietHeight") and o.property("rate"))
-        rate = stars.property("rate")
-        stars.setProperty("running", False)
-        for frame in range(int(float(sys.argv[5]) * rate)):
-            stars.setProperty("t", (3 + frame / rate * stars.property("speed")) % 64)
-            view.grabFramebuffer().save(str(out / f"{frame:04d}.png"))
-        break
     del lines[:]
     n, spent = spin(2)
     kinds = re.findall(r"-> (Opaque|Alpha): (\d+) nodes in (\d+) batches", "\n".join(lines))
@@ -114,15 +104,9 @@ for case in cases:
     print(f"{case['name']}: {n / 2:.1f} pictures a second, commands {last}, "
           f"{1000 * spent / n if n else 0:.2f} ms each to draw")
     view.grabFramebuffer().save(str(out / (re.sub(r"\W+", "-", case["name"]) + ".png")))
-    mover = next((o for o in saver.findChildren(QObject) if o.metaObject().indexOfMethod("step()") >= 0), None)
-    if mover:
-        begun = time.perf_counter()
-        for _ in range(300):
-            QMetaObject.invokeMethod(mover, "step")
-        print(f"   moving the stars: {(time.perf_counter() - begun) / 300 * 1e6:.0f} microseconds a picture in JavaScript")
     saver.setProperty("active", False)
     spin(0.3)
-    left = [o.metaObject().className() for o in saver.findChildren(QObject) if re.match("SaverStars|SaverDrift|Stars", o.metaObject().className())]
+    left = [o.metaObject().className() for o in saver.findChildren(QObject) if re.match("Saver(Stars|Drift|Photos|Color)", o.metaObject().className())]
     idle, _ = spin(0.5)
     print(f"   after the screensaver ended: {len(left)} of its objects left, {idle} pictures drawn")
     problems = sorted({x for x in lines if re.search(r"Error|Cannot|Unable|hader|not a type|Binding loop", x)})

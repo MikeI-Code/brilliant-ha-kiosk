@@ -1,4 +1,4 @@
-"""Measures moving screensaver backgrounds on a panel. Runs ON the panel; run.sh sends and starts it.
+"""Measures the new screensaver on a panel that has an older version. Runs ON the panel; run.sh sends and starts it.
 
   measure.py quick          each case of cases.json: processor use for 45 s, then pictures a second for 10 s
   measure.py long [secs]    the "long" cases, 900 s each: temperature, memory, and processor use
@@ -31,6 +31,9 @@ KEEP = ["/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env", "/var/lib/
         "/etc/ha-kiosk/VERSION", "/var/lib/ha-kiosk/state", DISPLAY]
 UNITS = ["ha-kiosk", "ha-kiosk-display", "ha-kiosk-bridge", "message_bus"]
 IDLE = 30
+# In every case, whatever is set on the panel. A case's own settings come on top.
+SAME = {"SCREENSAVER_FOREGROUND": "panel", "SCREENSAVER_CLOCK": "1", "SCREENSAVER_WEATHER": "1",
+        "SCREENSAVER_SHADE": "gradient", "PHOTO_SECS": "15"}
 AT_NIGHT = os.environ.get("AT_NIGHT") == "1"     # only when the user asked for a run at night: the screen is lit then
 HZ = os.sysconf("SC_CLK_TCK")
 
@@ -62,19 +65,23 @@ def once(text, pattern, new):
 
 
 def patch_screensaver(text):
-    text = once(text, r"^    // Clock over a soft gradient.*\n(    Rectangle \{\n)(?:        visible: .*\n)?",
-                "    Rectangle { anchors.fill: parent; color: \"black\"; visible: trial.on }\n"
-                "    SaverTrial {\n        id: shim; anchors.fill: parent; active: ss.active\n"
-                "        onChanged: { imgA.source = \"\"; imgB.source = \"\"; if (!on) { ss.frontIsA = false; ss.advance(); } }\n"
-                "    }\n    property alias trial: shim\n"
-                r"\1        visible: !trial.on" "\n")
-    return once(text, r"if \(photos\.length === 0\) return;", "if (photos.length === 0 || trial.on) return;")
+    """The new screensaver: a case is shown as soon as its settings are there, without a look every 5 s."""
+    text = once(text, r"^    Timer \{ interval: 5000; .*ss\.read\(\) \}\n",
+                "    SaverProbe { active: ss.showing; onChanged: ss.read() }\n")
+    return text
 
 
 def patch_main(text):
     text = once(text, r"^    Screensaver \{\n", "    Screensaver {\n        id: saver\n")
-    text = once(text, r"^(        opacity: )Ha\.connected \? 1 : 0\.6", r"\1saver.trial.cover ? 0 : Ha.connected ? 1 : 0.6")
-    return once(text, r"^(        id: tabs)\n", r"\1; opacity: saver.trial.cover ? 0 : 1" "\n")
+    text = once(text, r"^(        opacity: )Ha\.connected \? 1 : 0\.6", r"\1saver.covers ? 0 : Ha.connected ? 1 : 0.6")
+    return once(text, r"^(        id: tabs)\n", r"\1; opacity: saver.covers ? 0 : 1" "\n")
+
+
+def patch_ha(text):
+    """Ha.settings() of the new screensaver, which reads the settings of the case before the panel's own."""
+    found = re.search(r"^    function settings\(\) \{.*?^    \}\n", read(RUN + "/Ha-new.qml"), re.M | re.S)
+    new = once(found.group(), r"/var/lib/ha-kiosk/overrides\.env", RUN + "/overrides.env")
+    return once(text, r"^    function readFile\(path\)", lambda m: new + m.group())
 
 
 def patch_display(text):
@@ -105,14 +112,20 @@ def sums():
     return out
 
 
+def graft(native):
+    """Puts the new screensaver into a copy of the installed screen files, and changes no page."""
+    for path in glob.glob(RUN + "/files/*"):
+        shutil.copy(path, native)
+    change(native + "/Screensaver.qml", patch_screensaver)
+    change(native + "/main.qml", patch_main)
+    change(native + "/Ha.qml", patch_ha)
+
+
 def start(cases):
     shutil.rmtree(RUN + "/native", ignore_errors=True)
     shutil.copytree(NATIVE, RUN + "/native")
-    for path in glob.glob(RUN + "/files/*"):
-        shutil.copy(path, RUN + "/native")
     shutil.copy(DISPLAY, RUN + "/display.sh")
-    change(RUN + "/native/Screensaver.qml", patch_screensaver)
-    change(RUN + "/native/main.qml", patch_main)
+    graft(RUN + "/native")
     change(RUN + "/display.sh", patch_display)
     show(cases[0])
     for path, bind in zip(DROPINS, (f"{RUN}/native:{NATIVE}\nEnvironment=QSG_INFO=1", f"{RUN}/display.sh:{DISPLAY}")):
@@ -144,7 +157,7 @@ def restore():
     time.sleep(20)
     for name in ("native", "files"):
         shutil.rmtree(f"{RUN}/{name}", ignore_errors=True)
-    for name in ("display.sh", "case.json"):
+    for name in ("display.sh", "case.json", "overrides.env", "Ha-new.qml"):
         if os.path.exists(f"{RUN}/{name}"):
             os.remove(f"{RUN}/{name}")
 
@@ -156,6 +169,11 @@ class Interrupted(Exception):
 
 
 def show(case, count=False):
+    """The settings first: the screen reads them when it sees the new case."""
+    lines = {**SAME, **case["env"]}
+    with open(RUN + "/overrides.tmp", "w") as f:
+        f.writelines(f'{key}="{value}"\n' for key, value in lines.items())
+    os.replace(RUN + "/overrides.tmp", RUN + "/overrides.env")
     with open(RUN + "/case.tmp", "w") as f:
         json.dump(dict(case, count=count), f)
     os.replace(RUN + "/case.tmp", RUN + "/case.json")
@@ -324,12 +342,9 @@ def main():
         restore()
         say("RESTORED", sums())
         return
-    how_long = int(sys.argv[2]) if len(sys.argv) > 2 else {"quick": 0, "long": 900, "wake": 8, "look": 300}[what]
+    how_long = int(sys.argv[2]) if len(sys.argv) > 2 else {"quick": 0, "long": 900, "wake": 8, "look": 120}[what]
     with open(RUN + "/cases.json") as f:
         cases = json.load(f)[what if what in ("quick", "look") else "long"]
-    for case in [c for c in cases if c["file"] and not os.path.exists(f"{RUN}/files/{c['file']}")]:
-        say(f"left out, its file was not sent: {case['name']}")
-        cases.remove(case)
     if read(STATE) == "asleep" and not AT_NIGHT:
         raise SystemExit("it is night for this panel: nothing done")
     before = sums()
@@ -353,7 +368,7 @@ def main():
             if result:
                 say(f"## {case['name']}: {json.dumps(result)}")
         errors = sh("journalctl -u ha-kiosk --since -2h -o cat --no-pager | grep -E "
-                    "'(SaverStars|SaverDrift|SaverTrial|Stars[A-Z][a-z]+)\\.qml.*(Error|Cannot|Unable)|ShaderEffect|shader' "
+                    "'(Saver[A-Z][a-z]+|Screensaver)\\.qml.*(Error|Cannot|Unable)|ShaderEffect:|shader compil' "
                     "| sort | uniq -c | head")
         say("QML and shader errors:", errors or "none")
     finally:
