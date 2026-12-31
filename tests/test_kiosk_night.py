@@ -19,6 +19,7 @@ import pytest
 
 from tests.test_kiosk_always_on_load import DIMMER, load_bridge  # noqa: F401  (fixture)
 from tests.test_kiosk_every_gang import _gangs
+from tests.test_kiosk_ha_entities import _panel as _connection
 from tests.test_kiosk_ha_settings import _change, _configs, _overrides, _panel, _send
 from tests.test_kiosk_hardening import UI, _functions, _node
 from tests.test_kiosk_overrides import mqtt_mod  # noqa: F401  (fixture)
@@ -366,9 +367,9 @@ def test_without_an_entity_the_clock_is_looked_at_as_before(tmp_path: Path, shel
 
 # ---------- the screen ----------
 SCREEN = f"""
-var sent = [], asked = [], reply = [], nightEntity = "", nightSaid = null, win = null;
+var sent = [], asked = [], reply = [], nightEntity = "", nightSaid = null, win = null, beatRun = 5, beats = 0;
 var Ha = {{ status: "connected", connected: true, states: {{}}, get(id) {{ return Ha.states[id] || null; }},
-           want(text) {{ asked.push(text); }} }};
+           want(text) {{ asked.push(text); }}, ping() {{}}, live() {{ return Ha.connected; }} }};
 var Panel = {{ bridgePost(path, body, cb) {{ sent.push([path, body]); reply.push(cb); }} }};
 {_functions("main.qml", "nightState", "beat")}
 function answer(r) {{ var all = reply; reply = []; all.forEach(function (cb) {{ cb(r); }}); }}
@@ -390,9 +391,15 @@ def test_the_screen_learns_the_entity_and_says_its_state() -> None:
     assert out == [
         [
             ["/heartbeat", connected],
-            ["/heartbeat", {**connected, "night": {"entity": ENTITY, "state": None}}],
-            ["/heartbeat", {**connected, "night": {"entity": ENTITY, "state": "on"}}],
-            ["/heartbeat", {"ha": "reconnecting"}],
+            [
+                "/heartbeat",
+                {**connected, "order": [5, 1], "night": {"entity": ENTITY, "state": None}},
+            ],
+            [
+                "/heartbeat",
+                {**connected, "order": [5, 2], "night": {"entity": ENTITY, "state": "on"}},
+            ],
+            ["/heartbeat", {"ha": "reconnecting", "order": [5, 3]}],
         ],
         [f'"{ENTITY}"'],
         "on",
@@ -411,7 +418,7 @@ def test_the_screen_stops_when_the_entity_is_taken_back() -> None:
     out = _screen(
         f"""nightEntity = "{ENTITY}"; beat(); answer({{ ok: true, night: "" }}); beat();"""
     )
-    assert [set(body) for _, body in out] == [{"ha", "night"}, {"ha"}]
+    assert [set(body) for _, body in out] == [{"ha", "order", "night"}, {"ha"}]
 
 
 def test_a_change_is_said_at_once_and_only_a_change_of_the_state() -> None:
@@ -426,6 +433,116 @@ def test_a_change_is_said_at_once_and_only_a_change_of_the_state() -> None:
       changed("{ENTITY}", "off"); delete Ha.states["{ENTITY}"];
       (function (id) {{ {handler.group(1)} }})("{ENTITY}");""")
     assert [body["night"]["state"] for _, body in out] == ["on", "off", None]
+
+
+def _beats(script: str) -> list[dict[str, Any]]:
+    """The heartbeats of the screen, with the real code of its connection to the small Home Assistant
+    of test_kiosk_ha_entities. ``pong()`` is Home Assistant answering what was sent since the last time."""
+    out = _connection(
+        _functions("Ha.qml", "ping", "live")
+        + _functions("main.qml", "nightState", "beat")
+        + f"""
+var sent = [], beatRun = 5, beats = 0, nightSaid = null, nightEntity = "{ENTITY}";
+var Ha = {{ get: get, want: want, ping: ping, live: live, get status() {{ return status; }} }};
+var Panel = {{ bridgePost(path, body) {{ sent.push(body); }} }};
+house[nightEntity] = {{ s: "on", a: {{}} }};
+_used[nightEntity] = true;
+statesLoaded = beat;
+function pong() {{
+  var pings = out.filter(function (m) {{ return m.type === "ping"; }});
+  out = out.filter(function (m) {{ return m.type !== "ping"; }});
+  answer();
+  pings.forEach(function (m) {{ _handle({{ id: m.id, type: "pong" }}); }});
+}}
+function open() {{ out = []; _handle({{ type: "auth_ok", ha_version: "1" }}); }}
+{script}
+return sent;"""
+    )
+    assert isinstance(out, list)
+    return out
+
+
+def _states(beats: list[dict[str, Any]]) -> list[Any]:
+    return [beat["night"]["state"] if "night" in beat else "-" for beat in beats]
+
+
+def test_a_connection_that_died_silently_is_noticed_within_a_minute(bridge: Any) -> None:
+    """It never reports being closed, so the screen goes on looking connected. The clock decides
+    11 minutes later at most, and the entity again once Home Assistant is back."""
+    beats = _beats("""open(); pong();
+      for (var i = 0; i < 30; i++) { beat(); pong(); }
+      for (i = 0; i < 4 * 360; i++) beat();
+      pong(); beat();""")
+    assert {beat["ha"] for beat in beats} == {"connected"}
+    said = _states(beats)
+    dead = said[31:-1]
+    assert said[:31] == ["on"] * 31
+    assert dead == ["on"] * 5 + ["-"] * (4 * 360 - 5)
+    assert said[-1] == "on"
+
+    decided = []
+    for beat in beats:
+        bridge.night.heard(beat.get("night"), beat["order"])
+        decided.append(_decided(bridge)[0])
+        bridge.clock[0] += 10
+    assert decided.index("clock_fallback") - 31 <= 66
+    assert set(decided[31 + 66 : -1]) == {"clock_fallback"}
+    assert decided[-1] == "entity"
+
+
+def test_any_message_shows_that_the_connection_lives() -> None:
+    """A Home Assistant that is slow to answer a ping, but goes on telling of its entities."""
+    said = _states(
+        _beats("""open(); pong();
+      for (var i = 0; i < 20; i++) { beat(); if (i % 4 === 3) _handle({ type: "event" }); }""")
+    )
+    assert said == ["on"] * 21
+
+
+def test_an_old_state_is_not_said_before_the_new_ones_have_come() -> None:
+    """After an outage the states of the last connection are still there when it is back."""
+    beats = _beats("""open(); pong();
+      connected = false; status = "reconnecting"; beat();
+      house[nightEntity] = { s: "off", a: {} };
+      open(); beat(); pong(); beat();""")
+    assert _states(beats) == ["on", "-", "-", "off", "off"]
+    assert [beat["order"] for beat in beats] == [[5, n] for n in range(1, 6)]
+
+
+def test_no_ping_before_the_sign_in_is_done() -> None:
+    """Home Assistant takes any message but the token for a bad sign-in, and ends the connection."""
+    beats = _beats("""beat(); beat();
+      sent.push(out.length);
+      open(); beat();
+      sent.push(out.filter(function (m) { return m.type === "ping"; }).length);""")
+    assert (beats[2], beats[-1]) == (0, 1)
+
+
+def test_the_connection_is_new_before_anyone_hears_that_it_is_there() -> None:
+    handle = _functions("Ha.qml", "_handle")
+    assert handle.index("_current = false;") < handle.index("connected = true;")
+    first = _functions("Ha.qml", "_first")
+    assert first.index("_current = true;") < first.index("statesLoaded();")
+
+
+def test_a_heartbeat_that_was_overtaken_does_not_count(bridge: Any, ask: Any) -> None:
+    def beat(state: str | None, order: Any) -> str | None:
+        said = {"ha": "connected", "order": order}
+        if state:
+            said["night"] = {"entity": ENTITY, "state": state}
+        assert ask("POST", "/heartbeat", UI, said) == (200, {"ok": True, "night": ENTITY})
+        return (_file(bridge) or "").split(" ")[1]
+
+    assert beat("off", [100, 7]) == "off"
+    assert beat("on", [100, 9]) == "on"
+    assert beat("off", [100, 8]) == "on"  # the older one
+    assert beat(None, [100, 8]) == "on"
+    assert _decided(bridge) == ("entity", None)
+    assert beat("off", [90, 1]) == "off"  # the screen was started again, and its clock set back
+    for damaged in (None, 3, [], [90], [90, "0"], [90, 0, 0], {"90": 0}):
+        assert beat("on", damaged) == "on"
+        assert beat("off", damaged) == "off"
+    assert beat("on", [90, 2]) == "on"
 
 
 def test_the_heartbeat_is_the_one_there_was() -> None:

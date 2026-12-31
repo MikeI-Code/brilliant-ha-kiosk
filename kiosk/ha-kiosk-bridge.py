@@ -571,7 +571,8 @@ class Night:
     other one. The answer to a heartbeat tells the UI which entity that is, so a new choice needs
     no restart. "on" and "off" go to FILE with the time, where ha-kiosk-display.sh sees them. It
     believes them for NIGHT_STALE seconds, so a restart of Home Assistant does not switch the
-    screen, and then goes by its clock. Any other answer leaves the file as it is.
+    screen, and then goes by its clock. Any other answer leaves the file as it is. The UI says no
+    state while Home Assistant does not answer it, also when the connection still looks open.
 
     What is new is passed on at once: "night" in Changes, for the sensor "Night decided by", and the
     idle wait of ha-kiosk-display.sh is ended (nudge_display), so that it sees the file now.
@@ -584,6 +585,7 @@ class Night:
         self.entity = ""
         self.state = ""                 # what the UI said last; None: no such entity, "": no answer
         self.word, self.at = "", 0      # what is in FILE
+        self.order = [0, 0]             # the UI's last heartbeat: which start of the UI, its number
         self.failed = False
 
     def settings(self):
@@ -611,9 +613,20 @@ class Night:
         except (OSError, ValueError):
             return "", 0
 
-    def heard(self, said):
-        """The UI's word: {"entity", "state"}, or None while it has no connection."""
+    def _late(self, order):
+        """Was a newer heartbeat of the same UI here first? Each has a thread of its own."""
+        if not (isinstance(order, list) and len(order) == 2 and all(type(n) is int for n in order)):
+            return False                # a UI that does not number them
+        if order[0] == self.order[0] and order[1] < self.order[1]:
+            return True
+        self.order = order
+        return False
+
+    def heard(self, said, order=None):
+        """The UI's word: {"entity", "state"}, or None while Home Assistant does not answer it."""
         with self.lock:
+            if self._late(order):
+                return
             state, word = self.state, self.word
             self._keep(said)
             new_state, new_word = self.state != state, self.word != word
@@ -749,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/heartbeat":        # the UI is up; ha-kiosk-setup checks this after an install
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-                night.heard(req.get("night"))
+                night.heard(req.get("night"), req.get("order"))
                 os.makedirs("/run/ha-kiosk", exist_ok=True)
                 with open("/run/ha-kiosk/heartbeat.json.tmp", "w", encoding="utf-8") as f:
                     json.dump({"time": time.time(), "ha": str(req.get("ha", ""))[:20]}, f)

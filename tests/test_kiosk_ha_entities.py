@@ -34,6 +34,7 @@ var out = [], told = [], loads = 0, all = 0, state = "RUNNING", refuse = false, 
 var connected = false, status = "", downSince = 0, token = "t", rev = 0, states = {};
 var _nextId = 1, _pending = {}, _svc = {}, _ring = {};
 var _used = {}, _asked = {}, _seen = {}, _subs = {}, _groups = [], _all = false, _starting = false, loaded = false;
+var _silent = 0, _current = false;
 var nextGroup = { interval: 0, restart: function () { due = nextGroup.interval; }, stop: function () { due = 0; } };
 console.log = function () {};
 function entityUpdated(id) { told.push(id); }

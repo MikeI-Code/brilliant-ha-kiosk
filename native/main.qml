@@ -194,12 +194,19 @@ Window {
     // The bridge's answer names the entity that says when it is night, if one does (Night there).
     property string nightEntity: ""
     property var nightSaid: null
+    // Two heartbeats sent together can arrive the wrong way round: they are numbered, from this start on.
+    readonly property double beatRun: Date.now()
+    property int beats: 0
     function nightState() { var s = Ha.get(nightEntity); return s ? s.state : null; }
     function beat() {
         var body = { ha: Ha.status };
-        if (nightEntity && Ha.connected) {
-            nightSaid = nightState();
-            body.night = { entity: nightEntity, state: nightSaid };
+        if (nightEntity) {
+            body.order = [beatRun, ++beats];
+            Ha.ping();
+            if (Ha.live()) {
+                nightSaid = nightState();
+                body.night = { entity: nightEntity, state: nightSaid };
+            }
         }
         Panel.bridgePost("/heartbeat", body, function (r) {
             if (!r.ok || typeof r.night !== "string" || r.night === nightEntity) return;

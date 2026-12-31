@@ -1066,8 +1066,8 @@ The **`ha-kiosk-display`** service owns the screen:
     for 10 minutes, so a restart of Home Assistant doesn't switch the screen. After that, and at once
     when the entity doesn't exist or was never `on` or `off`, `SLEEP_START` and `SLEEP_END` decide
     until the entity answers again. So set those two as well. **Night decided by** says what counts now.
-  * If the network fails without closing the panel's connection, the panel can take up to about half an
-    hour to notice, and the last answer counts until then.
+  * If the network fails without closing the panel's connection, the panel notices within a minute, and
+    the 10 minutes start then.
   * This needs the native UI. With `KIOSK_MODE=web` the clock always decides.
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
   screensaver or night, the panel returns to the Home tab.

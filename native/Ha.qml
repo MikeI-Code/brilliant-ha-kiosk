@@ -67,6 +67,16 @@ Item {
         return String(domain).toLowerCase() === "lock" && String(service).toLowerCase() !== "lock";
     }
 
+    // ---- Can the states be believed? ----
+    // Qt notices a connection that was cut without a word only much later, and until then "connected"
+    // and the last states stay. Whoever must know (the night, in main.qml) calls ping() every 10 s:
+    // Home Assistant answers at once, and any message from it counts as an answer. Never before the
+    // sign-in is done: it would take the ping for a bad one.
+    property int _silent: 0              // pings since Home Assistant last said something
+    property bool _current: false        // the first states of this connection have come
+    function ping() { if (connected && send({ type: "ping" }) > 0) _silent++; }
+    function live() { return connected && _current && _silent < 6; }
+
     function get(entityId) {
         _used[entityId] = true;
         return states[entityId] || null;
@@ -119,6 +129,7 @@ Item {
             ids.forEach(function (id) { if (!_seen[id]) delete states[id]; });   // gone meanwhile
             _ring = ({});
             rev++;
+            _current = true;
             statesLoaded();
             var not = { domains: _soon.slice(), entities: ids };
             _groups = _all ? [] : _later.map(function (g) {
@@ -340,9 +351,11 @@ Item {
     }
 
     function _handle(m) {
+        _silent = 0;
         if (m.type === "auth_required") {
             sock.sendTextMessage(JSON.stringify({ type: "auth", access_token: token }));
         } else if (m.type === "auth_ok") {
+            _current = false;            // the states are still those of the last connection
             connected = true; status = "connected"; downSince = 0;
             console.log("ha: connected, HA " + m.ha_version);
             // Waiting messages may come together, as a list (sock below).
