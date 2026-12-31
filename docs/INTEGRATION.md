@@ -571,6 +571,9 @@ hand-written until they became its first lines, and these:
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
+| `bluetooth_scan_less` (only on an i.MX6) | switch | `BLUETOOTH_SCAN_LESS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `brilliant_locks` | switch | `BRILLIANT_LOCKS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `load_poll_secs` | number 1-60 | `LOAD_POLL_SECS` | seconds | nothing (the MQTT service reads it at each poll) |
 | `slider_target_<n>` | text | `SLIDER_TARGET_<n>` | empty, `light\.[a-z0-9_]+`, or exactly the `display_name` of one of the panel's `gangbox_peripheral_N` as read from the bus at that moment (64 characters at most) that has an `on` variable: an always-on load is refused (`not_a_switchable_load`), because the slider service exits on it and every touch slider stops. A name also writes `SLIDER_GANG_<n>` (that load's gang) and empties a set `SLIDER_FEED_<n>` | `ha-kiosk-sliders.service` |
 | `slider_gang_<n>` | select | `SLIDER_GANG_<n>` | `1` … number of gangs | `ha-kiosk-sliders.service` |
 | `slider_feed_<n>` | text | `SLIDER_FEED_<n>` | empty, or a load's name as above, and only while the target is a light id; also writes the gang | `ha-kiosk-sliders.service` |

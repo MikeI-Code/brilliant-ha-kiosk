@@ -269,6 +269,7 @@ so they have no effect with the kiosk installed.
 | Prioritize Wi-Fi during live video | Switch, only on i350 panels, off by default: `CAMERA_WIFI_FIRST` (section 7) |
 | Reduce Bluetooth scanning | Switch, only on i.MX6 panels, off by default: `BLUETOOTH_SCAN_LESS` (section 7) |
 | Brilliant locks | Switch, on by default: `BRILLIANT_LOCKS` (section 7) |
+| Load poll interval | Number, 1 to 60 seconds, 10 by default: `LOAD_POLL_SECS` (section 7) |
 | Day brightness | Awake backlight level (1–15) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
 | **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched right after a change, without a restart. A folder outside the one in `kiosk.env` needs a permission (see *Permissions* below) |

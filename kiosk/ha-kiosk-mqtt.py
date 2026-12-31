@@ -308,10 +308,29 @@ SETTINGS = (
             says=("On: the panel listens for Bluetooth devices less while live camera video is open, so that the "
                   "video gets more of the Wi-Fi. Turn it off if Bluetooth switches or sensors react too slowly "
                   "meanwhile.")),
+    # Nothing to restart for the next three: the bridge and this service read them when the settings
+    # file is written (FileWatch in the bridge).
+    _switch("bluetooth_scan_less", "BLUETOOTH_SCAN_LESS", "Reduce Bluetooth scanning", "mdi:bluetooth-settings", (),
+            says=("On: the panel scans for Bluetooth devices a tenth of the time instead of half, which frees "
+                  "about a tenth of one of its two processor cores. A Brilliant dimmer's light is not affected, "
+                  "and its on and off presses reach this panel just as fast. While one is dimmed, this panel "
+                  "receives fewer of its level updates. Turn it off if Bluetooth switches or sensors react too "
+                  "slowly.")),
+    _switch("brilliant_locks", "BRILLIANT_LOCKS", "Brilliant locks", "mdi:lock-check", (),
+            default="1",
+            says=("On: the panel shows the Schlage locks of the Brilliant app on its Security tab, and checks once "
+                  "a minute whether there are any. Off: it never asks for them. Locks from Home Assistant are not "
+                  "affected.")),
+    _number("load_poll_secs", "LOAD_POLL_SECS", "Load poll interval", "mdi:timer-sync-outline",
+            1, 60, 10, "s", (),
+            says=("How often a wired light is read while nothing is switched or dimmed. A switched or dimmed light "
+                  "is always reported at once. Lower it if you use the power sensor for monitoring.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 # Wi-Fi and Bluetooth get in each other's way on the i350's radio only: an i.MX6 does not offer it.
 I350_ONLY = ("camera_wifi_first",)
+# Handling every Bluetooth report is only felt on the i.MX6's two processor cores: an i350 does not offer it.
+IMX6_ONLY = ("bluetooth_scan_less",)
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 MAX_STRIPS = 9
@@ -556,6 +575,7 @@ class KioskMqtt:
     KINDS = ("load", "motion", "display", "settings")
     reader = None                       # no notifications without the bridge's Changes: poll every second
     look_again = last_word = 0.0
+    load_poll = ""                      # LOAD_POLL_SECS as the settings files have it (_poll_display)
 
     def __init__(self, env, control, bus_info, changes=None):
         self.env, self.control = env, control
@@ -815,8 +835,7 @@ class KioskMqtt:
     def offered(self):
         """The lines of SETTINGS this panel has, by key."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
-        if common.backlight_max(BL) <= common.LEVEL_MAX:    # an i.MX6
-            without += I350_ONLY
+        without += I350_ONLY if common.is_imx6(BL) else IMX6_ONLY
         return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
@@ -1243,7 +1262,7 @@ class KioskMqtt:
         1 to 60 seconds (default QUIET_SECS). It is also how often a load's power is read while
         nothing is switched or dimmed."""
         try:
-            secs = float(getattr(self, "env", {}).get("LOAD_POLL_SECS", self.QUIET_SECS))
+            secs = float(self.load_poll or getattr(self, "env", {}).get("LOAD_POLL_SECS", self.QUIET_SECS))
         except (TypeError, ValueError):
             return float(self.QUIET_SECS)
         return max(1.0, min(60.0, secs)) if secs == secs else float(self.QUIET_SECS)
@@ -1356,6 +1375,7 @@ class KioskMqtt:
         # The two settings files are read once a look, for all that goes by them.
         base = read_env(KIOSK_ENV)
         cfg = common.with_overrides(base, read_env(OVERRIDES))
+        self.load_poll = cfg.get("LOAD_POLL_SECS", "")      # _quiet_secs: followed without a restart
         self._pub("display_state", read(f"{STATE_DIR}/state", "unknown"))
         self._pub("backlight", backlight_level(read(f"{BL}/brightness"), common.backlight_max(BL)))
         levels = read(f"{STATE_DIR}/levels").split()

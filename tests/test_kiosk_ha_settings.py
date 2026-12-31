@@ -188,7 +188,8 @@ def _load() -> types.ModuleType:
 
 
 _MQTT = _load()
-TABLE = list(_MQTT.SETTINGS)
+# The panel of these tests is an i350: what only an i.MX6 offers has tests of its own.
+TABLE = [s for s in _MQTT.SETTINGS if s.key not in _MQTT.IMX6_ONLY]
 KEYS = [s.key for s in TABLE]
 # What every entity of the table shows on a panel where nothing was ever set.
 UNSET = {
@@ -219,6 +220,8 @@ UNSET = {
     "intercom_mic": "OFF",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
+    "brilliant_locks": "ON",
+    "load_poll_secs": "10",
 }
 # What a change of each setting runs when the unit it belongs to is wanted (ON / a new value) and
 # when it is not (OFF). With an empty kiosk.env: no lock, and no other feature switched on.
@@ -250,6 +253,8 @@ RUNS = {
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
+    "brilliant_locks": [],  # the bridge reads it when the settings file is written
+    "load_poll_secs": [],  # this service reads it at each poll
 }
 # What a switch needs in the settings before Home Assistant may switch it on.
 NEEDS = {
@@ -337,6 +342,8 @@ def test_an_older_panel_is_not_offered_what_only_an_i350_has(
     k = _panel(mqtt_mod, tmp_path, {"gangbox_peripheral_0": DIMMER}, strips=True)
     mqtt_mod.common.backlight_max = lambda *_: 15  # an i.MX6
     assert set(mqtt_mod.SETTING_BY_KEY) - set(k.offered) == set(mqtt_mod.I350_ONLY)
+    assert set(mqtt_mod.IMX6_ONLY) <= set(k.offered)  # and it has what only an i.MX6 offers
+    assert ("switch", "bluetooth_scan_less") in _configs(k)
     assert ("switch", "camera_wifi_first") not in _configs(k)
     _send(k, "camera_wifi_first", "ON")
     assert not Path(mqtt_mod.OVERRIDES).exists()
