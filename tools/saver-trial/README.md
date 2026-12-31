@@ -19,15 +19,15 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 16 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 22 minutes |
+| `quick` | each of 10 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 15 minutes |
 | `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
 | `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
-| `look` | for the eyes only: stars at 15, gradient at 2 and at 5 pictures a second, 5 minutes each, twice | about 32 minutes |
+| `look` | for the eyes only: stars with trails and the three looks of the gradient, 5 minutes each, twice | about 42 minutes |
 
-Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 13, 32, and 13 minutes. To add another
+Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 9, 33, and 14 minutes. To add another
 background later, add its file and its cases in `cases.json`; nothing in `measure.py` changes.
 
-Set the rates of the `long` cases from the results of `quick` first. Both panels can run at the same time.
+Set the `long` cases from the results of `quick`, and the gradient's look to the one the user picked, first. Both panels can run at the same time.
 
 ## What counts as acceptable
 
@@ -40,7 +40,7 @@ On the 1st generation, against the photos measured in the same visit:
 If the 1st generation misses it: a lower rate, then moving for some minutes and standing still after that (standing still
 costs nothing), then only on the 2nd generation.
 
-Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 2 pictures a
+Only a look at both panels tells whether the gradient shows steps or grain, and whether it moves smoothly at 5 pictures a
 second. The 15 minutes of `long` with the gradient are the time for it.
 
 ## A moving background's file

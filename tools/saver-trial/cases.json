@@ -1,30 +1,25 @@
 {
   "quick": [
     {"name": "photos", "file": ""},
-    {"name": "stars standing still", "file": "SaverStars.qml", "set": {"running": false}},
-    {"name": "stars 20, pages under it drawn", "file": "SaverStars.qml", "set": {"rate": 20}},
     {"name": "stars 15", "file": "SaverStars.qml", "set": {"rate": 15}, "cover": true},
-    {"name": "stars 20", "file": "SaverStars.qml", "set": {"rate": 20}, "cover": true},
-    {"name": "stars 30", "file": "SaverStars.qml", "set": {"rate": 30}, "cover": true},
-    {"name": "stars full rate", "file": "SaverStars.qml", "set": {"rate": 0}, "cover": true},
-    {"name": "stars 20, 300 of them", "file": "SaverStars.qml", "set": {"rate": 20, "count": 300}, "cover": true},
-    {"name": "small pictures 20", "file": "StarsImages.qml", "set": {"rate": 20}, "cover": true},
-    {"name": "particles, full rate", "file": "StarsParticles.qml", "cover": true},
+    {"name": "stars 15, medium trails", "file": "SaverStars.qml", "set": {"rate": 15, "trail": 0.6}, "cover": true},
+    {"name": "stars 15, 300 with long trails", "file": "SaverStars.qml", "set": {"rate": 15, "trail": 1.5, "count": 300}, "cover": true},
     {"name": "gradient standing still", "file": "SaverDrift.qml", "set": {"running": false}, "cover": true},
-    {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true},
-    {"name": "gradient 5", "file": "SaverDrift.qml", "set": {"rate": 5}, "cover": true},
-    {"name": "gradient 15", "file": "SaverDrift.qml", "set": {"rate": 15}, "cover": true},
-    {"name": "gradient 5, turned by Qt, no shader", "file": "SaverDrift.qml", "set": {"rate": 5, "way": "turn"}, "cover": true},
+    {"name": "waves 5", "file": "SaverDrift.qml", "set": {"look": "waves", "rate": 5}, "cover": true},
+    {"name": "areas 5", "file": "SaverDrift.qml", "set": {"look": "areas", "rate": 5}, "cover": true},
+    {"name": "bands 5", "file": "SaverDrift.qml", "set": {"look": "bands", "rate": 5}, "cover": true},
+    {"name": "waves 5, noise for 4 bits", "file": "SaverDrift.qml", "set": {"look": "waves", "rate": 5, "levels": 15}, "cover": true},
     {"name": "photos, again", "file": ""}
   ],
   "long": [
     {"name": "photos", "file": ""},
-    {"name": "stars", "file": "SaverStars.qml", "set": {"rate": 15}, "cover": true},
-    {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true}
+    {"name": "stars, medium trails", "file": "SaverStars.qml", "set": {"rate": 15, "trail": 0.6}, "cover": true},
+    {"name": "gradient, areas", "file": "SaverDrift.qml", "set": {"look": "areas", "rate": 5}, "cover": true}
   ],
   "look": [
-    {"name": "stars 15", "file": "SaverStars.qml", "set": {"rate": 15}, "cover": true},
-    {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true},
-    {"name": "gradient 5", "file": "SaverDrift.qml", "set": {"rate": 5}, "cover": true}
+    {"name": "stars 15, medium trails", "file": "SaverStars.qml", "set": {"rate": 15, "trail": 0.6}, "cover": true},
+    {"name": "waves 5", "file": "SaverDrift.qml", "set": {"look": "waves", "rate": 5}, "cover": true},
+    {"name": "areas 5", "file": "SaverDrift.qml", "set": {"look": "areas", "rate": 5}, "cover": true},
+    {"name": "bands 5", "file": "SaverDrift.qml", "set": {"look": "bands", "rate": 5}, "cover": true}
   ]
 }

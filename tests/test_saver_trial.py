@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -93,8 +94,9 @@ def test_it_measures_every_case_and_puts_the_panel_back(panel, capsys):
     names = [
         c["name"] for c in json.loads((ROOT / "tools/saver-trial/cases.json").read_text())["quick"]
     ]
-    assert all(f"## {name}: {{" in said for name in names if "gradient" not in name)
-    assert "left out, its file was not sent: gradient 2" in said
+    drift = [name for name in names if re.match("gradient|waves|areas|bands", name)]
+    assert drift and all(f"left out, its file was not sent: {name}" in said for name in drift)
+    assert all(f"## {name}: {{" in said for name in names if name not in drift)
     assert "RESTORED, the same as before: True" in said
     assert panel.restarts == [[True, True], [False, False]] and clean(panel)
 
