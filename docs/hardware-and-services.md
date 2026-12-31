@@ -126,7 +126,8 @@ directly: it watches Brilliant's own screen-on decision through the shadow backl
     | `dim` | `DIM_LEVEL` (4) | `CPU_IDLE_GOV` | Idle by day with `SCREENSAVER=0` |
     | `asleep` | 0, `bl_power` 4 | `CPU_SLEEP_GOV` (`powersave`) | `SLEEP_START`–`SLEEP_END` (21:00–06:30) with `NIGHT_MODE=1` |
 
-    The schedule is re-checked about every 30 s while idle, and an answer about `NIGHT_ENTITY` every 2 s.
+    The schedule is re-checked about every 30 s while idle. An answer about `NIGHT_ENTITY` is
+    read every 2 s, and at once when it is new (the bridge ends the wait).
 
 ---
 

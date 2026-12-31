@@ -216,7 +216,7 @@ class Changes:
     """
 
     SOURCE = {"display": "files", "settings": "files",
-              "load": "bus", "motion": "bus", "ring": "bus", "security": "bridge"}
+              "load": "bus", "motion": "bus", "ring": "bus", "security": "bridge", "night": "bridge"}
     DISTRUST_SECS = 3600
     LATE_SECS = 0.5
     UI = ("display", "settings", "load", "security")     # the kinds GET /changes reports to the UI
@@ -572,6 +572,9 @@ class Night:
     no restart. "on" and "off" go to FILE with the time, where ha-kiosk-display.sh sees them. It
     believes them for NIGHT_STALE seconds, so a restart of Home Assistant does not switch the
     screen, and then goes by its clock. Any other answer leaves the file as it is.
+
+    What is new is passed on at once: "night" in Changes, for the sensor "Night decided by", and the
+    idle wait of ha-kiosk-display.sh is ended (nudge_display), so that it sees the file now.
     """
     FILE = "/run/ha-kiosk-shadow/night"         # "<epoch seconds> <on|off> <entity>"
     STALE = 600                                 # NIGHT_STALE in ha-kiosk-display.sh
@@ -611,26 +614,35 @@ class Night:
     def heard(self, said):
         """The UI's word: {"entity", "state"}, or None while it has no connection."""
         with self.lock:
-            if not self.entity:
-                return
-            if not isinstance(said, dict) or said.get("entity") != self.entity:
-                self.state = ""
-                return
-            state = said.get("state")
-            self.state = None if state is None else str(state)[:64]
-            if self.state not in ("on", "off"):
-                return
-            now = int(time.time())
-            try:
-                write_signal(self.FILE, f"{now} {self.state} {self.entity}\n")
-            except OSError as e:
-                if not self.failed:     # once, not with every heartbeat
-                    print(f"bridge: night signal: {e}", flush=True)
-                self.failed = True
-                return
-            if self.state != self.word:
-                print(f"bridge: {self.entity} is {self.state}: {'night' if self.state == 'on' else 'day'}", flush=True)
-            self.word, self.at, self.failed = self.state, now, False
+            state, word = self.state, self.word
+            self._keep(said)
+            new_state, new_word = self.state != state, self.word != word
+        if new_state or new_word:
+            changes.mark("night")
+        if new_word:
+            common.nudge_display()
+
+    def _keep(self, said):
+        if not self.entity:
+            return
+        if not isinstance(said, dict) or said.get("entity") != self.entity:
+            self.state = ""
+            return
+        state = said.get("state")
+        self.state = None if state is None else str(state)[:64]
+        if self.state not in ("on", "off"):
+            return
+        now = int(time.time())
+        try:
+            write_signal(self.FILE, f"{now} {self.state} {self.entity}\n")
+        except OSError as e:
+            if not self.failed:         # once, not with every heartbeat
+                print(f"bridge: night signal: {e}", flush=True)
+            self.failed = True
+            return
+        if self.state != self.word:
+            print(f"bridge: {self.entity} is {self.state}: {'night' if self.state == 'on' else 'day'}", flush=True)
+        self.word, self.at, self.failed = self.state, now, False
 
     def decided_by(self, cfg):
         """What decides the night now, by the rules of is_night in ha-kiosk-display.sh, for the

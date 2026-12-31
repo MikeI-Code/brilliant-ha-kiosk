@@ -579,13 +579,13 @@ def lan_ip(sock, mqtt_host):
 class KioskMqtt:
     # Poll intervals for the panel's state. QUIET_SECS: the default of LOAD_POLL_SECS, the fallback
     # poll while the bridge sends change notifications (its Changes: a wired load, a movement, the
-    # display's state, a settings file).
+    # display's state, a settings file, the night's entity).
     # BLIND_SECS: without notifications, as before. A notification triggers a read immediately (a tap
     # on the wall). Notifications that follow within GATHER_SECS are debounced (dimming sends 5 to 6 a
     # second). SETTLE_SECS after a notification there is one more read, for values that lag behind: the
     # power after dimming, the backlight after a new display state.
     QUIET_SECS, BLIND_SECS, GATHER_SECS, SETTLE_SECS = 10, 1, 0.3, 2
-    KINDS = ("load", "motion", "display", "settings")
+    KINDS = ("load", "motion", "display", "settings", "night")
     reader = None                       # no notifications without the bridge's Changes: poll every second
     look_again = last_word = 0.0
     load_poll = ""                      # LOAD_POLL_SECS as the settings files have it (_poll_display)
@@ -609,7 +609,7 @@ class KioskMqtt:
         # that integration's HA device through MQTT_DEVICE_ID.
         self.kiosk_only = str(env.get("KIOSK_MQTT", "1")).strip().lower() == "kiosk"
         if changes:
-            self.reader = changes.reader(("display", "settings") if self.kiosk_only else self.KINDS)
+            self.reader = changes.reader(("display", "settings", "night") if self.kiosk_only else self.KINDS)
         self.device_id = str(env.get("MQTT_DEVICE_ID", "")).strip()
         try:
             drop_not_allowed()

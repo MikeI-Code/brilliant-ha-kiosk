@@ -221,6 +221,41 @@ def test_a_file_that_cannot_be_written_is_said_once_and_not_followed(
     assert _decided(bridge)[0] == "entity"
 
 
+def test_only_news_is_passed_on(bridge: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sensor's reader is woken by a new state, and the display's wait is ended by a new answer.
+    The heartbeats that say the same again do neither."""
+    did: list[str] = []
+    monkeypatch.setattr(bridge.common, "nudge_display", lambda: did.append(_file(bridge) or ""))
+    monkeypatch.setattr(bridge.changes, "mark", did.append)
+    for state in ("off", "off", "on", "on"):
+        _hear(bridge, state)
+    # The answer is in the file before the display is told to look.
+    assert did == ["night", f"{NOW} off {ENTITY}\n", "night", f"{NOW} on {ENTITY}\n"]
+    did.clear()
+    _hear(bridge, "unavailable")  # the last answer stays: only the sensor has something to say
+    _hear(bridge, "unavailable")
+    bridge.night.heard(None)
+    _hear(bridge, "on")
+    assert did == ["night"] * 3
+    bridge.cfg.clear()
+    bridge.night.settings()
+    did.clear()
+    _hear(bridge, "off")  # no entity decides
+    assert did == []
+
+
+def test_the_sensors_reader_waits_for_the_night(
+    bridge: Any,
+    mqtt_mod: types.ModuleType,  # noqa: F811
+) -> None:
+    assert "night" in mqtt_mod.KioskMqtt.KINDS
+    reader = bridge.changes.reader(("night",))
+    reader.wait(0, 0)
+    assert reader.wait(0, 0) is False
+    _hear(bridge, "on")
+    assert reader.wait(0, 0) is True
+
+
 def test_the_bridge_looks_at_the_settings_when_it_starts_and_when_they_change() -> None:
     source = (ROOT / "kiosk" / "ha-kiosk-bridge.py").read_text("utf-8")
     main = source[source.index("\ndef main():") :]
@@ -296,7 +331,7 @@ exec 3< '{root}/looks'
 {STUBS}
 date() {{ case "$1" in +%s) echo {NOW} ;; *) echo 1200 ;; esac; }}
 {NIGHT}
-{_part("idle_state() {", "# Motion wake.")}
+{_part("TOUCH_REST=", "# Motion wake.")}
 touched_within() {{
     read -r what <&3 || exit 0
     case "$what" in on|off) echo "{NOW} $what x.y" > "$SHADOW/night" ;; gone) rm "$SHADOW/night" ;; esac

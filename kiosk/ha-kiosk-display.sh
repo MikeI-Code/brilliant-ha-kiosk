@@ -204,7 +204,7 @@ set_state() {  # set_state <awake|dim|photos|asleep>
 
 # The answer of NIGHT_ENTITY, "<epoch seconds> <on|off> <entity>", from ha-kiosk-bridge (Night there). It
 # counts for NIGHT_STALE seconds; then, and without one, the clock decides. read_night starts no
-# process: the idle loop calls it every 2 s.
+# process: the idle loop calls it every 2 s, and the bridge ends that wait when the answer is new.
 NIGHT_STALE=600
 read_night() {
     night_at=; night_word=
@@ -229,8 +229,8 @@ is_night() {
 # Returns 0 if the touchscreen produced an event within $1 seconds. A wake request that is already
 # there skips the wait (not 0; see wake_requested); one that comes during it counts when it ends.
 # $2 names the wait to others in KIOSK_WAIT. "idle" is the wait of a dark or idle screen: whoever knows
-# that a movement has begun, or has asked for a wake, ends that wait at once (nudge_display in
-# ha-kiosk-common.py), so the screen need not stay dark until the two seconds are over.
+# that a movement has begun or the night's entity has changed, or has asked for a wake, ends that wait
+# at once (nudge_display in ha-kiosk-common.py), so the screen need not wait until the two seconds are over.
 # Never put the reader in the background and "wait" for it: the bash on the panels leaves a signal that
 # interrupts "wait" blocked, so only the first wake request would ever arrive. Other builds of the same
 # version (5.1.16) do not, so this only shows on a panel.

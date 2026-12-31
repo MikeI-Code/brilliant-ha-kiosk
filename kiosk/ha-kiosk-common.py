@@ -319,8 +319,8 @@ def idle_wait():
 
 
 def nudge_display():
-    """Interrupts ha-kiosk-display.sh's idle wait, so that it checks the motion file or the wake
-    request immediately and not when its two-second wait times out.
+    """Interrupts ha-kiosk-display.sh's idle wait, so that it checks the motion file, the
+    night's answer, or the wake request immediately and not when its two-second wait times out.
 
     Its idle wait gets SIGALRM, which is what `timeout` gets when the time is up: to the script this
     is a wait that ran out. Only while the screen is idle: with the kiosk UI up the waits count how

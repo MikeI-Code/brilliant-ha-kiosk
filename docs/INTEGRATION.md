@@ -350,7 +350,8 @@ while `NIGHT_SOURCE=entity`, else empty. The UI follows that entity over its own
 Assistant (`subscribe_entities`) and, while connected, adds `"night": {"entity": "<id>", "state": "<state>"}`
 to the heartbeat (`state` is null for an entity Home Assistant does not have). A change of the entity sends a
 heartbeat at once. The bridge writes `on` and `off` to `/run/ha-kiosk-shadow/night`, which
-`ha-kiosk-display.sh` reads every 2 s while the screen is idle. Nothing asks Home Assistant on a timer.
+`ha-kiosk-display.sh` reads every 2 s while the screen is idle, and at once when the answer is new (the
+bridge ends its wait). Nothing asks Home Assistant on a timer.
 
 There is no transaction log and no boot-time recovery: an interruption during activation leaves
 `state=activating`, which `status` reports as `failed`; re-running `install` or `reapply` is safe.
