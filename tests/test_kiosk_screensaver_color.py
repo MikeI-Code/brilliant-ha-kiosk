@@ -2,7 +2,7 @@
 or a color (``SCREENSAVER_COLOR``).
 
 Three programs take part: ha-kiosk-display.sh lists the photos, whatever the background is,
-Screensaver.qml chooses between them and the color, and ha-kiosk-mqtt.py offers the settings to Home
+Screensaver.qml chooses between SaverPhotos.qml and SaverColor.qml, and ha-kiosk-mqtt.py offers the settings to Home
 Assistant. Each is tested with what a panel that already runs the kiosk may have in ``STOCK_ART``, the
 old name of SCREENSAVER_PHOTOS: it keeps its meaning, and counts only where the new name is not set.
 """
@@ -17,6 +17,7 @@ import pytest
 
 from tests.test_kiosk_ha_settings import (
     DISPLAY,
+    UI_SETTINGS,
     _change,
     _overrides,
     _send,
@@ -179,17 +180,27 @@ def _function(file: str, name: str) -> str:
 
 
 def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e1013" }') -> Any:
-    """What ``script`` returns after Screensaver.qml has read each (overrides.env, kiosk.env).
-    ``said`` is what it logged, ``theme`` stands in for Theme.qml."""
+    """What ``script`` returns after the screensaver has read each (overrides.env, kiosk.env), which
+    ``look()`` does again. ``colors`` is empty with photos, ``said`` is what was logged, and
+    ``theme`` stands in for Theme.qml."""
+    known = re.search(r"property var backgrounds: \((\{.*\})\)", _native("Screensaver.qml"))
+    assert known
     return _ui(
-        f"var Theme = {theme};\n"
-        "var colors = [], angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
+        f"var Theme = {theme}, backgrounds = {known.group(1)}, background, plain, color = {{}};\n"
+        "var colors, angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
-            [_function("Screensaver.qml", name) for name in ("readColor", "themeColor", "inkAt")]
+            [UI_SETTINGS, _function("Screensaver.qml", "known")]
+            + [_function("SaverColor.qml", name) for name in ("read", "themeColor", "ink")]
             + [_function("GradientFill.qml", name) for name in ("stopColor", "stopPlace")]
         )
-        + "\nreadColor(); var plain = colors.length > 0;\n"
+        + """
+function look() {
+    background = known(settings().get("SCREENSAVER_BACKGROUND")); plain = background === "color";
+    if (!plain) colors = []; else { colors = ["#000000"]; read(settings()); }
+}
+look();
+"""
         + script,
         cases,
     )
@@ -220,7 +231,7 @@ def test_without_the_choice_of_a_color_there_are_photos(line: str) -> None:
 @pytest.mark.parametrize("bad", ["Color", "colors", "mix", "off"])
 def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> None:
     case = ("", f"SCREENSAVER_BACKGROUND={bad}")
-    colors, said = _saver("readColor(); return [colors, said];", [case])[0]
+    colors, said = _saver("look(); return [colors, said];", [case])[0]
     assert colors == []
     assert said == [  # once, not at every look
         f"screensaver: SCREENSAVER_BACKGROUND is not photos or color, showing photos: {bad}"
@@ -279,7 +290,7 @@ def test_the_screensaver_shows_a_color_only_when_it_is_chosen() -> None:
 )
 def test_what_is_no_color_is_shown_as_black_and_said_in_the_log(bad: str) -> None:
     case = ("", f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{bad}"')
-    colors, angle, said = _saver("readColor(); return [colors, angle, said];", [case])[0]
+    colors, angle, said = _saver("look(); return [colors, angle, said];", [case])[0]
     assert (colors, angle) == (["#000000"], 180)
     assert len(said) == 1, "once, not at every look"
     assert said[0].startswith(
@@ -357,66 +368,51 @@ def test_clock_and_weather_can_be_read_on_the_color_behind_them(
     color: str, clock: str, weather: str
 ) -> None:
     case = ("", f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{color}"')
-    assert _saver("return [inkAt(0.2, 0.88), inkAt(0.8, 0.88)];", [case]) == [[clock, weather]]
+    assert _saver("return [ink(0.2, 0.88), ink(0.8, 0.88)];", [case]) == [[clock, weather]]
 
 
-def test_the_screensaver_draws_the_color_over_the_photos_and_loads_none() -> None:
-    saver = (NATIVE / "Screensaver.qml").read_text(encoding="utf-8")
-    assert (
-        "GradientFill { anchors.fill: parent; visible: ss.plain; colors: ss.colors; angle: ss.angle }"
-        in saver
-    )
-    assert saver.index("id: imgB") < saver.index("GradientFill {") < saver.index("Qt.formatTime")
-    assert 'var list = plain ? [] : Ha.readFile("/run/ha-kiosk-display/photos.txt")' in saver
-    # The color is known before the photos are read.
-    assert "if (active) { load(); loadWeather(); start(); }" in saver
-    assert "        readColor();\n    }\n    function start() {" in saver
+def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensaver_shows() -> None:
+    saver = _native("Screensaver.qml")
+    back = saver[saver.index("id: back\n") : saver.index("SaverForeground {")]
+    assert "active: ss.showing\n" in back
+    assert "source: ss.backgrounds[ss.background]\n" in back
+    # The settings are read before anything is loaded, so that the wrong one never is.
+    assert "if (active) read();\n        showing = active;" in saver
+    assert saver.index("SaverForeground {") > saver.index("id: back\n"), "the foreground is on top"
+    for file in re.findall(r'"(Saver\w+\.qml)"', saver):
+        text = _native(file)
+        assert re.search(r"^    function read\(settings\) \{", text, re.M), file
+        assert re.search(r"^    function ink\(x, y\) \{", text, re.M), file
 
 
 @needs_node
-def test_the_background_can_change_while_the_screensaver_shows() -> None:
-    """The photos come and go with it, and a look that finds nothing new leaves them alone."""
+def test_a_look_that_finds_nothing_new_leaves_the_photos_alone() -> None:
     script = (
-        "var Theme = { bg: '#0e1013' }, colors = [], angle = 180, refused = null, unknown = null;\n"
-        "var photos = [], pos = 0, photoSecs = 15, frontIsA = true, imgA = {}, imgB = {}, shown = 0;\n"
-        "console.log = function () {}; function shuffle(a) { return a; }\n"
-        "Object.defineProperty(globalThis, 'plain', { configurable: true,\n"
-        "    get: function () { return colors.length > 0; } });\n"
-        "function advance() { if (photos.length) shown++; }\n"
-        "var background = '', read = Ha.readFile; Ha = { readFile: function (path) {\n"
-        "    return /photos.txt$/.test(path) ? '/a.jpg\\n/b.jpg\\n'\n"
-        "        : /overrides/.test(path) ? 'SCREENSAVER_BACKGROUND=' + background : read(path); } };\n"
-        + "\n".join(
-            _function("Screensaver.qml", name)
-            for name in ("readColor", "themeColor", "start", "readAgain")
-        )
-        + "\nreadColor(); start();\n"
-        "return ['photos', 'color', 'color', 'photos', 'photos'].map(function (now) {\n"
-        "    background = now; readAgain(); return [colors, photos.length, shown]; });"
+        "var list = null, photoSecs = 15, started = 0;\n"
+        "function start() { list = []; started++; }\n"
+        f"{UI_SETTINGS}\n{_function('SaverPhotos.qml', 'read')}\n"
+        "read(settings()); read(settings()); read(settings()); return [started, photoSecs];"
     )
-    black = [["#000000"], 0, 1]
-    assert _ui(script, [("", "")]) == [[[[], 2, 1], black, black, [[], 2, 2], [[], 2, 2]]]
+    assert _ui(script, [("", ""), ("PHOTO_SECS=40", "")]) == [[1, 15], [1, 40]]
 
 
 def test_a_change_is_read_when_the_bridge_tells_of_it_and_by_the_clock_only_without_that() -> None:
     saver = _native("Screensaver.qml")
     assert (
-        'function onKindChanged(kind) { if (kind === "settings" && ss.active) ss.readAgain(); }'
+        'function onKindChanged(kind) { if (kind === "settings" && ss.showing) ss.read(); }'
         in saver
     )
     assert (
-        "interval: 5000; running: ss.active && !Panel.told.settings; repeat: true;"
-        " onTriggered: ss.readAgain()" in saver
+        "interval: 5000; running: ss.showing && !Panel.told.settings; repeat: true;"
+        " onTriggered: ss.read()" in saver
     )
-    # The photos rest while a color shows.
-    assert "running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance()" in saver
 
 
 def test_a_new_theme_is_taken_whichever_of_the_two_hears_of_it_first() -> None:
-    """main.qml takes the theme from the same files on the same notice, maybe after readColor()."""
-    saver = _native("Screensaver.qml")
-    assert "readonly property string themed: themeColor()" in saver
-    assert "onThemedChanged: if (active && plain) readAgain()" in saver
+    """main.qml takes the theme from the same files on the same notice, maybe after read()."""
+    color = _native("SaverColor.qml")
+    assert "readonly property string themed: themeColor()" in color
+    assert "onThemedChanged: if (settings) read(settings)" in color
 
 
 # ---------------------------------------------------------------- Home Assistant
@@ -551,8 +547,8 @@ def test_a_color_written_by_hand_that_is_none_is_not_shown_as_one(panel: Any) ->
 
 
 def test_the_form_in_home_assistant_takes_what_the_screen_takes(panel: Any) -> None:  # noqa: F811
-    """One way of writing a gradient: the pattern of the entity and the one in Screensaver.qml."""
-    saver = (NATIVE / "Screensaver.qml").read_text(encoding="utf-8")
+    """One way of writing a gradient: the pattern of the entity and the one in SaverColor.qml."""
+    saver = (NATIVE / "SaverColor.qml").read_text(encoding="utf-8")
     assert 'one = "#[0-9a-f]{6}"' in saver
     assert 'RegExp("^" + one + "(( " + one + "){1,3} \\\\d{1,3})?$", "i")' in saver
     line = panel.mod.SETTING_BY_KEY["screensaver_color"]

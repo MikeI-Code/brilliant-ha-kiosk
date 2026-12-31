@@ -41,17 +41,27 @@ Item {
         return true;
     }
     function readFile(path) { return readUrl("file://" + path); }
-    // A setting of the panel, null where it is not set: from overrides.env (Home Assistant) before kiosk.env, the
-    // last line of a file, whole with its spaces, less one pair of quotes around it.
-    function setting(key) {
-        var files = ["/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env"];
-        for (var i = 0; i < files.length; i++) {
-            var re = new RegExp("^" + key + "=(.*)$", "gm"), text = readFile(files[i]), m, found = null;
+    // The settings of the panel as they are now: get(KEY) is null where it is not set, on(KEY) is for a switch that
+    // is on unless a file says otherwise. From overrides.env (Home Assistant) before kiosk.env, the last line of
+    // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for.
+    function settings() {
+        var over = readFile("/var/lib/ha-kiosk/overrides.env"), env = readFile("/etc/ha-kiosk/kiosk.env");
+        function last(text, key) {
+            var re = new RegExp("^" + key + "=(.*)$", "gm"), m, found = null;
             while ((m = re.exec(text)) !== null) found = m[1];
-            if (found !== null) return found.trim().replace(/^(["'])(.*)\1$/, "$2");
+            return found === null ? null : found.trim().replace(/^(["'])(.*)\1$/, "$2");
         }
-        return null;
+        return {
+            get: function (key) { var set = last(over, key); return set !== null ? set : last(env, key); },
+            // In kiosk.env any line that says off counts, as SCREENSAVER_WEATHER always did.
+            on: function (key) {
+                var set = last(over, key);
+                return set !== null ? !/^(0|off|false|no)\b/i.test(set)
+                                    : !new RegExp("^" + key + "=[\"']?(0|off|false|no)\\b", "mi").test(env);
+            }
+        };
     }
+    function setting(key) { return settings().get(key); }
 
     function start() {
         if (sock.active) return;

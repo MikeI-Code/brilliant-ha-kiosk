@@ -218,6 +218,11 @@ UNSET = {
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
+    "screensaver_weather_position": "bottom_outer_right",
+    "screensaver_clock": "ON",
+    "screensaver_clock_position": "bottom_outer_left",
+    "screensaver_foreground": "panel",
+    "screensaver_shade": "gradient",
     "screensaver_background": "photos",
     "screensaver_photos": "fallback",
     "screensaver_color": "#000000",
@@ -253,7 +258,12 @@ RUNS = {
     "photo_level": [DISPLAY],
     "min_level": [],
     "photo_secs": [],
-    "screensaver_weather": [],
+    "screensaver_weather": [],  # Screensaver.qml reads these six when it starts, and while it shows
+    "screensaver_weather_position": [],
+    "screensaver_clock": [],
+    "screensaver_clock_position": [],
+    "screensaver_foreground": [],
+    "screensaver_shade": [],
     "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
     "screensaver_photos": [DISPLAY],
     "screensaver_color": [],  # as screensaver_background
@@ -524,6 +534,19 @@ def test_a_switch_takes_its_command_in_any_case(panel: Any, payload: str) -> Non
         ("SCREENSAVER_WEATHER=No", "screensaver_weather", "OFF"),
         ("SCREENSAVER_WEATHER=1", "screensaver_weather", "ON"),
         ("SCREENSAVER_WEATHER=nope", "screensaver_weather", "ON"),
+        ("SCREENSAVER_CLOCK=off", "screensaver_clock", "OFF"),
+        ("SCREENSAVER_CLOCK=1", "screensaver_clock", "ON"),
+        (
+            "SCREENSAVER_CLOCK_POSITION=top_inner_center",
+            "screensaver_clock_position",
+            "top_inner_center",
+        ),
+        ("SCREENSAVER_CLOCK_POSITION=top", "screensaver_clock_position", "bottom_outer_left"),
+        ("SCREENSAVER_WEATHER_POSITION=", "screensaver_weather_position", "bottom_outer_right"),
+        ("SCREENSAVER_FOREGROUND=off", "screensaver_foreground", "off"),
+        ("SCREENSAVER_FOREGROUND=0", "screensaver_foreground", "panel"),
+        ("SCREENSAVER_SHADE=shadow", "screensaver_shade", "shadow"),
+        ("SCREENSAVER_SHADE=none", "screensaver_shade", "gradient"),
         ("KIOSK_VOICE=1", "kiosk_voice", "ON"),
         ("KIOSK_VOICE=true", "kiosk_voice", "OFF"),  # the service wants exactly 1
     ],
@@ -1100,6 +1123,16 @@ def _ui(script: str, cases: list[tuple[str, str]]) -> Any:
     )
 
 
+_settings = re.search(
+    r"^    function settings\(\) \{.*?^    \}$",
+    (ROOT / "native" / "Ha.qml").read_text(encoding="utf-8"),
+    re.M | re.S,
+)
+assert _settings
+# Ha.settings() of the screen, on the files of _ui.
+UI_SETTINGS = "function readFile(path) { return Ha.readFile(path); }\n" + _settings.group()
+
+
 @needs_node
 def test_the_screensaver_reads_its_two_settings_from_the_overrides_first() -> None:
     cases: dict[tuple[str, str], list[Any]] = {
@@ -1119,18 +1152,19 @@ def test_the_screensaver_reads_its_two_settings_from_the_overrides_first() -> No
         ("", "SCREENSAVER_WEATHER=0\nSCREENSAVER_WEATHER=1"): [15, False],
         ('SCREENSAVER_WEATHER="1"', "SCREENSAVER_WEATHER=1\nSCREENSAVER_WEATHER=0"): [15, True],
     }
-    saver = (ROOT / "native" / "Screensaver.qml").read_text(encoding="utf-8")
-    load = re.search(r"^    function load\(.*?^    }$", saver, re.M | re.S)
-    first = re.search(r"property int photoSecs: (\d+)", saver)
-    weather = re.search(r"property bool showWeather: (\w+)", saver)
-    assert load and first and weather
+    read = {
+        name: re.search(r"^    function read\(.*?(?: }|^    })$", text, re.M | re.S)
+        for name in ("SaverPhotos.qml", "SaverWeather.qml")
+        for text in [(ROOT / "native" / name).read_text(encoding="utf-8")]
+    }
+    photos, weather = read["SaverPhotos.qml"], read["SaverWeather.qml"]
+    assert photos and weather
     script = (
-        f"var photoSecs = 99, showWeather = {weather.group(1)}, photos, pos, plain = false;\n"
-        "function shuffle(list) { return list; }\n"
-        "function readColor() {}\n"  # tests/test_kiosk_screensaver_color.py has the real one
-        f"{load.group()}\nload(); return [photoSecs, showWeather];"
+        "var photoSecs = 99, on = null, list = [];\n"
+        f"{UI_SETTINGS}\n{photos.group()}\nread(settings());\n"
+        f"(function () {{ {weather.group()}\nread(settings()); }})();\n"
+        "return [photoSecs, on];"
     )
-    assert first.group(1) == "15"
     assert _ui(script, list(cases)) == list(cases.values())
 
 

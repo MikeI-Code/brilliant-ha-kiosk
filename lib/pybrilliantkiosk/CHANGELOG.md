@@ -15,6 +15,7 @@
 - `SCREENSAVER_PHOTOS` is accepted: which photos. It replaces `STOCK_ART`, which stays accepted and counts on
   the panel while `SCREENSAVER_PHOTOS` is not set.
 - `SCREENSAVER_COLOR` is accepted: the color or gradient the screensaver shows with `SCREENSAVER_BACKGROUND=color`, or `theme`.
+- `SCREENSAVER_CLOCK`, `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_WEATHER_POSITION`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock, where the clock and the weather stand, what helps to read them, and whether anything stands on top of the background.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
