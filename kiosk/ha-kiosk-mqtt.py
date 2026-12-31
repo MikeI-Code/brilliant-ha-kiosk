@@ -225,7 +225,7 @@ def _field(kind, things, color, icon, wind=False):
                 says=f"{used}How many {things} there are. few: 60. normal: 120. many: 300."),
         _text(f"{key}_color", f"{var}_COLOR", f"{name} color", "mdi:palette", r"#[0-9A-Fa-f]{6}", 7, 7, color, "not_a_color", (),
               says=f"{used}The color of the {things}, such as #6fb7ff. The space behind them stays black."),
-        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), "15", (),
+        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), "30", (),
                 says=(f"{used}How many pictures are drawn a second. More looks smoother, and makes the panel work "
                       "harder and get warmer.")),
     )

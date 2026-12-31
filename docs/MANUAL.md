@@ -1120,7 +1120,7 @@ panel work harder and get warmer. What is none of the choices counts as the defa
 (60 stars), `normal` (120), or `many` (300). `SCREENSAVER_STARS_COLOR` is their color, such as `#6fb7ff`; what is not a
 color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many pictures are drawn a second, 10, 15, 20,
 or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
-`normal`, and 15.
+`normal`, and 30.
 
 **Rain and snow.** With `SCREENSAVER_BACKGROUND=rain`, rain falls on a black screen and splashes at the bottom, and every 30
 to 90 seconds soft lightning brightens the background for about a second. With `snow`, flakes sway down, and a
@@ -1229,17 +1229,17 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_STARS_SPEED` | `normal` | How fast the stars fly: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_STARS_COUNT` | `normal` | How many stars: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_STARS_COLOR` | `#ffffff` | The stars' color, in quotes |
-| `SCREENSAVER_STARS_RATE` | `15` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_STARS_RATE` | `30` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
 | `SCREENSAVER_RAIN_SPEED` | `normal` | How fast the rain falls: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_RAIN_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
 | `SCREENSAVER_RAIN_COUNT` | `normal` | How much rain: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_RAIN_COLOR` | `#a9c8f0` | The color of the rain, in quotes |
-| `SCREENSAVER_RAIN_RATE` | `15` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_RAIN_RATE` | `30` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `SCREENSAVER_SNOW_SPEED` | `normal` | How fast the snow falls: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_SNOW_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
 | `SCREENSAVER_SNOW_COUNT` | `normal` | How much snow: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_SNOW_COLOR` | `#ffffff` | The color of the snow, in quotes |
-| `SCREENSAVER_SNOW_RATE` | `15` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_SNOW_RATE` | `30` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
 | `PHOTO_SYNC_MINS` | `30` | How often to sync photos from HA (`0` = off) |
 | `PHOTO_DIRS` | — | Advanced: show exactly these panel folders, ignoring the rules above |

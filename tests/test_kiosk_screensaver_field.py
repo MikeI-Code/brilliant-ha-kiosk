@@ -22,7 +22,7 @@ each_kind = pytest.mark.parametrize("kind", KINDS)
 
 def _default(kind: str) -> list[Any]:
     _, _, pace, plain = KINDS[kind]
-    return [0, 15, pace, 120, plain]
+    return [0, 30, pace, 120, plain]
 
 
 def _read(kind: str, cases: list[tuple[str, str]]) -> list[Any]:

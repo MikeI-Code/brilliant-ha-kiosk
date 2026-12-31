@@ -22,7 +22,7 @@ Item {
 
     readonly property bool moving: true
     property int count: 120
-    property int rate: 15               // pictures a second: what this costs the processor grows with it
+    property int rate: 30               // pictures a second: what this costs the processor grows with it
     property real speed: pace
     property color color: plain
     property real t: Math.random() * 64 // 0 to 64, then again from 0. fly() must have no jump there
@@ -35,7 +35,7 @@ Item {
         return from[from.hasOwnProperty(one) ? one : unset];
     }
     function read(settings) {
-        rate = pick(settings, "RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, "15");
+        rate = pick(settings, "RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, "30");
         speed = pace * pick(settings, "SPEED", { slow: 0.5, normal: 1, fast: 2 }, "normal");
         count = pick(settings, "COUNT", { few: 60, normal: 120, many: 300 }, "normal");
         var text = settings.get(prefix + "COLOR");
