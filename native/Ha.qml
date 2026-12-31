@@ -41,6 +41,17 @@ Item {
         return true;
     }
     function readFile(path) { return readUrl("file://" + path); }
+    // A setting of the panel, null where it is not set: from overrides.env (Home Assistant) before kiosk.env, the
+    // last line of a file, whole with its spaces, less one pair of quotes around it.
+    function setting(key) {
+        var files = ["/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env"];
+        for (var i = 0; i < files.length; i++) {
+            var re = new RegExp("^" + key + "=(.*)$", "gm"), text = readFile(files[i]), m, found = null;
+            while ((m = re.exec(text)) !== null) found = m[1];
+            if (found !== null) return found.trim().replace(/^(["'])(.*)\1$/, "$2");
+        }
+        return null;
+    }
 
     function start() {
         if (sock.active) return;
