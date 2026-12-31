@@ -188,11 +188,11 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
     assert known
     return _ui(
         f"var Theme = {theme}, backgrounds = {known.group(1)}, background, plain, color = {{}};\n"
-        "var colors, angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
+        "var colors, angle = 180, refused = null, unknown = null, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
             [UI_SETTINGS, _function("Screensaver.qml", "known")]
-            + [_function("SaverColor.qml", name) for name in ("read", "themeColor", "ink")]
+            + [_function("SaverColor.qml", name) for name in ("read", "themeColor")]
             + [_function("GradientFill.qml", name) for name in ("stopColor", "stopPlace")]
         )
         + """
@@ -353,25 +353,6 @@ def test_the_gradient_spreads_its_colors_evenly_over_the_screen() -> None:
     ]
 
 
-@needs_node
-@pytest.mark.parametrize(
-    ("color", "clock", "weather"),
-    [
-        ("#1b2a41", "#ffffff", "#ffffff"),
-        ("#ffe9a8", "#000000", "#000000"),
-        ("#000000 #ffffff 180", "#000000", "#000000"),  # light at the bottom, where both stand
-        ("#000000 #ffffff 0", "#ffffff", "#ffffff"),
-        ("#000000 #ffffff 90", "#ffffff", "#000000"),
-        ("#000000 #ffffff 270", "#000000", "#ffffff"),
-    ],
-)
-def test_clock_and_weather_can_be_read_on_the_color_behind_them(
-    color: str, clock: str, weather: str
-) -> None:
-    case = ("", f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{color}"')
-    assert _saver("return [ink(0.2, 0.88), ink(0.8, 0.88)];", [case]) == [[clock, weather]]
-
-
 def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensaver_shows() -> None:
     saver = _native("Screensaver.qml")
     back = saver[saver.index("id: back\n") : saver.index("SaverForeground {")]
@@ -383,7 +364,6 @@ def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensave
     for file in re.findall(r'"(Saver\w+\.qml)"', saver):
         text = _native(file)
         assert re.search(r"^    function read\(settings\) \{", text, re.M), file
-        assert re.search(r"^    function ink\(x, y\) \{", text, re.M), file
 
 
 @needs_node

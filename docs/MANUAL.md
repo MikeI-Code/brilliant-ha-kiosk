@@ -1111,9 +1111,9 @@ side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken
 they stand one below the other. What is too high for the screen is left out, from the inner rows first.
 
 `SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
-soft shadow, and `nothing` leaves both out. With the last two, the texts are black on a light `SCREENSAVER_COLOR`; over photos
-they are always white. `SCREENSAVER_CLOCK=0` and `SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off`
-hides all widgets.
+soft shadow, and `nothing` leaves both out. The background and the widgets do not affect each other: the texts are white
+over every background, so with `nothing` they can be hard to read on a light one. `SCREENSAVER_CLOCK=0` and
+`SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets.
 
 `STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
 means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,

@@ -293,7 +293,7 @@ SETTINGS = (
             says=("How long each photo stays on the screensaver.")),
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
-            says=("Shows the current weather on the screensaver, over the photos or the color.")),
+            says=("Shows the current weather on the screensaver.")),
     # Screensaver.qml reads these, the two above, and the three below when the screensaver starts, and in it when a
     # settings file is written.
     _saver_place("weather", "weather", "mdi:weather-partly-cloudy", "bottom_outer_right"),
@@ -309,7 +309,8 @@ SETTINGS = (
     _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
             ("gradient", "shadow", "nothing"), "gradient", (),
             says=("What helps to read the widgets on the background. gradient: it is darker behind "
-                  "them. shadow: the texts have a large, soft shadow. nothing: only the texts.")),
+                  "them. shadow: the texts have a large, soft shadow. nothing: only the texts, which can be hard to "
+                  "read on a light background.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color"), "photos", (),

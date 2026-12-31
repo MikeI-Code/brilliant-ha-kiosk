@@ -36,20 +36,6 @@ Item {
     // main.qml may take a new theme from the settings files after read() has looked at them.
     readonly property string themed: themeColor()
     onThemedChanged: if (settings) read(settings)
-    // Black or white, whichever is easier to read on the color at this place (0 to 1, from the top left).
-    function ink(x, y) {
-        var a = angle * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
-        var across = Math.abs(width * sin) + Math.abs(height * cos);
-        var along = across > 0 ? 0.5 + ((x - 0.5) * width * sin - (y - 0.5) * height * cos) / across : 0;
-        var at = Math.max(0, Math.min(1, along)) * (colors.length - 1), i = Math.floor(at);
-        var from = colors[i], to = colors[Math.min(i + 1, colors.length - 1)], light = 0;
-        [0.2126, 0.7152, 0.0722].forEach(function (share, k) {
-            var one = parseInt(from.substr(1 + 2 * k, 2), 16), two = parseInt(to.substr(1 + 2 * k, 2), 16);
-            var c = (one + (two - one) * (at - i)) / 255;
-            light += share * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-        });
-        return light > 0.179 ? "#000000" : "#ffffff";
-    }
 
     GradientFill { anchors.fill: parent; colors: color.colors; angle: color.angle }
 }

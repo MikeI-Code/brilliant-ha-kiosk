@@ -287,6 +287,27 @@ def test_nothing_runs_while_the_screensaver_is_off() -> None:
     assert "sourceComponent: SaverShadow { of: widgets }" in _native(FILE)
 
 
-def test_only_the_foreground_darkens_the_background() -> None:
-    for file in re.findall(r'"(Saver\w+\.qml)"', _native("Screensaver.qml")):
-        assert not re.search(r'"#[0-9a-f]{2}000000"', _native(file)), file
+def test_the_background_and_the_widgets_do_not_affect_each_other() -> None:
+    """Neither is told anything of the other, and each reads only its own settings."""
+    saver = _native("Screensaver.qml")
+    backgrounds = re.findall(r'"(Saver\w+\.qml)"', saver)
+    assert backgrounds
+    widgets = re.findall(r"^        (Saver\w+) \{", _native(FILE), re.M)
+    assert {"SaverClock", "SaverWeather"} <= set(widgets)
+
+    def code(text: str) -> str:
+        return re.sub(r"//.*", "", text)
+
+    back, front = code(saver[saver.index("    Loader {") :]).split("SaverForeground {")
+    front = front[: front.index("\n    }")]
+    assert not re.search(r"\bfront\b", back)
+    assert not re.search(r"\bback\b|background", front)
+    other = r"\bink\b|\bquiet|SCREENSAVER_(CLOCK|WEATHER|SHADE|FOREGROUND)"
+    for file in backgrounds:
+        text = code(_native(file))
+        assert not re.search(other, text), file
+        assert not re.search(r'"#[0-9a-f]{2}000000"', text), f"{file} darkens a part of its picture"
+    other = r"SCREENSAVER_(BACKGROUND|PHOTOS|COLOR)|PHOTO_"
+    for file in [FILE, "SaverShadow.qml", *(f"{name}.qml" for name in widgets)]:
+        assert not re.search(other, code(_native(file))), file
+    assert 'readonly property color ink: "#ffffff"\n' in _native(FILE)
