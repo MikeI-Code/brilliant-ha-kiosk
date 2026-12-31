@@ -9,14 +9,13 @@ import QtQuick 2.15
 Item {
     id: stars
     readonly property bool moving: true
-    property bool running: true
     property int count: 120
     property int rate: 15               // pictures a second: what this costs the processor grows with it
     property real speed: 0.07           // how much of its way a star flies in a second
-    property real trail: 0              // how long the trail is, in seconds of flight at speed 0.07; 0: none
+    property real trail: 0              // how long the trail is, as a part of the star's way; 0: none
     property color color: "white"       // white: some stars a little blue, some a little yellow
-    property real t: 0                  // 0 to 64, then again from 0 without a jump
-    property double last: 0
+    property real t: Math.random() * 64 // 0 to 64, then again from 0 without a jump
+    property double last: Date.now()
     property var refused: null          // the setting that was last reported as no color
 
     // What is none of the choices is the default, as the panel's settings in Home Assistant show it.
@@ -25,7 +24,7 @@ Item {
             var one = settings.get("SCREENSAVER_STARS_" + name);
             return from[from.hasOwnProperty(one) ? one : unset];
         }
-        trail = pick("TRAILS", { off: 0, short: 0.25, medium: 0.6, long: 1.5 }, "off");
+        trail = pick("TRAILS", { off: 0, short: 0.0175, medium: 0.042, long: 0.105 }, "off");
         rate = pick("RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, "15");
         speed = pick("SPEED", { slow: 0.035, normal: 0.07, fast: 0.14 }, "normal");
         count = pick("COUNT", { few: 60, normal: 120, many: 300 }, "normal");
@@ -44,19 +43,18 @@ Item {
         t = (t + Math.min(250, Math.max(0, now - last)) / 1000 * speed) % 64;
         last = now;
     }
-    onRunningChanged: last = Date.now()
-    Component.onCompleted: { last = Date.now(); t = Math.random() * 64; }
-    Timer { interval: 1000 / stars.rate; repeat: true; running: stars.running; onTriggered: stars.step() }
+    Timer { interval: 1000 / stars.rate; repeat: true; running: true; onTriggered: stars.step() }
 
     Rectangle { anchors.fill: parent; color: "black" }
     ShaderEffect {
+        id: effect
         anchors.fill: parent
         property real t: stars.t
         property real columns: 3 * stars.count - 1
         property size area: Qt.size(width, height)
-        property real trail: stars.trail * 0.07
+        property real trail: stars.trail
         property color color: stars.color
-        mesh: GridMesh { resolution: Qt.size(3 * stars.count - 1, 1) }
+        mesh: GridMesh { resolution: Qt.size(effect.columns, 1) }
         vertexShader: "
             uniform highp mat4 qt_Matrix;
             attribute highp vec4 qt_Vertex;

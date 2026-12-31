@@ -3,6 +3,7 @@
   measure.py quick          each case of cases.json: processor use for 45 s, then pictures a second for 10 s
   measure.py long [secs]    the "long" cases, 900 s each: temperature, memory, and processor use
   measure.py wake [times]   the "long" cases, 8 wakes each: from the wake request to the lit controls
+  measure.py look [secs]    the "look" cases, 120 s each, twice: for the eyes only, nothing is measured
   measure.py restore        only puts the panel back
 
 Nothing is installed. The screen and display services get copies of their files from /run (memory) through a
@@ -66,9 +67,8 @@ def once(text, pattern, new):
 
 def patch_screensaver(text):
     """The new screensaver: a case is shown as soon as its settings are there, without a look every 5 s."""
-    text = once(text, r"^    Timer \{ interval: 5000; .*ss\.read\(\) \}\n",
+    return once(text, r"^    Timer \{ interval: 5000; .*ss\.read\(\) \}\n",
                 "    SaverProbe { active: ss.showing; onChanged: ss.read() }\n")
-    return text
 
 
 def patch_main(text):

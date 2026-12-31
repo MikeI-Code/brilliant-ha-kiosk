@@ -1,5 +1,6 @@
 """tools/saver-trial/measure.py on a made-up panel: what it changes, and that it always puts the panel back."""
 
+import functools
 import importlib.util
 import json
 import shutil
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("saver_trial", ROOT / "tools/saver-trial/measure.py")
 
 
+@functools.lru_cache
 def old(path):
     """The file as the panels have it: the trial does not fit this branch's own screensaver."""
     return subprocess.run(  # noqa: S603

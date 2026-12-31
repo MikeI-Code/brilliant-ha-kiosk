@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
@@ -38,8 +37,8 @@ def test_each_setting_is_taken_and_home_assistants_choice_wins() -> None:
     )
     over = 'SCREENSAVER_STARS_TRAILS="short"\nSCREENSAVER_STARS_COUNT="few"'
     assert _read([("", env), (over, env)]) == [
-        [1.5, 30, 0.14, 300, "#6fb7ff", []],
-        [0.25, 30, 0.14, 60, "#6fb7ff", []],
+        [0.105, 30, 0.14, 300, "#6fb7ff", []],
+        [0.0175, 30, 0.14, 60, "#6fb7ff", []],
     ]
 
 
@@ -59,23 +58,20 @@ def test_what_is_none_of_the_choices_is_the_default() -> None:
 
 @needs_node
 def test_a_bad_color_is_white_and_said_once_in_the_log() -> None:
-    for bad in ("blue", "#fff", "#1b2a41 #5b7fa6 180"):
-        *shown, said = _read([("", f'SCREENSAVER_STARS_COLOR="{bad}"')])[0]
-        assert shown == DEFAULT
-        assert said == [
-            f"screensaver: SCREENSAVER_STARS_COLOR is not a color, showing white: {bad}"
-        ]
+    bad = ["blue", "#fff", "#1b2a41 #5b7fa6 180"]
+    found = _read([("", f'SCREENSAVER_STARS_COLOR="{color}"') for color in bad])
+    said = "screensaver: SCREENSAVER_STARS_COLOR is not a color, showing white: "
+    assert found == [[*DEFAULT, [said + color]] for color in bad]
 
 
-def test_the_choices_and_defaults_are_those_of_home_assistant() -> None:
+@needs_node
+def test_each_choice_of_home_assistant_does_something_and_the_defaults_agree() -> None:
     table = {setting.key: setting for setting in TABLE}
-    text = _function(FILE, "read")
     for name in ("trails", "rate", "speed", "count"):
-        listed = re.search(rf'pick\("{name.upper()}", \{{(.*?)\}}, "(\w+)"\)', text)
-        assert listed
         setting = table[f"screensaver_stars_{name}"]
-        assert tuple(re.findall(r'"?(\w+)"?: ', listed[1])) == setting.options
-        assert listed[2] == setting.default
+        shown = _read([("", f"{setting.var}={option}") for option in setting.options])
+        assert len({str(one) for one in shown}) == len(setting.options), name
+        assert shown[setting.options.index(setting.default)] == [*DEFAULT, []], name
 
 
 def test_the_pages_under_it_are_not_drawn_and_its_ink_is_white() -> None:
