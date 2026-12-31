@@ -127,7 +127,8 @@ def test_the_bridge_reads_like_setup_and_overrides_win(
 
 def test_the_bridge_photo_sync_and_mqtt_start_use_the_shared_reader() -> None:
     src = (KIOSK / "ha-kiosk-bridge.py").read_text(encoding="utf-8")
-    assert src.count("common.read_settings()") == 3  # read_kiosk_env, start_photo_sync, wifi_first
+    # read_kiosk_env, start_photo_sync, wifi_first, BluetoothScan.follow, RingWatch.follow
+    assert src.count("common.read_settings()") == 5
     assert "common.read_env(" in src
 
 

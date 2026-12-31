@@ -24,13 +24,14 @@ Tile {
         x: Theme.pad; y: Theme.pad
         width: parent.width - 2 * Theme.pad; height: width * 9 / 16
         radius: 10 * Theme.u; color: Theme.track
-        Image {
+        // Loaded only in sight and once the pages stand still; the last still stays until the next
+        // has arrived (Picture.qml).
+        Picture {
             anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false
-            sourceSize.width: width
-            source: t.pic && t.visible ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
-            visible: status === Image.Ready
-            onStatusChanged: if (status === Image.Error) { t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity) }
+            cache: false
+            wanted: Qt.size(width, 0)
+            from: t.pic ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
+            onFailed: { t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity) }
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
         Rectangle {                     // age of an old still (solid, no translucency)

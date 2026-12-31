@@ -98,6 +98,9 @@ async def test_home_assistant_makes_an_entity_of_every_setting(
     hass: HomeAssistant, panel: Any, mod: types.ModuleType
 ) -> None:
     for s in mod.SETTINGS:
+        if s.key in mod.IMX6_ONLY:  # this panel is an i350
+            assert not er.async_get(hass).async_get_entity_id(s.kind, "mqtt", f"{NODE}_{s.key}")
+            continue
         state = hass.states.get(_entity(hass, s.kind, s.key))
         assert state, s.key
         shown = UNSET[s.key].lower() if s.kind == "switch" else UNSET[s.key]
