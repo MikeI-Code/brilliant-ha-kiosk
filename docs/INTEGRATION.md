@@ -497,7 +497,8 @@ whose `kiosk.env` does not say `MESH_LIGHTS=off`, says so every 5 s with a retai
 node name of those that offer and whose `<MQTT_BASE>/<node>/availability` is `online` publishes the
 discovery and the states, and carries out the commands. Every panel works that out by itself from
 the same topics, 15 s after it connected at the earliest. A panel that could not read the devices
-three times in a row withdraws its offer and looks again every 20 s. An entity is available while
+three times in a row withdraws its offer and looks again every 20 s. The serving panel looks every
+second, apart from the polling of the panel's own rows. An entity is available while
 the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
 (`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
 serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes

@@ -512,6 +512,7 @@ class KioskMqtt:
     mesh_beat = 0.0          # when it last said that it offers
     mesh_missed = None       # {id: good looks in a row it was missing from}
     mesh_wait = 0.0          # a panel that cannot read them looks again at this time, not every second
+    mesh_said = None         # {id or id/added: what was last published}; not in self.last, which is _poll_loop's
     mesh_added = None        # the ids of those that were added (read from MESH_ADDED at first use)
     peers_online = None      # {panel: connected?}, as the panels' availability says
     peers_offer = None       # {panel: when its offer was last heard}
@@ -536,6 +537,11 @@ class KioskMqtt:
         if self.peers_online is None:
             self.peers_online, self.peers_offer = {}, {}
         return self.peers_online, self.peers_offer
+
+    def _mesh_told(self):
+        if self.mesh_said is None:
+            self.mesh_said = {}
+        return self.mesh_said
 
     def _mesh_picks(self):
         if self.mesh_added is None:
@@ -602,6 +608,23 @@ class KioskMqtt:
             self._mesh_serving(False)
         self.mesh, self.mesh_missed = {}, None
 
+    def _mesh_loop(self):
+        """A look every second, apart from the panel's own polling (_poll_loop) and whatever that
+        waits for. The limits above count on it: some are numbers of looks, an offer has to be said
+        again before the others take it for stale (MESH_STALE), and a new state should be in Home
+        Assistant a second after a command. Only the serving panel reads the bus each time."""
+        while True:
+            self._mesh_look()
+            time.sleep(1)
+
+    def _mesh_look(self):
+        if self.kiosk_only or not self.c.is_connected():
+            return
+        try:
+            self._poll_mesh()
+        except Exception as e:  # noqa: BLE001 - the next look may go well
+            print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
+
     def _poll_mesh(self):
         now = time.monotonic()
         if now - self.mesh_connected < MESH_SETTLE:
@@ -642,7 +665,7 @@ class KioskMqtt:
             missed[i] = missed.get(i, 0) + 1
         gone = {i for i, n in missed.items() if n >= MESH_GONE}
         self.mesh_missed = {i: n for i, n in missed.items() if i not in found and i not in gone}
-        added = self._mesh_picks()
+        added, said = self._mesh_picks(), self._mesh_told()
         shown = {i: (*self.mesh[i][:2], i in added) for i in self.mesh_missed if i in self.mesh}
         shown.update({i: (name, kind, i in added) for i, (name, kind, _state) in found.items()})
         if shown != self.mesh or now >= self.mesh_again:
@@ -650,8 +673,8 @@ class KioskMqtt:
                 for what in ("add", kind) if picked else ("add",):
                     self.c.publish(self._mesh_topic(i, what), json.dumps(self._mesh_config(i, name, what)),
                                    retain=True)
-                self.last.pop(f"//mesh/{i}", None)
-                self.last.pop(f"//mesh/{i}/added", None)
+                said.pop(i, None)
+                said.pop(f"{i}/added", None)
             self._mesh_serving(True)
             self.mesh_again = now + MESH_REFRESH
         for i, (_name, kind, picked) in self.mesh.items():
@@ -665,12 +688,12 @@ class KioskMqtt:
         self.mesh = shown
         for i, (_name, _kind, picked) in shown.items():
             word = "ON" if picked else "OFF"
-            if self.last.get(f"//mesh/{i}/added") != word:
-                self.last[f"//mesh/{i}/added"] = word
+            if said.get(f"{i}/added") != word:
+                said[f"{i}/added"] = word
                 self.c.publish(f"{self.mroot}/{i}/added", word, retain=True)
         for i, (_name, _kind, state) in found.items():
-            if shown[i][2] and self.last.get(f"//mesh/{i}") != state:
-                self.last[f"//mesh/{i}"] = state
+            if shown[i][2] and said.get(i) != state:
+                said[i] = state
                 self.c.publish(f"{self.mroot}/{i}/state", state, retain=True)
 
     def _mesh_message(self, topic, payload, retained):
@@ -701,7 +724,7 @@ class KioskMqtt:
             elif what == "set":
                 if i in mesh and mesh[i][2] and not retained:
                     self.control.apply_mesh(self._load_request(payload), i)
-                    self.last.pop(f"//mesh/{i}", None)      # the next look sends its state again
+                    self._mesh_told().pop(i, None)         # the next look sends its state again
             return True
         if topic.startswith(self.root + "/") and parts[-1] == "availability" and len(parts) == self.root.count("/") + 3:
             online[parts[-2]] = payload == "online"
@@ -713,6 +736,7 @@ class KioskMqtt:
         self.c.connect_async(self.env["MQTT_HOST"], int(self.env.get("MQTT_PORT", "1883")), keepalive=30)
         self.c.loop_start()
         threading.Thread(target=self._poll_loop, daemon=True).start()
+        threading.Thread(target=self._mesh_loop, daemon=True).start()
 
     def _on_connect(self, client, userdata, flags, reason, props=None):
         # The time a panel gives the other panels' words (MESH_SETTLE) starts when this is done:
@@ -944,10 +968,6 @@ class KioskMqtt:
         if self.kiosk_only:
             self._poll_display()
             return
-        try:
-            self._poll_mesh()
-        except Exception as e:  # noqa: BLE001 - the panel's own lights and sensors go on
-            print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
         # Loads are read every second, so a tap on the wall and its power show up in HA at once; the
         # diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes power changes above
         # ~40 W / 10 %, temperature is effectively poll-only).

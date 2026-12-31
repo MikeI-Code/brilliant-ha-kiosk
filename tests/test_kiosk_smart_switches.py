@@ -599,34 +599,82 @@ def test_a_panel_takes_part_unless_its_settings_say_off(
     assert _said(k) == {f"{ROOT}/mesh/offers/{k.node}": "1"}
 
 
-def test_a_fault_with_them_does_not_stop_the_panels_own_polling(
+class _Stop(BaseException):
+    """Ends a loop that has no end."""
+
+
+def _loop(k: Any, mod: types.ModuleType, looks: int) -> list[float]:
+    """The loop runs for so many looks; how long it waited after each."""
+    waits: list[float] = []
+
+    def sleep(secs: float) -> None:
+        waits.append(secs)
+        if len(waits) == looks:
+            raise _Stop
+
+    real = mod.time
+    mod.time = SimpleNamespace(sleep=sleep, monotonic=time.monotonic, time=time.time)
+    try:
+        with pytest.raises(_Stop):
+            k._mesh_loop()
+    finally:
+        mod.time = real
+    return waits
+
+
+def test_they_are_looked_at_every_second_apart_from_the_panels_own_polling(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """The panel's own polling may wait as long as it likes: the offer to serve them, the looks a
+    removed device is missing from, and the state after a command do not wait with it."""
     k = _with_mesh(mqtt_mod, tmp_path)
     k.c.is_connected = lambda: True
+    looks: list[int] = []
+
+    def look() -> None:
+        looks.append(1)
+        if len(looks) == 2:
+            raise RuntimeError("out of the blue")
+
+    k._poll_mesh = look
+    assert _loop(k, mqtt_mod, 4) == [1, 1, 1, 1]
+    assert len(looks) == 4  # a fault is said, and the next look comes all the same
+    assert capsys.readouterr().out.count("Smart Dimmers and Smart Plugs: out of the blue") == 1
+
     k.motion_until, k.extra = 0.0, {}
-    k.control.gangs["faceplate_peripheral"] = {"movement_detected": "0"}
-    k.control.gangs["hardware_peripheral"] = {}
-    k.control.gangs["homekit_peripheral"] = {}
-    k.control.gangs["ble_peripheral"] = {}
-
-    def fails() -> None:
-        raise RuntimeError("out of the blue")
-
-    k._poll_mesh = fails
+    for name in ("faceplate", "hardware", "homekit", "ble"):
+        k.control.gangs[f"{name}_peripheral"] = {"movement_detected": "0"}
     k._poll()
-    assert "Smart Dimmers and Smart Plugs: out of the blue" in capsys.readouterr().out
+    assert len(looks) == 4  # not a part of the panel's own polling
     assert f"{ROOT}/{k.node}/load/state" in _said_any(k)
 
-    polled: list[str] = []
-    k._poll_mesh = lambda: polled.append("mesh")
-    k._poll()
-    assert polled == ["mesh"]
+    k.c.is_connected = lambda: False
+    _loop(k, mqtt_mod, 1)
+    k.c.is_connected = lambda: True
     k.kiosk_only = True  # beside another integration, which has these devices itself
-    k._poll()
-    assert polled == ["mesh"]
+    _loop(k, mqtt_mod, 1)
+    assert len(looks) == 4
+
+
+def test_the_looks_start_with_the_service(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    k = _with_mesh(mqtt_mod, tmp_path, {"MQTT_HOST": "broker"})
+    k.c.connect_async = lambda *_a, **_k: None
+    k.c.loop_start = lambda: None
+    started: list[Any] = []
+
+    def thread(target: Any, daemon: bool) -> Any:
+        assert daemon
+        return SimpleNamespace(start=lambda: started.append(target))
+
+    monkeypatch.setattr(mqtt_mod, "threading", SimpleNamespace(Thread=thread))
+    k.start()
+    assert started == [k._poll_loop, k._mesh_loop]
 
 
 def _said_any(k: Any) -> set[str]:
