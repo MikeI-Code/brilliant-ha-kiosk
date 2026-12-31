@@ -5,6 +5,7 @@ SaverField {
     id: snow
     prefix: "SCREENSAVER_SNOW_"
     pace: 0.08
+    usual: 30
     property real wind: 0               // as in SaverRain.qml
     extra: wind
     function readOwn(settings) {

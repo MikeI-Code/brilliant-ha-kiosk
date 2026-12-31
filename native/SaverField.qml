@@ -12,6 +12,7 @@ Item {
     property string prefix              // of its settings, such as SCREENSAVER_STARS_
     property real pace                  // the normal speed: how much of its way a light flies in a second
     property string plain: "#ffffff"    // its color where none is set
+    property int usual: 15              // pictures a second where none are set
     property real extra: 0              // for fly(), such as the wind
     // The part of the vertex shader that places a light. It is given `light`, a number for each, and t (0 to 64), and sets
     //   place    its middle in pixels           along    where it flies to, of length 1
@@ -22,7 +23,7 @@ Item {
 
     readonly property bool moving: true
     property int count: 120
-    property int rate: 30               // pictures a second: what this costs the processor grows with it
+    property int rate: usual            // pictures a second: what this costs the processor grows with it
     property real speed: pace
     property color color: plain
     property real t: Math.random() * 64 // 0 to 64, then again from 0. fly() must have no jump there
@@ -35,7 +36,7 @@ Item {
         return from[from.hasOwnProperty(one) ? one : unset];
     }
     function read(settings) {
-        rate = pick(settings, "RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, "30");
+        rate = pick(settings, "RATE", { "10": 10, "15": 15, "20": 20, "30": 30 }, usual);
         speed = pace * pick(settings, "SPEED", { slow: 0.5, normal: 1, fast: 2 }, "normal");
         count = pick(settings, "COUNT", { few: 60, normal: 120, many: 300 }, "normal");
         var text = settings.get(prefix + "COLOR");

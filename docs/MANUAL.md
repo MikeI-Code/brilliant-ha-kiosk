@@ -1120,14 +1120,14 @@ panel work harder and get warmer. What is none of the choices counts as the defa
 (60 stars), `normal` (120), or `many` (300). `SCREENSAVER_STARS_COLOR` is their color, such as `#6fb7ff`; what is not a
 color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many pictures are drawn a second, 10, 15, 20,
 or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
-`normal`, and 30.
+`normal`, and 15.
 
 **Rain and snow.** With `SCREENSAVER_BACKGROUND=rain`, rain falls on a black screen and splashes at the bottom, and every 30
 to 90 seconds soft lightning brightens the background for about a second. With `snow`, flakes sway down, and a
 layer of snow slowly grows at the bottom, melts, and starts again: at normal speed about every 13 minutes. `SCREENSAVER_RAIN_WIND`
 and `SCREENSAVER_SNOW_WIND` are `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The speed, number, color,
-and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but rain is
-light blue (`#a9c8f0`) unless you choose a color.
+and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but both
+draw 30 pictures a second unless you choose fewer, and rain is light blue (`#a9c8f0`) unless you choose a color.
 
 **The widgets in the foreground.** The clock and the weather are widgets. Each has a place, `SCREENSAVER_CLOCK_POSITION` and
 `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
@@ -1229,7 +1229,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_STARS_SPEED` | `normal` | How fast the stars fly: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_STARS_COUNT` | `normal` | How many stars: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_STARS_COLOR` | `#ffffff` | The stars' color, in quotes |
-| `SCREENSAVER_STARS_RATE` | `30` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_STARS_RATE` | `15` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
 | `SCREENSAVER_RAIN_SPEED` | `normal` | How fast the rain falls: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_RAIN_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
 | `SCREENSAVER_RAIN_COUNT` | `normal` | How much rain: `few` (60), `normal` (120), or `many` (300) |

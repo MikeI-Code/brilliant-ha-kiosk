@@ -241,7 +241,7 @@ UNSET = {
     "screensaver_stars_speed": "normal",
     "screensaver_stars_count": "normal",
     "screensaver_stars_color": "#ffffff",
-    "screensaver_stars_rate": "30",
+    "screensaver_stars_rate": "15",
     "screensaver_rain_speed": "normal",
     "screensaver_rain_wind": "calm",
     "screensaver_rain_count": "normal",

@@ -210,7 +210,7 @@ def _saver_place(widget, name, icon, default):
                          "edge), middle, or inner row, and left, center, or right. Two widgets can share a place."))
 
 
-def _field(kind, things, color, icon, wind=False):
+def _field(kind, things, color, icon, rate="15", wind=False):
     """The settings that the starfield, the rain, and the snow each have (SaverField.qml)."""
     key, var, name = f"screensaver_{kind}", f"SCREENSAVER_{kind.upper()}", f"Screensaver {kind}"
     used = f"Used when Screensaver background is {'starfield' if kind == 'stars' else kind}. "
@@ -225,7 +225,7 @@ def _field(kind, things, color, icon, wind=False):
                 says=f"{used}How many {things} there are. few: 60. normal: 120. many: 300."),
         _text(f"{key}_color", f"{var}_COLOR", f"{name} color", "mdi:palette", r"#[0-9A-Fa-f]{6}", 7, 7, color, "not_a_color", (),
               says=f"{used}The color of the {things}, such as #6fb7ff. The space behind them stays black."),
-        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), "30", (),
+        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), rate, (),
                 says=(f"{used}How many pictures are drawn a second. More looks smoother, and makes the panel work "
                       "harder and get warmer.")),
     )
@@ -376,8 +376,8 @@ SETTINGS = (
             says=("How long a trail each star of the starfield leaves behind.")),
     *_field("stars", "stars", "#ffffff", "mdi:star-outline"),
     # The rain and the snow (SaverRain.qml and SaverSnow.qml), which are read as the starfield.
-    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", wind=True),
-    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", wind=True),
+    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", rate="30", wind=True),
+    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", rate="30", wind=True),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
             10, 600, 60, "s", (),

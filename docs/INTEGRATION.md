@@ -587,7 +587,7 @@ hand-written until they became its first lines, and these:
 | `screensaver_stars_speed` | select | `SCREENSAVER_STARS_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_stars_count` | select | `SCREENSAVER_STARS_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_stars_color` | text | `SCREENSAVER_STARS_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
-| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `30` | nothing (as `screensaver_color`) |
+| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` | nothing (as `screensaver_color`) |
 | `screensaver_rain_speed` | select | `SCREENSAVER_RAIN_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_rain_wind` | select | `SCREENSAVER_RAIN_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
 | `screensaver_rain_count` | select | `SCREENSAVER_RAIN_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |

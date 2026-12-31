@@ -11,29 +11,30 @@ from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
 from tests.test_kiosk_screensaver_color import _function, _native
 
 FIELD = "SaverField.qml"
-# file, its own setting, the speed at normal, and its color
+# file, its own setting, the speed at normal, its color, and its pictures a second
 KINDS = {
-    "STARS": ("SaverStars.qml", "TRAILS", 0.07, "#ffffff"),
-    "RAIN": ("SaverRain.qml", "WIND", 0.5, "#a9c8f0"),
-    "SNOW": ("SaverSnow.qml", "WIND", 0.08, "#ffffff"),
+    "STARS": ("SaverStars.qml", "TRAILS", 0.07, "#ffffff", 15),
+    "RAIN": ("SaverRain.qml", "WIND", 0.5, "#a9c8f0", 30),
+    "SNOW": ("SaverSnow.qml", "WIND", 0.08, "#ffffff", 30),
 }
 each_kind = pytest.mark.parametrize("kind", KINDS)
 
 
 def _default(kind: str) -> list[Any]:
-    _, _, pace, plain = KINDS[kind]
-    return [0, 30, pace, 120, plain]
+    _, _, pace, plain, usual = KINDS[kind]
+    return [0, usual, pace, 120, plain]
 
 
 def _read(kind: str, cases: list[tuple[str, str]]) -> list[Any]:
     """[trail or wind, rate, speed, count, color, log] after each (overrides.env, kiosk.env) was read twice."""
-    file, _, pace, plain = KINDS[kind]
+    file, _, pace, plain, usual = KINDS[kind]
     text = _native(file)
     assert f'prefix: "SCREENSAVER_{kind}_"' in text and f"pace: {pace}\n" in text
     assert (f'plain: "{plain}"' in text) == (plain != "#ffffff")
+    assert (f"usual: {usual}\n" in text) == (usual != 15)
     found = _ui(
         "var said = [], trail, wind, rate, speed, count, color, refused = null;\n"
-        f"var prefix = 'SCREENSAVER_{kind}_', pace = {pace}, plain = '{plain}';\n"
+        f"var prefix = 'SCREENSAVER_{kind}_', pace = {pace}, plain = '{plain}', usual = {usual};\n"
         "console.log = function (line) { said.push(line); };\n"
         f"{UI_SETTINGS}\n{_function(FIELD, 'pick')}\n{_function(FIELD, 'read')}\n"
         f"{_function(file, 'readOwn')}\nread(settings()); read(settings());\n"

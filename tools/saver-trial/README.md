@@ -31,7 +31,7 @@ Both panels can run at the same time.
 ## What counts as acceptable
 
 On the 1st generation, against the photos measured in the same visit:
-- the screen program under 15 % of one core at 15 pictures a second, without the shadow. The user chose 30 as the default after seeing it on both panels, which costs about twice that,
+- the screen program under 15 % of one core at 15 pictures a second, without the shadow. The user chose 30 as the default of rain and snow after seeing it on both panels, which costs about twice that,
 - at most 3 degrees warmer after 15 minutes,
 - the median wake at most 0.05 s later,
 - memory within 5 MB, and no picture rate below the one asked for.
