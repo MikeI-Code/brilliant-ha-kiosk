@@ -1,8 +1,7 @@
 """Draws the moving gradient off screen on this computer (needs PyQt5 5.15). Not part of a release.
 
   draw.py cost <out>                   each look: drawing commands and time of a picture, at rest and after
-  draw.py look <out>                   each look with several gradients: contrast of the texts over the whole way,
-                                       and the largest change from one picture to the next at speed 3 and 15 a second
+  draw.py look <out>                   each look with several gradients: the largest change from one picture to the next at speed 3 and 15 a second
   draw.py saver <out>                  the screensaver with its settings, and what is left when it ends
   GRADIENT=<name> draw.py shade <out>  drawing commands with each SCREENSAVER_SHADE
   LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, RATE (5) a second of the clip
@@ -124,11 +123,6 @@ def pixels():
     return [[tuple(row[3 * x:3 * x + 3]) for x in range(0, image.width(), 16)] for row in rows]
 
 
-def light(color):
-    one, two, three = (c / 255 / 12.92 if c <= 10 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in color)
-    return 0.2126 * one + 0.7152 * two + 0.0722 * three
-
-
 if what == "cost":
     for kind in ("still", *LOOKS):
         root.setProperty("kind", "")
@@ -155,22 +149,16 @@ elif what == "look":
             d.setProperty("levels", 0)
             d.setProperty("colors", colors)
             d.setProperty("angle", float(angle))
-            ink = d.property("best")
-            least, most = 99, 0
+            most = 0
             for t in range(0, 3120, 78):
                 d.setProperty("t", t)
                 spin(0.02)
                 one = pixels()
-                for row in one:
-                    for color in row:
-                        own = light(color)
-                        least = min(least, 1.05 / (own + 0.05) if ink == "#ffffff" else (own + 0.05) / 0.05)
                 d.setProperty("t", t + 3 / 15)
                 spin(0.02)
                 two = pixels()
                 most = max(most, *(abs(a - b) for r, s in zip(one, two) for p, q in zip(r, s) for a, b in zip(p, q)))
-            print(f"{look}, {name}: ink {ink}, least contrast {least:.2f} (without the foreground's shade), "
-                  f"largest step {most} of 255")
+            print(f"{look}, {name}: largest step {most} of 255")
     root.setProperty("kind", "")
 elif what == "saver":
     # The settings, as the screensaver reads them, and what is left afterwards.

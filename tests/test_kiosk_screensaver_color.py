@@ -1,4 +1,4 @@
-"""What the screensaver shows (``SCREENSAVER_BACKGROUND``): photos, and which (``SCREENSAVER_PHOTOS``),
+"""The screensaver background (``SCREENSAVER_BACKGROUND``): photos, and which (``SCREENSAVER_PHOTOS``),
 or a color (``SCREENSAVER_COLOR``).
 
 Three programs take part: ha-kiosk-display.sh lists the photos, whatever the background is,
@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jinja2 import Environment
 
 from tests.test_kiosk_ha_settings import (
     DISPLAY,
@@ -188,11 +189,11 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
     return _ui(
         f"var Theme = {theme}, backgrounds = {known.group(1)}, background, plain, color = {{}};\n"
         "var key = 'SCREENSAVER_COLOR', unset = '#000000';\n"
-        "var colors, angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
+        "var colors, angle = 180, refused = null, unknown = null, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
             [UI_SETTINGS, _function("Screensaver.qml", "known")]
-            + [_function("SaverColor.qml", name) for name in ("read", "themeColor", "ink")]
+            + [_function("SaverColor.qml", name) for name in ("read", "themeColor")]
             + [_function("GradientFill.qml", name) for name in ("stopColor", "stopPlace")]
         )
         + """
@@ -353,25 +354,6 @@ def test_the_gradient_spreads_its_colors_evenly_over_the_screen() -> None:
     ]
 
 
-@needs_node
-@pytest.mark.parametrize(
-    ("color", "clock", "weather"),
-    [
-        ("#1b2a41", "#ffffff", "#ffffff"),
-        ("#ffe9a8", "#000000", "#000000"),
-        ("#000000 #ffffff 180", "#000000", "#000000"),  # light at the bottom, where both stand
-        ("#000000 #ffffff 0", "#ffffff", "#ffffff"),
-        ("#000000 #ffffff 90", "#ffffff", "#000000"),
-        ("#000000 #ffffff 270", "#000000", "#ffffff"),
-    ],
-)
-def test_clock_and_weather_can_be_read_on_the_color_behind_them(
-    color: str, clock: str, weather: str
-) -> None:
-    case = ("", f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{color}"')
-    assert _saver("return [ink(0.2, 0.88), ink(0.8, 0.88)];", [case]) == [[clock, weather]]
-
-
 def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensaver_shows() -> None:
     saver = _native("Screensaver.qml")
     back = saver[saver.index("id: back\n") : saver.index("SaverForeground {")]
@@ -383,7 +365,6 @@ def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensave
     for file in re.findall(r'"(Saver\w+\.qml)"', saver):
         text = _native(file)
         assert re.search(r"^    function read\(settings\) \{", text, re.M), file
-        assert re.search(r"^    function ink\(x, y\) \{", text, re.M), file
 
 
 @needs_node
@@ -520,6 +501,33 @@ def test_a_background_that_is_none_is_refused(panel: Any, payload: str) -> None:
     _send(panel, "screensaver_background", payload)
     assert _change(panel) == ("refused", "screensaver_background", "not_an_option")
     assert _overrides(panel) == {}
+
+
+def test_home_assistant_says_what_is_still_and_the_topics_keep_the_words(panel: Any) -> None:  # noqa: F811
+    """The dropdown has names of its own; what goes over MQTT and into the files does not change."""
+    line = panel.mod.SETTING_BY_KEY["screensaver_background"]
+    config = panel.mod.setting_config(line, "base")
+    names = {
+        "photos": "Still Photos",
+        "color": "Still Color/Gradient",
+        "moving_gradient": "Moving Color/Gradient",
+    }
+    assert dict(zip(line.options, line.names, strict=True)) == names
+    assert config["options"] == list(names.values())
+
+    def said(template: str, value: str) -> str:
+        return Environment(autoescape=True).from_string(config[template]).render(value=value)
+
+    for word, name in names.items():
+        assert said("value_template", word) == name
+        assert said("command_template", name) == word
+        assert said("command_template", word) == word
+        assert f"{name}:" in line.says
+    # A select without names is announced as before.
+    other = panel.mod.setting_config(panel.mod.SETTING_BY_KEY["screensaver_photos"], "base")
+    assert other["options"] == ["fallback", "only_mine", "mix", "only_stock"]
+    assert "value_template" not in other
+    assert "command_template" not in other
 
 
 def test_a_color_from_home_assistant_is_written_and_restarts_nothing(panel: Any) -> None:  # noqa: F811

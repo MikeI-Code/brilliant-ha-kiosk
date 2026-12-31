@@ -1,13 +1,13 @@
 // The foreground of the screensaver: where its widgets are placed, such as the clock and the weather.
 // Three rows at the top of the screen and three at the bottom (outer: at the edge, middle, inner), each with a
-// left, a center, and a right place. SCREENSAVER_FOREGROUND=off shows none of it.
+// left, a center, and a right place. SCREENSAVER_FOREGROUND=off shows none of it. Nothing here depends on the background.
 //
 // A widget is a file of its own with
 //   readonly property string key    its name in settings: SCREENSAVER_<key>_POSITION, and _FORM if it has several
 //   readonly property string home   its place unless that is set, such as "bottom_outer_left"
 //   property bool active            the screensaver is showing. While false: no timer, no request, no work
 //   readonly property bool has      there is something to show. While false it takes no room
-//   property color ink              the color of its texts, for the place it stands at
+//   property color ink              the color of its texts
 //   implicitHeight                  its height at the width that is set here
 // and, where it needs them:
 //   readonly property var forms     the names of the ways it can look, the first one is what it has unless set
@@ -21,8 +21,8 @@
 //   readonly property int footLines, property int lines    how many small lines it has, and the most of any widget
 //                                   beside it: with empty ones up to that, the large lines are level
 //   property string side            "left", "center", or "right": which way its texts are aligned
-//   property color faint            for lines that matter less: a little darker than ink on the dark gradient
-// has, widths, and feet must not depend on what is set here, and neither may implicitHeight on ink or y.
+//   property color faint            for lines that matter less: a little darker than ink with the dark gradient
+// has, widths, and feet must not depend on what is set here, and neither may implicitHeight on y.
 // To add one: a line at its place at the end of this file, and its settings in ha-kiosk-mqtt.py.
 import QtQuick 2.15
 import "."
@@ -33,7 +33,8 @@ Item {
     property bool on: true
     property string shade: "gradient"    // SCREENSAVER_SHADE: gradient, shadow, or nothing
     property string weatherEntity: ""
-    property var inkAt                   // function (x, y): the text color on the background alone
+    readonly property color ink: "#ffffff"
+    readonly property color faint: shade === "gradient" ? "#e0e0e0" : ink
     property var places: []              // of each widget: { edge, row, side }
     visible: active
 
@@ -231,15 +232,10 @@ Item {
         widget.x = Qt.binding(function () { return front.lined[i] ? front.sideEdge + front.lined[i].x : 0; });
         widget.y = Qt.binding(function () { return front.topEdge + (front.piled.y[i] || 0); });
         widget.opacity = Qt.binding(function () { return front.piled.y[i] === null || front.piled.y[i] === undefined ? 0 : 1; });
-        widget.ink = Qt.binding(function () { return front.inkOf(widget, i); });
+        widget.ink = Qt.binding(function () { return front.ink; });
         if (widget.step !== undefined) widget.step = Qt.binding(function () { return front.lined[i] ? front.lined[i].step : 0; });
         if (widget.side !== undefined) widget.side = Qt.binding(function () { return front.places[i] ? front.places[i].side : "left"; });
         if (widget.lines !== undefined) widget.lines = Qt.binding(function () { return front.linesBeside(i); });
-        if (widget.faint !== undefined) widget.faint = Qt.binding(function () { return front.shade === "gradient" ? "#e0e0e0" : front.inkOf(widget, i); });
-    }
-    // White on the dark gradient, else what can be read on the background at the widget's place.
-    function inkOf(widget, i) {
-        if (shade === "gradient" || !places[i]) return "#ffffff";
-        return inkAt({ left: 0.2, center: 0.5, right: 0.8 }[places[i].side], (widget.y + widget.implicitHeight / 2) / height);
+        if (widget.faint !== undefined) widget.faint = Qt.binding(function () { return front.faint; });
     }
 }

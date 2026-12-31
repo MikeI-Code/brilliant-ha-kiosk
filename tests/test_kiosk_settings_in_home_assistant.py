@@ -102,6 +102,7 @@ async def test_home_assistant_makes_an_entity_of_every_setting(
         state = hass.states.get(_entity(hass, s.kind, s.key))
         assert state, s.key
         shown = UNSET[s.key].lower() if s.kind == "switch" else UNSET[s.key]
+        shown = dict(zip(s.options, s.names, strict=False)).get(shown, shown)
         assert state.state == shown, s.key
         assert state.attributes["explanation"] == s.says, s.key
         assert state.attributes["friendly_name"].endswith(s.name), s.key
@@ -125,6 +126,9 @@ async def test_a_change_in_home_assistant_reaches_the_panel_and_comes_back(
         ("switch", "turn_off", "screensaver", {}, "SCREENSAVER", "0", "off"),
         ("switch", "turn_on", "kiosk_intercom", {}, "KIOSK_INTERCOM", "1", "on"),
         ("select", "select_option", "tab_labels", {"option": "off"}, "TAB_LABELS", "off", "off"),
+        # Home Assistant's name for it there, the panel's own word here.
+        ("select", "select_option", "screensaver_background", {"option": "Still Color/Gradient"},
+         "SCREENSAVER_BACKGROUND", "color", "Still Color/Gradient"),
         ("text", "set_value", "sleep_start", {"value": "22:15"}, "SLEEP_START", "22:15", "22:15"),
         ("text", "set_value", "ha_photo_folder", {"value": "Kitchen"}, "HA_PHOTO_FOLDER", "Kitchen", "Kitchen"),
         ("text", "set_value", "slider_target_2", {"value": "Office"}, "SLIDER_TARGET_2", "Office", "Office"),

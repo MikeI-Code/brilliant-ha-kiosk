@@ -1,11 +1,9 @@
-"""The moving gradient, a screensaver background (``SaverDrift.qml``): its settings, its movement, and its ink."""
+"""The moving gradient, a screensaver background (``SaverDrift.qml``): its settings and its movement."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
-
-import pytest
 
 from tests.test_kiosk_dashboard_buttons import _node
 from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
@@ -36,7 +34,7 @@ def _read(cases: list[tuple[str, str]], theme: str = '{ bg: "#0e1013" }') -> lis
 
 
 def _run(script: str, colors: list[str], more: Any = None) -> Any:
-    names = ("round", "channels", "ring", "luminance", "bestInk")
+    names = ("round", "channels", "ring")
     return _node(
         'var input = JSON.parse(require("fs").readFileSync(0, "utf8")), colors = input[0], more = input[1], t = 0;\n'
         "var Qt = { rgba: function (r, g, b) { return [r, g, b]; } };\n"
@@ -128,23 +126,6 @@ def test_the_end_of_the_way_meets_its_start_and_no_color_jumps() -> None:
     assert ends < 0.001
     assert step < 0.02
     assert first == after == before
-
-
-@needs_node
-@pytest.mark.parametrize(
-    ("colors", "ink"),
-    [
-        (["#0b1d3a", "#1f5f8b", "#6a3d7c"], "#ffffff"),
-        (["#fde2c8", "#f7b7a3", "#cfe3f5"], "#000000"),
-        (["#000000", "#102030"], "#ffffff"),
-        (["#ffffff"], "#000000"),
-    ],
-)
-def test_the_widgets_have_one_ink_for_all_colors_that_can_come_under_them(
-    colors: list[str], ink: str
-) -> None:
-    assert _run("return bestInk();", colors) == ink
-    assert _function(FILE, "ink") == "    function ink(x, y) { return best; }"
 
 
 def test_the_pages_under_it_are_not_drawn_while_it_moves() -> None:

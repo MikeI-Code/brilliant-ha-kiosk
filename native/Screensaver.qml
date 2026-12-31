@@ -1,17 +1,16 @@
 // The screensaver: one background over the whole screen, and the foreground with the widgets.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
 //
+// The two are separate, and neither affects the other: a background is not told whether there are widgets or where,
+// and the foreground is not told what is behind it. Each has settings of its own.
+//
 // Background: SCREENSAVER_BACKGROUND, a name of `backgrounds`. Each is a file of its own that exists only while
 // the screensaver shows, so it needs no switch to stop its timers. It fills the screen and has
 //   function read(settings)       called when it is there, and when the settings may have changed. `settings` is
 //                                 what Ha.settings() gives. Called again with nothing new, it must change nothing
-//   function ink(x, y)            the text color that can be read at this place (0 to 1 from the top left):
-//                                 "#ffffff" or "#000000", one for the whole time where the background moves
 // and, only if it moves all the time:
 //   property bool moving          true: the pages under it are not drawn, or every picture would draw them again
-// and, only if it has texts of its own to keep out of the way:
-//   property real quietTop, quietBottom    how far the foreground reaches in from the edge, in pixels. Set here
-// It draws its whole picture. Only the foreground darkens anything for its texts (SCREENSAVER_SHADE).
+// It draws the same picture with and without widgets.
 // To add one: its file, its name in `backgrounds`, and the option in ha-kiosk-mqtt.py.
 //
 // Foreground: SaverForeground.qml says what a widget is.
@@ -56,18 +55,13 @@ Rectangle {
         anchors.fill: parent
         active: ss.showing
         source: ss.backgrounds[ss.background]
-        onLoaded: {
-            item.read(ss.settings);
-            if (item.quietTop !== undefined) item.quietTop = Qt.binding(function () { return front.reachTop; });
-            if (item.quietBottom !== undefined) item.quietBottom = Qt.binding(function () { return front.reachBottom; });
-        }
+        onLoaded: item.read(ss.settings)
     }
     SaverForeground {
         id: front
         anchors.fill: parent
         active: ss.showing && on
         weatherEntity: ss.weatherEntity
-        inkAt: function (x, y) { return back.item ? back.item.ink(x, y) : "#ffffff"; }
     }
 
     // What is being chosen in Home Assistant is seen on the panel meanwhile: the settings are read again when
