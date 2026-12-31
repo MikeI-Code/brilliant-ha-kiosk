@@ -151,7 +151,7 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
         "var colors = [], angle = 180, refused = null, width = 480, height = 800, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
-            [_function("Screensaver.qml", name) for name in ("readColor", "inkAt")]
+            [_function("Screensaver.qml", name) for name in ("readColor", "themeColor", "inkAt")]
             + [_function("GradientFill.qml", name) for name in ("stopColor", "stopPlace")]
         )
         + "\nreadColor(); var plain = colors.length > 0;\n"
@@ -324,6 +324,29 @@ def test_the_screensaver_draws_the_color_over_the_photos_and_loads_none() -> Non
     assert (
         saver.index("readColor();\n        var list") > 0
     )  # the color is known before the photos are read
+
+
+def test_a_new_color_is_read_when_the_bridge_tells_of_it_and_by_the_clock_only_without_that() -> (
+    None
+):
+    saver = _native("Screensaver.qml")
+    assert (
+        'function onKindChanged(kind) { if (kind === "settings" && ss.active && ss.plain) ss.readColor(); }'
+        in saver
+    )
+    assert (
+        "interval: 5000; running: ss.active && ss.plain && !Panel.told.settings; repeat: true;"
+        " onTriggered: ss.readColor()" in saver
+    )
+    # The photos rest while a color shows.
+    assert "running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance()" in saver
+
+
+def test_a_new_theme_is_taken_whichever_of_the_two_hears_of_it_first() -> None:
+    """main.qml takes the theme from the same files on the same notice, maybe after readColor()."""
+    saver = _native("Screensaver.qml")
+    assert "readonly property string themed: themeColor()" in saver
+    assert "onThemedChanged: if (active && plain) readColor()" in saver
 
 
 # ---------------------------------------------------------------- Home Assistant

@@ -196,8 +196,8 @@ SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
             default="1",
-            says=("On: a clock and other information atop a photo slideshow. Off: the screen only dims, to "
-                  "Dimmed brightness.")),
+            says=("On: a clock and other information atop a photo slideshow or a color. Off: the screen "
+                  "only dims, to Dimmed brightness.")),
     _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
             default="1",
             says=("During the night hours the screen is off and a touch wakes it. Off: the panel behaves as "
@@ -276,14 +276,15 @@ SETTINGS = (
             says=("How long each photo stays on the screensaver.")),
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
-            says=("Shows the current weather on the photo screensaver.")),
+            says=("Shows the current weather on the screensaver, over the photos or the color.")),
     # What the screensaver shows. ha-kiosk-display.sh lists the photos for it when it starts.
     _select("stock_art", "STOCK_ART", "Stock art", "mdi:image-frame",
             ("fallback", "mix", "only", "color"), "fallback", (DISPLAY_UNIT,), reader="off_is_color",
             says=("What the screensaver shows. fallback: your photos, or the built-in pictures if you have none. "
                   "mix: both. only: the built-in pictures. color: no photos, but the Screensaver color.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
-    # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it when the screensaver starts, and every few seconds in it.
+    # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
+    # when the screensaver starts, and in it when a settings file is written.
     _text("screensaver_color", "SCREENSAVER_COLOR", "Screensaver color", "mdi:palette",
           r"[Tt]heme|#[0-9A-Fa-f]{6}(( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3})?", 5, 35, "#000000", "not_a_color", (),
           says=("Used when Stock art is color: a color such as #1b2a41, a gradient of two to four colors and its "

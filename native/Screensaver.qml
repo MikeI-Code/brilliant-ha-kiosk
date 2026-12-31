@@ -89,10 +89,7 @@ Rectangle {
         if (/^(color|off)( |$)/.test(setting("STOCK_ART") || "")) {
             var text = setting("SCREENSAVER_COLOR");
             if (text === null) text = "#000000";
-            if (/^[Tt]heme$/.test(text)) {
-                var style = Theme.style;
-                text = !style ? String(Theme.bg) : style.colors.join(" ") + (style.colors.length > 1 ? " " + style.angle : "");
-            }
+            if (/^[Tt]heme$/.test(text)) text = themeColor();
             if (!RegExp("^" + one + "(( " + one + "){1,3} \\d{1,3})?$", "i").test(text)) {
                 if (text !== refused)
                     console.log("screensaver: SCREENSAVER_COLOR is not a color or gradient, showing black: " + text.slice(0, 40));
@@ -104,6 +101,13 @@ Rectangle {
         if (parts.join() !== colors.join()) colors = parts;
         angle = to;
     }
+    function themeColor() {
+        var style = Theme.style;
+        return !style ? String(Theme.bg) : style.colors.join(" ") + (style.colors.length > 1 ? " " + style.angle : "");
+    }
+    // main.qml may take a new theme from the settings files after readColor() has looked at them.
+    readonly property string themed: themeColor()
+    onThemedChanged: if (active && plain) readColor()
     // Black or white, whichever is easier to read on the color at this place (0 to 1, from the top left).
     function inkAt(x, y) {
         var a = angle * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
@@ -219,6 +223,11 @@ Rectangle {
     Timer { interval: ss.photoSecs * 1000; running: ss.active && !ss.plain; repeat: true; onTriggered: ss.advance() }
     Minute { id: minute; running: ss.active }
     Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
-    // A color being chosen in Home Assistant is seen on the panel meanwhile.
-    Timer { interval: 5000; running: ss.active && ss.plain; repeat: true; onTriggered: ss.readColor() }
+    // A color being chosen in Home Assistant is seen on the panel meanwhile: it is read again when the
+    // bridge says that a settings file was written (Panel.kindChanged), and only without that every 5 s.
+    Connections {
+        target: Panel
+        function onKindChanged(kind) { if (kind === "settings" && ss.active && ss.plain) ss.readColor(); }
+    }
+    Timer { interval: 5000; running: ss.active && ss.plain && !Panel.told.settings; repeat: true; onTriggered: ss.readColor() }
 }
