@@ -41,6 +41,8 @@ def mqtt_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> types.ModuleTyp
     fake_subprocess = types.SimpleNamespace(run=lambda cmd, **_: calls.append(cmd))
     monkeypatch.setattr(module, "subprocess", fake_subprocess)
     module.restarts = calls
+    # Each change restarts at once here; test_kiosk_restart_limit.py sets the gap back for its own tests.
+    module.RESTART_GAP = 0.0
     return module
 
 
@@ -67,7 +69,9 @@ def test_values_are_written_quoted(mqtt_mod: types.ModuleType) -> None:
     assert 'SCREENSAVER="0"\n' in text
     assert "SCREENSAVER=0" not in text.replace('SCREENSAVER="0"', "")
     assert mqtt_mod.read_env(mqtt_mod.OVERRIDES) == {"MOTION_WAKE": "day", "SCREENSAVER": "0"}
-    assert mqtt_mod.restarts == [["systemctl", "restart", "ha-kiosk-display"]] * 2
+    assert [c for c in mqtt_mod.restarts if "reset-failed" not in c] == [
+        ["systemctl", "restart", "ha-kiosk-display"]
+    ] * 2
 
 
 @pytest.mark.parametrize(

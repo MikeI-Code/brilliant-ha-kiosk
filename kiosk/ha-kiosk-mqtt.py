@@ -312,6 +312,16 @@ SETTINGS = (
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 # Wi-Fi and Bluetooth get in each other's way on the i350's radio only: an i.MX6 does not offer it.
 I350_ONLY = ("camera_wifi_first",)
+# The capture service has camera code for the i.MX6 only (CAM_SUPPORTED there): an i350 does not
+# offer the camera's switch, and Capture does not count on the camera there.
+CAMERA_HERE = os.uname().machine != "aarch64"
+NEEDS_CAMERA = ("capture_video",)
+# A command the broker kept (retained) comes again at every reconnect, and would turn back on what
+# was turned off since. For what turns the microphone or the camera on, only a fresh one counts.
+FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video")
+# After a restart from here a unit is left alone for this many seconds: the changes that come
+# sooner are collected, and it restarts once for all of them (Service._hold).
+RESTART_GAP = 3.0
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 MAX_STRIPS = 9
@@ -364,19 +374,20 @@ def setting_config(s, base):
     return cfg
 
 
-def missing_permission(s, base):
+def missing_permission(s, base, cfg=None):
     """The permission in kiosk.env that ``s`` still needs for some of its values, else "". Not asked
-    for where a lock refuses it anyway."""
-    name = common.permission(base, s.var)
-    return "" if not name or common.permitted(base, name) or common.denied(base.get(name)) else name
+    for where a lock refuses it anyway. ``cfg``: the settings in force, for what is on already
+    (common.permissions)."""
+    return next((name for name in common.permissions(base, s.var, cfg)
+                 if not common.permitted(base, name) and not common.denied(base.get(name))), "")
 
 
-def permission_said(s, base):
+def permission_said(s, base, cfg=None):
     """The permission that is missing, and what may be set without. {} for a setting that never
     needs one."""
-    if s.var not in common.PERMISSIONS:
+    if s.var not in common.GUARDED:
         return {}
-    said = {"needs_permission": missing_permission(s, base)}
+    said = {"needs_permission": missing_permission(s, base, cfg)}
     if s.var == "HA_PHOTO_FOLDER":
         said["within"] = str(base.get(s.var) or "").strip().strip("/")
     return said
@@ -388,7 +399,7 @@ def switch_said(s, cfg, base):
     again, and ``blocked_by`` the reason of switch_blocked ("" when nothing keeps it off)."""
     stored = setting_state(s, cfg)
     return {"explanation": s.says, "stored": stored,
-            "blocked_by": switch_blocked(s, base, cfg) if stored == "ON" else "", **permission_said(s, base)}
+            "blocked_by": switch_blocked(s, base, cfg) if stored == "ON" else "", **permission_said(s, base, cfg)}
 
 
 def text_fits(s, value):
@@ -453,7 +464,8 @@ def unit_wanted(unit, base, cfg):
     kiosk.env with overrides.env on top, ``base`` kiosk.env alone (the privacy locks count
     from there only). None for a unit that always runs (the UI, the display service)."""
     flag = functools.partial(_flag, cfg)
-    mic, camera = not common.denied(base.get("ALLOW_MIC")), not common.denied(base.get("ALLOW_CAMERA"))
+    mic = not common.denied(base.get("ALLOW_MIC"))
+    camera = CAMERA_HERE and not common.denied(base.get("ALLOW_CAMERA"))
     if unit == VOICE_UNIT:
         return flag("KIOSK_VOICE") and mic
     if unit == INTERCOM_UNIT:
@@ -482,19 +494,20 @@ def unit_commands(unit, base, cfg):
     nothing that came over MQTT is ever part of a command. An opt-in unit gets what
     install-local.sh's start() does for it (enable and restart, or disable and stop).
 
-    The slider unit gives up after five starts in two minutes (StartLimitBurst), and systemd
-    counts these restarts too: setting up three touch sliders takes more. ``reset-failed`` clears
-    that count first, so the restart is not refused; a worker that keeps failing still stops at five."""
+    A unit gives up after some starts in a short time (StartLimitBurst: five in ten seconds, the
+    slider unit five in two minutes), systemd counts these restarts too, and Restart=always does
+    not bring back a unit whose start was refused. ``reset-failed`` clears that count first, so the
+    restart is not refused; a service that keeps failing by itself still stops at its limit."""
     wanted = unit_wanted(unit, base, cfg)
+    clear = ["systemctl", "reset-failed", unit]
     if unit == UI_UNIT:
         # The bridge, and so this service, is part of the UI's unit (PartOf) and is restarted
         # with it: the call must not wait for a job that stops its own caller. Always last.
-        return [["systemctl", "--no-block", "restart", unit]]
+        return [clear, ["systemctl", "--no-block", "restart", unit]]
     if wanted is None:
-        return [["systemctl", "restart", unit]]
+        return [clear, ["systemctl", "restart", unit]]
     if wanted:
-        clear = [["systemctl", "reset-failed", unit]] if unit == SLIDERS_UNIT else []
-        return [["systemctl", "enable", unit], *clear, ["systemctl", "restart", unit]]
+        return [["systemctl", "enable", unit], clear, ["systemctl", "restart", unit]]
     return [["systemctl", "disable", "--now", unit]]
 
 
@@ -767,6 +780,8 @@ class KioskMqtt:
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
         for s in self.offered.values():
             self._cfg(s.kind, s.key, setting_config(s, b))
+        if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
+            self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
         self._publish_sliders()
         self._cfg("sensor", "settings_change", {"name": "Last settings change", "icon": "mdi:cog-sync",
                                                 "entity_category": "diagnostic", "device_class": "enum",
@@ -796,6 +811,17 @@ class KioskMqtt:
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
+    restarts = threading.Lock()         # for the two below (_hold)
+
+    @property
+    def restarted(self):
+        """unit: when it was last restarted from here (monotonic)."""
+        return vars(self).setdefault("_restarted", {})
+
+    @property
+    def waiting(self):
+        """The units whose restart waits (_hold)."""
+        return vars(self).setdefault("_waiting", set())
 
     @property
     def offered(self):
@@ -803,6 +829,8 @@ class KioskMqtt:
         without = () if common.slider_strips_present() else SLIDER_ONLY
         if common.backlight_max(BL) <= common.LEVEL_MAX:    # an i.MX6
             without += I350_ONLY
+        if not CAMERA_HERE:
+            without += NEEDS_CAMERA
         return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
@@ -895,7 +923,7 @@ class KioskMqtt:
             return "unchanged", ""
         failed = []
         try:
-            done = set_overrides(values, restart, failed, self._hand_over)
+            done = set_overrides(values, restart, failed, self._before_ui, self._hold)
         except OSError as e:        # /var full or read-only: nothing changed, nothing was restarted
             print(f"mqtt: {OVERRIDES}: {e}", flush=True)
             if any(read_env(OVERRIDES).get(var) != value for var, value in values.items()):
@@ -917,6 +945,44 @@ class KioskMqtt:
     @staticmethod
     def _change_file():
         return os.path.join(os.path.dirname(OVERRIDES), CHANGE_FILE)
+
+    def _hold(self, unit):
+        """Whether a restart of ``unit`` waits: it was restarted from here less than RESTART_GAP
+        seconds ago. It is then restarted once, for all the changes that came meanwhile
+        (_restart_waiting). Six restarts in ten seconds are more than systemd starts."""
+        now = time.monotonic()
+        with self.restarts:
+            if now - self.restarted.get(unit, -RESTART_GAP) < RESTART_GAP:
+                self.waiting.add(unit)
+                return True
+            self.restarted[unit] = now
+            self.waiting.discard(unit)
+            return False
+
+    def _restart_waiting(self, every=False):
+        """Restart the units that waited long enough (_hold); ``every``: all that wait, now."""
+        now = time.monotonic()
+        with self.restarts:
+            due = {unit for unit in self.waiting
+                   if every or now - self.restarted.get(unit, -RESTART_GAP) >= RESTART_GAP}
+            self.waiting.difference_update(due)
+            self.restarted.update(dict.fromkeys(due, now))
+        if not due:
+            return
+        failed = []
+        restart_units(tuple(due), failed, self._before_ui)
+        if failed:
+            print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
+            self.change = ("applied", self.command_key, "restart_failed")
+
+    def _before_ui(self):
+        """Just before the UI is restarted, which ends this service: what still waits for its
+        restart gets it now, or it would be forgotten."""
+        with self.restarts:
+            self.waiting.discard(UI_UNIT)
+            self.waiting.discard(DISPLAY_UNIT)      # the UI's restart restarts it too
+        self._restart_waiting(every=True)
+        self._hand_over()
 
     def _hand_over(self):
         """Called once the settings are written and before the UI is restarted, which ends this
@@ -945,7 +1011,10 @@ class KioskMqtt:
             if UI_UNIT in restart and setting_state(s, cfg, base) == setting_state(s, after, base):
                 # The feature is as much on or off as it was: the UI has nothing new to see.
                 restart = tuple(unit for unit in restart if unit != UI_UNIT)
-        if not common.may_set(base, s.var, value):
+        # The permission counts against what comes of the change: with this value, nothing that
+        # is on may lack its permission (the intercom, once its microphone is turned back on).
+        after = {**cfg, s.var: value}
+        if not all(common.may_set(base, var, after[var], after) for var in common.GUARDED if var in after):
             return "refused", NOT_ALLOWED
         if (CAPTURE_UNIT in restart and UI_UNIT not in s.restart
                 and unit_wanted(CAPTURE_UNIT, base, cfg) != unit_wanted(CAPTURE_UNIT, base, {**cfg, s.var: value})):
@@ -1040,7 +1109,7 @@ class KioskMqtt:
             if s.kind == "switch":
                 self._pub(f"{s.key}/attributes", json.dumps(switch_said(s, cfg, base)))
             elif s.var in common.PERMISSIONS:
-                self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base)}))
+                self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base, cfg)}))
         for n in range(1, self.strips + 1):
             for part in ("target", "feed") if self.gangs else ("target",):
                 value = str(cfg.get(f"SLIDER_{part.upper()}_{n}", "")).strip()
@@ -1094,6 +1163,9 @@ class KioskMqtt:
         topic, payload = msg.topic, msg.payload.decode(errors="replace").strip()
         if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
             return      # a retained command is an old one, replayed at every reconnect
+        if msg.retain and topic in {f"{self.base}/{key}/set" for key in FRESH_ONLY}:
+            print(f"mqtt: {topic}: a retained command is ignored", flush=True)
+            return
         try:
             if topic == f"{self.disc}/status":
                 if payload == "online":
@@ -1201,6 +1273,7 @@ class KioskMqtt:
     def _poll_loop(self):
         while True:
             try:
+                self._restart_waiting()
                 self._poll()
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)
@@ -1334,11 +1407,11 @@ def drop_not_allowed():
     base, over = read_env(KIOSK_ENV), read_env(OVERRIDES)
     if not base:                    # no kiosk.env to read: not the moment to throw something away
         return
-    dropped = [var for var, value in over.items() if not common.may_set(base, var, value)]
+    dropped = [var for var, value in over.items() if not common.may_set(base, var, value, over)]
     if dropped:
         _write_overrides({var: value for var, value in over.items() if var not in dropped})
         print(f"mqtt: {', '.join(dropped)}: set from Home Assistant, but this panel's kiosk.env does not allow it "
-              f"({', '.join(sorted({common.permission(base, var) for var in dropped}))}): dropped", flush=True)
+              f"({', '.join(sorted({common.permission(base, var, over) for var in dropped}))}): dropped", flush=True)
 
 
 def _write_overrides(settings):
@@ -1350,7 +1423,7 @@ def _write_overrides(settings):
     os.replace(OVERRIDES + ".tmp", OVERRIDES)
 
 
-def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
+def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None, hold=None):
     """Persist runtime settings in one rewrite of overrides.env, then apply them.
 
     ``restart`` names the units that read the settings (unit_commands); none for settings
@@ -1361,7 +1434,7 @@ def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
     over, and the display service is then restarted whatever ``restart`` says: those it has to
     stop using. A systemctl call that fails is added to the list ``failed`` (not
     ``reset-failed``, which may fail for a unit that never ran). ``before_ui`` is called just
-    before the UI is restarted: that restart ends the caller.
+    before the UI is restarted: that restart ends the caller. ``hold``: see restart_units.
     """
     for var, value in values.items():
         if not safe_override(var, value):
@@ -1379,15 +1452,19 @@ def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
     units = tuple(restart)
     if rejected and DISPLAY_UNIT not in units and UI_UNIT not in units:
         units += (DISPLAY_UNIT,)        # a restart of the UI restarts the display service too
-    restart_units(units, failed, before_ui)
+    restart_units(units, failed, before_ui, hold)
     return True
 
 
-def restart_units(units, failed=None, before_ui=None):
-    """Have ``units`` take the settings as they are written now (see set_overrides)."""
+def restart_units(units, failed=None, before_ui=None, hold=None):
+    """Have ``units`` take the settings as they are written now (see set_overrides). ``hold`` is
+    asked for each unit that is to be restarted, and a unit it says yes for is left to the caller
+    to restart later. A unit that is to stop is stopped at once: turning something off never waits."""
     base = read_env(KIOSK_ENV)
     cfg = common.with_overrides(base, read_env(OVERRIDES))
     for unit in sorted(units, key=lambda u: u == UI_UNIT):      # the UI last (unit_commands)
+        if hold and unit_wanted(unit, base, cfg) is not False and hold(unit):
+            continue
         if unit == UI_UNIT and before_ui:
             before_ui()
         for command in unit_commands(unit, base, cfg):
