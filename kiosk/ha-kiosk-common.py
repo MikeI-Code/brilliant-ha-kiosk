@@ -110,6 +110,14 @@ PERMISSIONS = {
     "KIOSK_CAPTURE": "ALLOW_MIC",                       # and Capture, which records sound (see permission)
     "HA_PHOTO_FOLDER": "ALLOW_ANY_PHOTO_FOLDER",        # photos from outside kiosk.env's folder
 }
+# A permission counts against what comes of a change, not against the one setting: with the first
+# of these on, the second turns the microphone or the camera on as well, where kiosk.env has it on
+# and left the first off. Turning the first on then takes the second's permission too.
+TURNS_ON_WITH = {
+    "KIOSK_INTERCOM": "INTERCOM_MIC",                   # an intercom that was given a microphone
+    "KIOSK_CAPTURE": "CAPTURE_VIDEO",                   # Capture that was given the camera
+}
+GUARDED = frozenset(PERMISSIONS) | frozenset(TURNS_ON_WITH)
 
 
 def permitted(base, permission):
@@ -118,19 +126,38 @@ def permitted(base, permission):
     return bool(value) and not denied(value)
 
 
-def permission(base, var):
-    """The permission ``var`` takes on a panel with the kiosk.env ``base`` ("" when it takes none).
-    With the microphone locked, Capture has only the camera to record with, so turning it on takes the
-    camera's permission there: ALLOW_MIC cannot say yes and lock at once."""
+def permissions(base, var, over=None):
+    """The permissions ``var`` takes on a panel with the kiosk.env ``base``, the one that is its own
+    first (none: ()). With the microphone locked, Capture has only the camera to record with, so
+    turning it on takes the camera's permission there: ALLOW_MIC cannot say yes and lock at once.
+    What kiosk.env has on already for when ``var`` goes on (TURNS_ON_WITH) takes its permission too,
+    unless that is locked (a locked microphone or camera stays off whatever is turned on) or
+    ``over`` (overrides.env) has turned it off."""
+    own = PERMISSIONS.get(var, "")
     if var == "KIOSK_CAPTURE" and denied(base.get("ALLOW_MIC")):
-        return "ALLOW_CAMERA"
-    return PERMISSIONS.get(var, "")
+        own = "ALLOW_CAMERA"
+    names = [own] if own else []
+    other = TURNS_ON_WITH.get(var, "")
+    more = PERMISSIONS.get(other, "")
+    still_on = other not in (over or {}) or str(over[other]).strip() == "1"
+    if (more and more not in names and str(base.get(other) or "").strip() == "1" and still_on
+            and not denied(base.get(more))):
+        names.append(more)
+    return tuple(names)
 
 
-def may_set(base, var, value):
-    """Whether Home Assistant may set ``var`` to ``value`` on a panel with the kiosk.env ``base``."""
-    name = permission(base, var)
-    if not name or permitted(base, name):
+def permission(base, var, over=None):
+    """The first permission ``var`` still lacks on this panel, else the one that is its own ("" when
+    it takes none)."""
+    names = permissions(base, var, over)
+    return next((name for name in names if not permitted(base, name)), names[0] if names else "")
+
+
+def may_set(base, var, value, over=None):
+    """Whether Home Assistant may set ``var`` to ``value`` on a panel with the kiosk.env ``base`` and
+    the overrides.env ``over`` (or the settings in force)."""
+    names = permissions(base, var, over)
+    if all(permitted(base, name) for name in names):
         return True
     value, own = str(value).strip(), str(base.get(var) or "").strip()
     if var == "HA_PHOTO_FOLDER":
@@ -142,7 +169,7 @@ def may_set(base, var, value):
 def with_overrides(base, over):
     """The settings in force: ``over`` (overrides.env) on top of ``base`` (kiosk.env), without what
     needs a permission that ``base`` does not give."""
-    return {**base, **{var: value for var, value in over.items() if may_set(base, var, value)}}
+    return {**base, **{var: value for var, value in over.items() if may_set(base, var, value, over)}}
 
 
 def read_settings(paths=None):
@@ -194,7 +221,7 @@ def service_env(environ, keys, path=None):
     returned: nothing changes for a panel that was never sent such a command.
     """
     over = read_env(path or OVERRIDES_ENV)
-    found = {k: over[k] for k in keys if k in over and may_set(environ, k, over[k])}
+    found = {k: over[k] for k in keys if k in over and may_set(environ, k, over[k], over)}
     if not found:
         return environ
     env = dict(environ)
@@ -289,7 +316,8 @@ def idle_wait():
 
     The script marks that wait: KIOSK_WAIT=idle in the environment of its `timeout` (touched_within).
     So nothing has to be written for each wait, and a process number that was passed on can't be
-    somebody else's by now.
+    somebody else's by now. Only a `timeout` of GNU coreutils counts: BusyBox's is a watcher beside the
+    wait, and ending it would leave the wait without a time limit.
     """
     for pid in os.listdir(PROC):
         if not pid.isdigit():
@@ -299,8 +327,11 @@ def idle_wait():
                 if f.read().strip() != "timeout":
                     continue
             with open(os.path.join(PROC, pid, "environ"), "rb") as f:
-                if IDLE_WAIT in f.read().split(b"\0"):
-                    return int(pid)
+                if IDLE_WAIT not in f.read().split(b"\0"):
+                    continue
+            program = os.path.basename(os.readlink(os.path.join(PROC, pid, "exe")))
+            if program.startswith(("timeout", "coreutils")):     # "timeout.coreutils" on the panels
+                return int(pid)
         except (OSError, ValueError):       # it ended meanwhile
             continue
     return None
@@ -393,6 +424,13 @@ def level_max(variables):
     if top > 0:
         return top
     return 1000 if int(variables.get("intensity") or 0) > 100 else 100
+
+
+def mesh_level_max(variables):
+    """The top of a Smart Dimmer's `intensity` scale. A Smart Dimmer reports no
+    `max_intensity_value` and uses 0-1000 (read on one: levels of 750 and 800, dim range 167-1000),
+    so a low level there is not taken for the 0-100 scale, as level_max would."""
+    return int(variables.get("max_intensity_value") or 0) or 1000
 
 
 def valid_topic(topic):

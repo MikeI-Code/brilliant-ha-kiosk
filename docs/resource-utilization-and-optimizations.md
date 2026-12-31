@@ -99,8 +99,8 @@ dropping late frames on a live stream.
     is out of sight loads no pictures.
   * What is seen of a page is a picture of it (the `ShaderEffectSource` in `main.qml`). It follows the
     page while that stands on the screen, and stays as it is while the pages are swiped: a frame of a
-    swipe is then 6 commands. A page that is swiped in shows as it last stood there until the swipe
-    is over. While a page itself scrolls it is drawn directly: its picture would change with every
+    swipe is then 6 commands. A page that is swiped in shows as it last stood there until the pages
+    pause for 0.1 s (a finger that rests halfway, or the end of the slide) or the swipe is over. While a page itself scrolls it is drawn directly: its picture would change with every
     step, and the picture and then the screen are two drawing passes for each. Qt 5.15 cannot keep the picture of a page that is not visible up to date (what changes
     in such a page does not reach it), so none is taken off screen.
 
@@ -194,13 +194,16 @@ checks the motion file and the wake request between two waits. The idle screen's
 (`KIOSK_WAIT=idle` in the environment of its `timeout`), and `nudge_display` in `ha-kiosk-common.py`
 interrupts it with SIGALRM, the signal `timeout` gets when its time is up. It does so when a movement
 begins (`watch_motion`) and when a wake is requested (`wake_screen`). The lit screen's wait is not
-marked, because it measures how long the screen has gone unused. `set_state awake` sets the awake CPU
+marked, because it measures how long the screen has gone unused. Only a `timeout` of GNU coreutils is
+interrupted, because BusyBox's would leave the wait without a time limit. For 0.4 s after a touch has
+woken the screen, further touches are ignored, so a double tap presses nothing. `set_state awake` sets the awake CPU
 governor first and writes "awake" without a pause.
 
 **Fallback polling.** Each notification source keeps a slower poll as a fallback, because the
 notifications have not yet been checked against real doorbell presses and light switches over a longer
 time. If a poll finds a change that no notification announced, the bridge logs
-`missed notification for <kind>` and polls that kind every second for the next hour. Without the bus
+`missed notification for <kind>` and polls that kind every second for the next hour. A change found
+while the source is disconnected does not count as missed. Without the bus
 subscription, or without inotify, everything polls as it did before.
 
 ---

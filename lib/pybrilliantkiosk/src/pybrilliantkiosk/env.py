@@ -112,6 +112,7 @@ KNOWN_KEYS = frozenset(
         "MQTT_BASE",
         "MQTT_DISCOVERY_PREFIX",
         "MQTT_DEVICE_ID",
+        "MESH_LIGHTS",
         "DIAG_SECS",
         "LOAD_POLL_SECS",
         "KIOSK_VOICE",

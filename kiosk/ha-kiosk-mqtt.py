@@ -24,6 +24,13 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   sensor  Privacy                   open / mic_locked / camera_locked / mic_and_camera_locked
                                     (ALLOW_MIC / ALLOW_CAMERA, plus PANEL_GROUP; diagnostic)
 
+And one HA device for the whole home, "Brilliant Smart Switches", for Brilliant's Smart Dimmers and
+Smart Plugs, which every panel reaches over Bluetooth mesh:
+
+  switch  Add <name>                one for each device found, off at first: on adds the device below
+  light   <name>                    a Smart Dimmer that was added
+  switch  <name>                    a Smart Plug that was added (outlet)
+
 Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env). The
 entities of SETTINGS and the touch sliders say for themselves what they restart (`restart` in the
 table; unit_commands): most the display service, some nothing, because their reader takes the
@@ -31,8 +38,8 @@ value from the file while it runs. Turning the camera or the microphone on, or c
 folder outside the one in kiosk.env, also takes a permission in the panel's own kiosk.env
 (common.PERMISSIONS).
 
-Apart from switching and dimming those loads, everything here only reads Brilliant's bus: no
-calibration, HomeKit or BLE variable is ever written.
+Apart from switching and dimming those loads and the Smart Dimmers and Smart Plugs that were added,
+everything here only reads Brilliant's bus: no calibration, HomeKit or BLE variable is ever written.
 """
 import functools
 import json
@@ -91,6 +98,54 @@ def gb_suffix(n):
 
 
 GANGBOX = re.compile(r"gangbox_peripheral_(\d+)")
+MESH_ID = re.compile(r"[0-9a-f]{8,64}")     # a Smart Dimmer or Smart Plug, as the bus names it
+MESH_SETTLE = 15        # s after connecting before a panel serves them: the others' words are still arriving
+MESH_FAILS = 3          # looks in a row that could not read them before a panel steps back for another
+MESH_REFRESH = 600      # s after which the serving panel says again what there is
+MESH_BEAT = 5           # s between a panel's words that it still offers to serve them
+MESH_STALE = 20         # s without that word after which its offer does not count any more
+MESH_GONE = 30          # good looks in a row a device is missing from before it is taken away
+MESH_OFF = {"off", "0", "false", "no"}      # what MESH_LIGHTS says to keep a panel out of it
+MESH_ADDED = "/var/lib/ha-kiosk/mesh-added"     # the ids of the devices that were added, one a line
+MESH_MOST = 256         # at most this many are remembered as added
+
+
+def mesh_server(online, offers):
+    """The panel that serves Brilliant's Smart Dimmers and Smart Plugs: of those that offer to and
+    are connected, the first by name. Every panel works it out alone and arrives at the same one.
+    None when there is none."""
+    up = sorted(node for node in offers if online.get(node))
+    return up[0] if up else None
+
+
+def mesh_switches(now):
+    """{id: (name, kind, state)} of the devices a look found, without those that cannot be read
+    just now (a value missing or not a number). The kind: "plug", "dimmer" or "light" (on and off)."""
+    found = {}
+    for i, v in sorted(now.items()):
+        try:
+            if MESH_ID.fullmatch(i):
+                kind = "plug" if v.get("is_plug") else "dimmer" if "intensity" in v else "light"
+                state = {"state": "ON" if v["on"] == "1" else "OFF"}
+                if "intensity" in v:
+                    state["brightness"] = round(100 * int(v["intensity"]) / common.mesh_level_max(v))
+                found[i] = ((v.get("display_name") or "").strip() or "Brilliant switch", kind,
+                            json.dumps(state))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return found
+
+
+def read_added(path):
+    """The ids of the devices that were added, as this panel last knew them."""
+    return {line for line in read(path).split() if MESH_ID.fullmatch(line)}
+
+
+def write_added(path, added):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write("".join(i + "\n" for i in sorted(added)))
+    os.replace(path + ".tmp", path)
 
 
 def deciwatts_to_w(value):
@@ -433,6 +488,16 @@ SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 I350_ONLY = ("camera_wifi_first",)
 # Handling every Bluetooth report is only felt on the i.MX6's two processor cores: an i350 does not offer it.
 IMX6_ONLY = ("bluetooth_scan_less",)
+# The capture service has camera code for the i.MX6 only (CAM_SUPPORTED there): an i350 does not
+# offer the camera's switch, and Capture does not count on the camera there.
+CAMERA_HERE = os.uname().machine != "aarch64"
+NEEDS_CAMERA = ("capture_video",)
+# A command the broker kept (retained) comes again at every reconnect, and would turn back on what
+# was turned off since. For what turns the microphone or the camera on, only a fresh one counts.
+FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video")
+# After a restart from here a unit is left alone for this many seconds: the changes that come
+# sooner are collected, and it restarts once for all of them (Service._hold).
+RESTART_GAP = 3.0
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 MAX_STRIPS = 9
@@ -489,19 +554,20 @@ def setting_config(s, base):
     return cfg
 
 
-def missing_permission(s, base):
+def missing_permission(s, base, cfg=None):
     """The permission in kiosk.env that ``s`` still needs for some of its values, else "". Not asked
-    for where a lock refuses it anyway."""
-    name = common.permission(base, s.var)
-    return "" if not name or common.permitted(base, name) or common.denied(base.get(name)) else name
+    for where a lock refuses it anyway. ``cfg``: the settings in force, for what is on already
+    (common.permissions)."""
+    return next((name for name in common.permissions(base, s.var, cfg)
+                 if not common.permitted(base, name) and not common.denied(base.get(name))), "")
 
 
-def permission_said(s, base):
+def permission_said(s, base, cfg=None):
     """The permission that is missing, and what may be set without. {} for a setting that never
     needs one."""
-    if s.var not in common.PERMISSIONS:
+    if s.var not in common.GUARDED:
         return {}
-    said = {"needs_permission": missing_permission(s, base)}
+    said = {"needs_permission": missing_permission(s, base, cfg)}
     if s.var == "HA_PHOTO_FOLDER":
         said["within"] = str(base.get(s.var) or "").strip().strip("/")
     return said
@@ -513,7 +579,7 @@ def switch_said(s, cfg, base):
     again, and ``blocked_by`` the reason of switch_blocked ("" when nothing keeps it off)."""
     stored = setting_state(s, cfg)
     return {"explanation": s.says, "stored": stored,
-            "blocked_by": switch_blocked(s, base, cfg) if stored == "ON" else "", **permission_said(s, base)}
+            "blocked_by": switch_blocked(s, base, cfg) if stored == "ON" else "", **permission_said(s, base, cfg)}
 
 
 def text_fits(s, value):
@@ -580,7 +646,8 @@ def unit_wanted(unit, base, cfg):
     kiosk.env with overrides.env on top, ``base`` kiosk.env alone (the privacy locks count
     from there only). None for a unit that always runs (the UI, the display service)."""
     flag = functools.partial(_flag, cfg)
-    mic, camera = not common.denied(base.get("ALLOW_MIC")), not common.denied(base.get("ALLOW_CAMERA"))
+    mic = not common.denied(base.get("ALLOW_MIC"))
+    camera = CAMERA_HERE and not common.denied(base.get("ALLOW_CAMERA"))
     if unit == VOICE_UNIT:
         return flag("KIOSK_VOICE") and mic
     if unit == INTERCOM_UNIT:
@@ -609,19 +676,20 @@ def unit_commands(unit, base, cfg):
     nothing that came over MQTT is ever part of a command. An opt-in unit gets what
     install-local.sh's start() does for it (enable and restart, or disable and stop).
 
-    The slider unit gives up after five starts in two minutes (StartLimitBurst), and systemd
-    counts these restarts too: setting up three touch sliders takes more. ``reset-failed`` clears
-    that count first, so the restart is not refused; a worker that keeps failing still stops at five."""
+    A unit gives up after some starts in a short time (StartLimitBurst: five in ten seconds, the
+    slider unit five in two minutes), systemd counts these restarts too, and Restart=always does
+    not bring back a unit whose start was refused. ``reset-failed`` clears that count first, so the
+    restart is not refused; a service that keeps failing by itself still stops at its limit."""
     wanted = unit_wanted(unit, base, cfg)
+    clear = ["systemctl", "reset-failed", unit]
     if unit == UI_UNIT:
         # The bridge, and so this service, is part of the UI's unit (PartOf) and is restarted
         # with it: the call must not wait for a job that stops its own caller. Always last.
-        return [["systemctl", "--no-block", "restart", unit]]
+        return [clear, ["systemctl", "--no-block", "restart", unit]]
     if wanted is None:
-        return [["systemctl", "restart", unit]]
+        return [clear, ["systemctl", "restart", unit]]
     if wanted:
-        clear = [["systemctl", "reset-failed", unit]] if unit == SLIDERS_UNIT else []
-        return [["systemctl", "enable", unit], *clear, ["systemctl", "restart", unit]]
+        return [["systemctl", "enable", unit], clear, ["systemctl", "restart", unit]]
     return [["systemctl", "disable", "--now", unit]]
 
 
@@ -909,6 +977,8 @@ class KioskMqtt:
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
         for s in self.offered.values():
             self._cfg(s.kind, s.key, setting_config(s, b))
+        if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
+            self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
         self._publish_sliders()
         self._cfg("sensor", "settings_change", {"name": "Last settings change", "icon": "mdi:cog-sync",
                                                 "entity_category": "diagnostic", "device_class": "enum",
@@ -938,12 +1008,25 @@ class KioskMqtt:
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
+    restarts = threading.Lock()         # for the two below (_hold)
+
+    @property
+    def restarted(self):
+        """unit: when it was last restarted from here (monotonic)."""
+        return vars(self).setdefault("_restarted", {})
+
+    @property
+    def waiting(self):
+        """The units whose restart waits (_hold)."""
+        return vars(self).setdefault("_waiting", set())
 
     @property
     def offered(self):
         """The lines of SETTINGS this panel has, by key."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
         without += I350_ONLY if common.is_imx6(BL) else IMX6_ONLY
+        if not CAMERA_HERE:
+            without += NEEDS_CAMERA
         return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
@@ -1036,7 +1119,7 @@ class KioskMqtt:
             return "unchanged", ""
         failed = []
         try:
-            done = set_overrides(values, restart, failed, self._hand_over)
+            done = set_overrides(values, restart, failed, self._before_ui, self._hold)
         except OSError as e:        # /var full or read-only: nothing changed, nothing was restarted
             print(f"mqtt: {OVERRIDES}: {e}", flush=True)
             if any(read_env(OVERRIDES).get(var) != value for var, value in values.items()):
@@ -1058,6 +1141,69 @@ class KioskMqtt:
     @staticmethod
     def _change_file():
         return os.path.join(os.path.dirname(OVERRIDES), CHANGE_FILE)
+
+    def _hold(self, unit):
+        """Whether a restart of ``unit`` waits: it was restarted from here less than RESTART_GAP
+        seconds ago. It is then restarted once, for all the changes that came meanwhile
+        (_restart_waiting, by a timer). Six restarts in ten seconds are more than systemd starts."""
+        now = time.monotonic()
+        with self.restarts:
+            since = now - self.restarted.get(unit, -RESTART_GAP)
+            if since < RESTART_GAP:
+                self.waiting.add(unit)
+                # A timer of its own, set once per wait: nothing looks for this every second, and
+                # it does not depend on how often the poll loop comes round.
+                self._set_timer(RESTART_GAP - since)
+                return True
+            self.restarted[unit] = now
+            self.waiting.discard(unit)
+            return False
+
+    def _set_timer(self, seconds):
+        timer = threading.Timer(seconds, self._timer_due)
+        timer.daemon = True
+        timer.start()
+
+    def _timer_due(self):
+        """What _hold's timer runs, on a thread of its own: nothing else catches what goes wrong
+        here, and nothing else comes back for a unit that still waits (a timer may be a moment
+        early, and another unit's gap may end later)."""
+        try:
+            self._restart_waiting()
+        except Exception as e:  # noqa: BLE001 - logged; the settings are written already
+            print(f"mqtt: restart after a wait: {e}", flush=True)
+        now = time.monotonic()
+        with self.restarts:
+            left = [RESTART_GAP - (now - self.restarted.get(unit, now)) for unit in self.waiting]
+        if left:
+            self._set_timer(max(0.1, min(left)))
+
+    def _restart_waiting(self, every=False):
+        """Restart the units that waited long enough (_timer_due calls it); ``every``: all that
+        wait, now."""
+        now = time.monotonic()
+        with self.restarts:
+            due = {unit for unit in self.waiting
+                   if every or now - self.restarted.get(unit, -RESTART_GAP) >= RESTART_GAP}
+            self.waiting.difference_update(due)
+            self.restarted.update(dict.fromkeys(due, now))
+        if not due:
+            return
+        failed = []
+        restart_units(tuple(due), failed, self._before_ui)
+        if failed:
+            print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
+            self.change = ("applied", self.command_key, "restart_failed")
+            self._publish_change()      # now: the poll loop may not come round for a while
+
+    def _before_ui(self):
+        """Just before the UI is restarted, which ends this service: what still waits for its
+        restart gets it now, or it would be forgotten."""
+        with self.restarts:
+            self.waiting.discard(UI_UNIT)
+            self.waiting.discard(DISPLAY_UNIT)      # the UI's restart restarts it too
+        self._restart_waiting(every=True)
+        self._hand_over()
 
     def _hand_over(self):
         """Called once the settings are written and before the UI is restarted, which ends this
@@ -1086,7 +1232,10 @@ class KioskMqtt:
             if UI_UNIT in restart and setting_state(s, cfg, base) == setting_state(s, after, base):
                 # The feature is as much on or off as it was: the UI has nothing new to see.
                 restart = tuple(unit for unit in restart if unit != UI_UNIT)
-        if not common.may_set(base, s.var, value):
+        # The permission counts against what comes of the change: with this value, nothing that
+        # is on may lack its permission (the intercom, once its microphone is turned back on).
+        after = {**cfg, s.var: value}
+        if not all(common.may_set(base, var, after[var], after) for var in common.GUARDED if var in after):
             return "refused", NOT_ALLOWED
         if (CAPTURE_UNIT in restart and UI_UNIT not in s.restart
                 and unit_wanted(CAPTURE_UNIT, base, cfg) != unit_wanted(CAPTURE_UNIT, base, {**cfg, s.var: value})):
@@ -1147,6 +1296,10 @@ class KioskMqtt:
         self.change = (outcome, key, why)
         self.last.pop(key, None)            # say the value again, also after a refusal
         self.said = None
+        try:                                # now, not at the poll loop's next look
+            self._poll_settings()
+        except Exception as e:  # noqa: BLE001 - the next look says it
+            print(f"mqtt: {topic}: {e}", flush=True)
 
     def _publish_change(self):
         state, entity, why = self.change
@@ -1181,7 +1334,7 @@ class KioskMqtt:
             if s.kind == "switch":
                 self._pub(f"{s.key}/attributes", json.dumps(switch_said(s, cfg, base)))
             elif s.var in common.PERMISSIONS:
-                self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base)}))
+                self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base, cfg)}))
         for n in range(1, self.strips + 1):
             for part in ("target", "feed") if self.gangs else ("target",):
                 value = str(cfg.get(f"SLIDER_{part.upper()}_{n}", "")).strip()
@@ -1201,13 +1354,263 @@ class KioskMqtt:
             "mic": "locked" if mic else "allowed", "camera": "locked" if cam else "allowed",
             "group": str(self.env.get("PANEL_GROUP", "")).strip()}, sort_keys=True))
 
+    # ---------- Brilliant's Smart Dimmers and Smart Plugs ----------
+    # Smart Dimmers and Smart Plugs belong to the home, and every panel reaches them over Bluetooth
+    # mesh. Home Assistant gets a switch "Add <name>" for each one found, off at first. Turned on,
+    # it adds a light for a dimmer and a switch (outlet) for a plug, which may feed anything.
+    # One panel serves them all. Every panel that can read them says so every MESH_BEAT seconds
+    # (<MQTT_BASE>/mesh/offers/<node>), and the first by name of those that are connected and were
+    # heard of late does it (mesh_server). A panel that leaves is known by its availability (the
+    # broker's last will), one that hangs by its silence, and the next takes over. The entities
+    # are available while the serving panel is connected and its <base>/mesh_serving says that
+    # it serves: each panel takes that word back when it connects, so none is left from before.
+    # What was added is the retained <MQTT_BASE>/mesh/<id>/added (ON or OFF), which only the serving
+    # panel writes. Each panel also keeps it in MESH_ADDED, for a broker that lost what it kept.
+    # MESH_LIGHTS=off in a panel's settings file keeps that panel out of it.
+    mesh = {}                # what this panel serves now: {id: (name, kind, added)}
+    mesh_offered = False     # whether it offers to serve them
+    mesh_fails = 0           # looks in a row at which they could not be read
+    mesh_connected = 0.0     # when the broker last took this panel (time.monotonic())
+    mesh_again = 0.0         # when what there is gets said again
+    mesh_beat = 0.0          # when it last said that it offers
+    mesh_missed = None       # {id: good looks in a row it was missing from}
+    mesh_wait = 0.0          # a panel that cannot read them looks again at this time, not every second
+    mesh_said = None         # {id or id/added: what was last published}; not in self.last, which is _poll_loop's
+    mesh_added = None        # the ids of those that were added (read from MESH_ADDED at first use)
+    peers_online = None      # {panel: connected?}, as the panels' availability says
+    peers_offer = None       # {panel: when its offer was last heard}
+
+    @property
+    def root(self):
+        return self.base.rsplit("/", 1)[0]      # MQTT_BASE
+
+    @property
+    def mroot(self):
+        return f"{self.root}/mesh"
+
+    def _mesh_serving(self, yes):
+        self.c.publish(f"{self.base}/mesh_serving", "online" if yes else "offline", retain=True)
+
+    def _mesh_wanted(self):
+        """This panel takes part. Not beside another integration, which publishes the panel itself
+        (brilliant-mqtt has these devices too)."""
+        return not self.kiosk_only and str(self.env.get("MESH_LIGHTS", "")).strip().lower() not in MESH_OFF
+
+    def _mesh_peers(self):
+        if self.peers_online is None:
+            self.peers_online, self.peers_offer = {}, {}
+        return self.peers_online, self.peers_offer
+
+    def _mesh_told(self):
+        if self.mesh_said is None:
+            self.mesh_said = {}
+        return self.mesh_said
+
+    def _mesh_picks(self):
+        if self.mesh_added is None:
+            self.mesh_added = read_added(MESH_ADDED)
+        return self.mesh_added
+
+    def _mesh_pick(self, i, on):
+        """Remember that a device was added, or taken out again."""
+        added = self._mesh_picks()
+        if (i in added) == on or (on and len(added) >= MESH_MOST):
+            return
+        (added.add if on else added.discard)(i)
+        try:
+            write_added(MESH_ADDED, added)
+        except OSError as e:
+            print(f"mqtt: {MESH_ADDED}: {e}", flush=True)
+
+    def _mesh_offer(self, yes, now):
+        if self.mesh_offered != yes or (yes and now - self.mesh_beat >= MESH_BEAT):
+            self.mesh_offered, self.mesh_beat = yes, now
+            self.c.publish(f"{self.mroot}/offers/{self.node}", "1" if yes else "", retain=True)
+
+    def _mesh_turn(self, now):
+        """(whether this panel serves them now, whether another connected panel offers to)."""
+        peers_online, peers_offer = self._mesh_peers()
+        online = {**peers_online, self.node: True}
+        offers = {n for n, heard in list(peers_offer.items()) if n != self.node and now - heard < MESH_STALE}
+        others = any(online.get(n) for n in offers)
+        if self.mesh_offered:
+            offers.add(self.node)
+        return mesh_server(online, offers) == self.node, others
+
+    def _mesh_topic(self, i, kind):
+        """The discovery topic of a device that was added, or of its "Add" switch (kind "add")."""
+        if kind == "add":
+            return f"{self.disc}/switch/brilliant_mesh/{i}_added/config"
+        return f"{self.disc}/{'switch' if kind == 'plug' else 'light'}/brilliant_mesh/{i}/config"
+
+    def _mesh_config(self, i, name, kind):
+        m = f"{self.mroot}/{i}"
+        if kind == "add":
+            entity = {"unique_id": f"brilliant_mesh_{i}_added", "name": f"Add {name}",
+                      "icon": "mdi:plus-circle-outline", "entity_category": "config",
+                      "state_topic": f"{m}/added", "command_topic": f"{m}/added/set"}
+        else:
+            # A plug has the topics of a light: the same words go both ways.
+            level = {"brightness": True, "brightness_scale": 100} if kind == "dimmer" else {}
+            plug = {"device_class": "outlet", "value_template": "{{ value_json.state }}",
+                    "state_on": "ON", "state_off": "OFF",
+                    "payload_on": '{"state": "ON"}', "payload_off": '{"state": "OFF"}'}
+            entity = {"unique_id": f"brilliant_mesh_{i}", "name": name,
+                      **(plug if kind == "plug" else {"schema": "json", **level}),
+                      "state_topic": f"{m}/state", "command_topic": f"{m}/set"}
+        return {**entity,
+                # Available while the panel that serves it is connected, and says that it serves.
+                "availability": [{"topic": f"{self.base}/availability"}, {"topic": f"{self.base}/mesh_serving"}],
+                "availability_mode": "all",
+                "device": {"identifiers": ["brilliant_smart_switches"],
+                           "name": "Brilliant Smart Switches", "manufacturer": "Brilliant"}}
+
+    def _mesh_leave(self, others):
+        """Stop serving them. With no other panel to take over, their entities say so: unavailable."""
+        if self.mesh and not others:
+            self._mesh_serving(False)
+        self.mesh, self.mesh_missed = {}, None
+
+    def _mesh_loop(self):
+        """A look every second, apart from the panel's own polling (_poll_loop) and whatever that
+        waits for. The limits above count on it: some are numbers of looks, an offer has to be said
+        again before the others take it for stale (MESH_STALE), and a new state should be in Home
+        Assistant a second after a command. Only the serving panel reads the bus each time."""
+        while True:
+            self._mesh_look()
+            time.sleep(1)
+
+    def _mesh_look(self):
+        if self.kiosk_only or not self.c.is_connected():
+            return
+        try:
+            self._poll_mesh()
+        except Exception as e:  # noqa: BLE001 - the next look may go well
+            print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
+
+    def _poll_mesh(self):
+        now = time.monotonic()
+        if now - self.mesh_connected < MESH_SETTLE:
+            return                      # the others' words are still arriving
+        serving, others = self._mesh_turn(now)
+        if not self._mesh_wanted():
+            self._mesh_offer(False, now)
+            self._mesh_leave(others)
+            return
+        if self.mesh_offered and not serving:
+            self._mesh_offer(True, now)     # still there, should the serving panel go
+            self._mesh_leave(True)          # another panel's turn
+            return
+        if not self.mesh_offered and now < self.mesh_wait:
+            return
+        try:
+            found = mesh_switches(self.control.mesh())
+            if not found:
+                raise LookupError("none found")     # the bus has none to show just now: not "all were removed"
+        except Exception as e:  # noqa: BLE001 - after MESH_FAILS another panel gets the turn
+            # Said once. A home without any stays quiet.
+            if not self.mesh_fails and (self.mesh_offered or not isinstance(e, LookupError)):
+                print(f"mqtt: Smart Dimmers and Smart Plugs: {e}", flush=True)
+            self.mesh_fails += 1
+            if self.mesh_fails >= MESH_FAILS:
+                self._mesh_offer(False, now)
+                self._mesh_leave(others)
+                self.mesh_wait = now + MESH_STALE
+            return
+        self.mesh_fails = 0
+        offered = self.mesh_offered
+        self._mesh_offer(True, now)
+        if not offered:                 # it reads them: in line, and it serves from the next look on if it is its turn
+            return
+        # One that a look does not show stays for MESH_GONE looks: only then was it taken out of the home.
+        missed = self.mesh_missed if self.mesh_missed is not None else {}
+        for i in set(self.mesh) - set(found):
+            missed[i] = missed.get(i, 0) + 1
+        gone = {i for i, n in missed.items() if n >= MESH_GONE}
+        self.mesh_missed = {i: n for i, n in missed.items() if i not in found and i not in gone}
+        added, said = self._mesh_picks(), self._mesh_told()
+        shown = {i: (*self.mesh[i][:2], i in added) for i in self.mesh_missed if i in self.mesh}
+        shown.update({i: (name, kind, i in added) for i, (name, kind, _state) in found.items()})
+        if shown != self.mesh or now >= self.mesh_again:
+            for i, (name, kind, picked) in shown.items():
+                for what in ("add", kind) if picked else ("add",):
+                    self.c.publish(self._mesh_topic(i, what), json.dumps(self._mesh_config(i, name, what)),
+                                   retain=True)
+                said.pop(i, None)
+                said.pop(f"{i}/added", None)
+            self._mesh_serving(True)
+            self.mesh_again = now + MESH_REFRESH
+        for i, (_name, kind, picked) in self.mesh.items():
+            # Out of Home Assistant: one that left the home, with its "Add" switch, and one whose
+            # "Add" switch was turned off. Only here, where a command was seen: never because the
+            # broker or the file has nothing to say about it.
+            if i in gone:
+                self.c.publish(self._mesh_topic(i, "add"), "", retain=True)
+            if picked and (i in gone or not shown[i][2]):
+                self.c.publish(self._mesh_topic(i, kind), "", retain=True)
+        self.mesh = shown
+        for i, (_name, _kind, picked) in shown.items():
+            word = "ON" if picked else "OFF"
+            if said.get(f"{i}/added") != word:
+                said[f"{i}/added"] = word
+                self.c.publish(f"{self.mroot}/{i}/added", word, retain=True)
+        for i, (_name, _kind, state) in found.items():
+            if shown[i][2] and said.get(i) != state:
+                said[i] = state
+                self.c.publish(f"{self.mroot}/{i}/state", state, retain=True)
+
+    def _mesh_message(self, topic, payload, retained):
+        """True when the message was about the Smart Dimmers and Smart Plugs: another panel coming
+        or going, one offering to serve them, what was added, or a command, which only the serving
+        panel carries out. A retained command comes again at every reconnect: it is of some other
+        time."""
+        parts = topic.split("/")
+        online, offers = self._mesh_peers()
+        mesh = self.mesh                # what it serves at this moment: the poll replaces it
+        if topic.startswith(self.mroot + "/"):
+            name = topic[len(self.mroot) + 1:]
+            i, _, what = name.partition("/")
+            if i == "offers":
+                if payload:
+                    offers[what] = time.monotonic()
+                else:
+                    offers.pop(what, None)
+            elif not MESH_ID.fullmatch(i):
+                pass
+            elif what == "added":
+                # The broker's kept word, or the serving panel's. A serving panel hears its own.
+                if retained or not mesh:
+                    self._mesh_pick(i, payload == "ON")
+            elif what == "added/set":
+                if i in mesh and not retained and payload in ("ON", "OFF"):
+                    self._mesh_pick(i, payload == "ON")     # the next look adds it, or takes it out
+            elif what == "set":
+                if i in mesh and mesh[i][2] and not retained:
+                    self.control.apply_mesh(self._load_request(payload), i)
+                    self._mesh_told().pop(i, None)         # the next look sends its state again
+            return True
+        if topic.startswith(self.root + "/") and parts[-1] == "availability" and len(parts) == self.root.count("/") + 3:
+            online[parts[-2]] = payload == "online"
+            return True
+        return False
+
     # ---------- connection ----------
     def start(self):
         self.c.connect_async(self.env["MQTT_HOST"], int(self.env.get("MQTT_PORT", "1883")), keepalive=30)
         self.c.loop_start()
         threading.Thread(target=self._poll_loop, daemon=True).start()
+        threading.Thread(target=self._mesh_loop, daemon=True).start()
 
     def _on_connect(self, client, userdata, flags, reason, props=None):
+        # The time a panel gives the other panels' words (MESH_SETTLE) starts when this is done:
+        # none of them is delivered before.
+        self.mesh_connected = float("inf")
+        try:
+            self._connected(client, reason)
+        finally:
+            self.mesh_connected = time.monotonic()
+
+    def _connected(self, client, reason):
         if reason.is_failure:
             print(f"mqtt: connect failed: {reason}", flush=True)
             return
@@ -1215,6 +1618,18 @@ class KioskMqtt:
         client.subscribe(f"{self.base}/+/set")
         client.subscribe(f"{self.base}/wake/press")
         client.subscribe(f"{self.disc}/status")         # HA restarted -> resend discovery
+        # The Smart Dimmers and Smart Plugs. This panel does not serve or offer yet: its words of
+        # before it restarted are taken back. Then: who is connected, who offers to serve them,
+        # what was added, commands.
+        self.peers_online, self.peers_offer = {}, {}
+        self.mesh, self.mesh_missed, self.mesh_offered = {}, None, False
+        client.publish(f"{self.mroot}/offers/{self.node}", "", retain=True)
+        self._mesh_serving(False)
+        if self._mesh_wanted():
+            client.subscribe(f"{self.root}/+/availability")
+            client.subscribe(f"{self.mroot}/offers/+")
+            for what in ("set", "added", "added/set"):
+                client.subscribe(f"{self.mroot}/+/{what}")
         self.publish_discovery()
         client.publish(f"{self.base}/availability", "online", retain=True)
         client.publish(f"{self.base}/kiosk_state", "active", retain=True)   # for other integrations
@@ -1235,10 +1650,16 @@ class KioskMqtt:
         topic, payload = msg.topic, msg.payload.decode(errors="replace").strip()
         if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
             return      # a retained command is an old one, replayed at every reconnect
+        if msg.retain and topic in {f"{self.base}/{key}/set" for key in FRESH_ONLY}:
+            print(f"mqtt: {topic}: a retained command is ignored", flush=True)
+            return
         try:
+            if self._mesh_message(topic, payload, msg.retain):
+                return
             if topic == f"{self.disc}/status":
                 if payload == "online":
                     self.publish_discovery()
+                    self.mesh_again = 0.0       # and the Smart Dimmers and Smart Plugs too
             elif topic == f"{self.base}/load/set" and self.has_load():
                 self.control.apply(self._load_request(payload))
                 self.last.pop("load/state", None)
@@ -1350,7 +1771,8 @@ class KioskMqtt:
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)
             if self.reader:
-                for kind in self._found(before, self.last):
+                # A copy: the MQTT thread adds and removes keys meanwhile.
+                for kind in self._found(before, dict(self.last)):
                     self.reader.found(kind)
             if self._wait():
                 self.look_again = time.time() + self.SETTLE_SECS
@@ -1515,11 +1937,11 @@ def drop_not_allowed():
     base, over = read_env(KIOSK_ENV), read_env(OVERRIDES)
     if not base:                    # no kiosk.env to read: not the moment to throw something away
         return
-    dropped = [var for var, value in over.items() if not common.may_set(base, var, value)]
+    dropped = [var for var, value in over.items() if not common.may_set(base, var, value, over)]
     if dropped:
         _write_overrides({var: value for var, value in over.items() if var not in dropped})
         print(f"mqtt: {', '.join(dropped)}: set from Home Assistant, but this panel's kiosk.env does not allow it "
-              f"({', '.join(sorted({common.permission(base, var) for var in dropped}))}): dropped", flush=True)
+              f"({', '.join(sorted({common.permission(base, var, over) for var in dropped}))}): dropped", flush=True)
 
 
 def _write_overrides(settings):
@@ -1531,7 +1953,7 @@ def _write_overrides(settings):
     os.replace(OVERRIDES + ".tmp", OVERRIDES)
 
 
-def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
+def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None, hold=None):
     """Persist runtime settings in one rewrite of overrides.env, then apply them.
 
     ``restart`` names the units that read the settings (unit_commands); none for settings
@@ -1542,7 +1964,7 @@ def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
     over, and the display service is then restarted whatever ``restart`` says: those it has to
     stop using. A systemctl call that fails is added to the list ``failed`` (not
     ``reset-failed``, which may fail for a unit that never ran). ``before_ui`` is called just
-    before the UI is restarted: that restart ends the caller.
+    before the UI is restarted: that restart ends the caller. ``hold``: see restart_units.
     """
     for var, value in values.items():
         if not safe_override(var, value):
@@ -1560,15 +1982,19 @@ def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None):
     units = tuple(restart)
     if rejected and DISPLAY_UNIT not in units and UI_UNIT not in units:
         units += (DISPLAY_UNIT,)        # a restart of the UI restarts the display service too
-    restart_units(units, failed, before_ui)
+    restart_units(units, failed, before_ui, hold)
     return True
 
 
-def restart_units(units, failed=None, before_ui=None):
-    """Have ``units`` take the settings as they are written now (see set_overrides)."""
+def restart_units(units, failed=None, before_ui=None, hold=None):
+    """Have ``units`` take the settings as they are written now (see set_overrides). ``hold`` is
+    asked for each unit that is to be restarted, and a unit it says yes for is left to the caller
+    to restart later. A unit that is to stop is stopped at once: turning something off never waits."""
     base = read_env(KIOSK_ENV)
     cfg = common.with_overrides(base, read_env(OVERRIDES))
     for unit in sorted(units, key=lambda u: u == UI_UNIT):      # the UI last (unit_commands)
+        if hold and unit_wanted(unit, base, cfg) is not False and hold(unit):
+            continue
         if unit == UI_UNIT and before_ui:
             before_ui()
         for command in unit_commands(unit, base, cfg):

@@ -445,7 +445,7 @@ def test_a_choice_of_photos_from_home_assistant_restarts_the_display_service(
     panel.kiosk_env.write_text("STOCK_ART=off\n")
     _send(panel, "screensaver_photos", choice)
     assert _overrides(panel) == {"SCREENSAVER_PHOTOS": choice}
-    assert panel.mod.restarts == [DISPLAY]
+    assert panel.mod.restarts == DISPLAY
     assert _change(panel) == ("applied", "screensaver_photos", None)
     assert _state(panel, "screensaver_photos") == choice
     assert panel.kiosk_env.read_text() == "STOCK_ART=off\n"
