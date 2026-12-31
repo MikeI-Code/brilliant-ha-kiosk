@@ -545,7 +545,18 @@ def lan_ip(sock, mqtt_host):
 
 
 class KioskMqtt:
-    def __init__(self, env, control, bus_info):
+    # Poll intervals for the panel's state. QUIET_SECS: the fallback while the bridge sends change
+    # notifications (its Changes: a wired load, a movement, the display's state, a settings file).
+    # BLIND_SECS: without notifications, as before. A notification triggers a read immediately (a tap
+    # on the wall). Notifications that follow within GATHER_SECS are debounced (dimming sends 5 to 6 a
+    # second). SETTLE_SECS after a notification there is one more read, for values that lag behind: the
+    # power after dimming, the backlight after a new display state.
+    QUIET_SECS, BLIND_SECS, GATHER_SECS, SETTLE_SECS = 10, 1, 0.3, 2
+    KINDS = ("load", "motion", "display", "settings")
+    reader = None                       # no notifications without the bridge's Changes: poll every second
+    look_again = last_word = 0.0
+
+    def __init__(self, env, control, bus_info, changes=None):
         self.env, self.control = env, control
         self.dev_id = bus_info["device_id"]
         self.room_name = bus_info.get("room") or None   # None when Brilliant has no name for it
@@ -563,6 +574,8 @@ class KioskMqtt:
         # (wired load, power, motion, diagnostics); we publish only what the kiosk owns and join
         # that integration's HA device through MQTT_DEVICE_ID.
         self.kiosk_only = str(env.get("KIOSK_MQTT", "1")).strip().lower() == "kiosk"
+        if changes:
+            self.reader = changes.reader(("display", "settings") if self.kiosk_only else self.KINDS)
         self.device_id = str(env.get("MQTT_DEVICE_ID", "")).strip()
         try:
             drop_not_allowed()
@@ -1198,13 +1211,42 @@ class KioskMqtt:
         if name in GESTURES:
             self.c.publish(f"{self.base}/gesture", json.dumps({"event_type": name}))
 
+    # Changes a read can find that were not announced: the kind, and the prefix of its keys in self.last.
+    FOUND = (("load", "load"), ("display", "display_state"))
+
     def _poll_loop(self):
         while True:
+            before = dict(self.last)
             try:
                 self._poll()
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)
-            time.sleep(1)
+            if self.reader:
+                for kind in self._found(before, self.last):
+                    self.reader.found(kind)
+            if self._wait():
+                self.look_again = time.time() + self.SETTLE_SECS
+                if time.time() - self.last_word < self.GATHER_SECS:
+                    time.sleep(self.GATHER_SECS)
+                self.last_word = time.time()
+
+    @classmethod
+    def _found(cls, before, after):
+        """The kinds of which a state that was known has changed between two looks."""
+        return [kind for kind, key in cls.FOUND
+                if any(k.startswith(key) and k.endswith("state") and before.get(k) not in (None, v)
+                       for k, v in after.items())]
+
+    def _wait(self):
+        """Blocks until the bridge notifies of a change, or the fallback poll is due. True if notified."""
+        if not self.reader:
+            time.sleep(self.BLIND_SECS)
+            return False
+        quiet = self.QUIET_SECS
+        for moment in (self.motion_until, self.look_again):   # the movement is said to be over at the first
+            if moment > time.time():
+                quiet = max(0.2, min(quiet, moment - time.time()))
+        return self.reader.wait(quiet, self.BLIND_SECS)
 
     def _pub_gangbox(self, n, v):
         sfx = gb_suffix(n)[0]
@@ -1255,9 +1297,9 @@ class KioskMqtt:
         if self.kiosk_only:
             self._poll_display()
             return
-        # Loads are read every second, so a tap on the wall and its power show up in HA at once; the
-        # diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes power changes above
-        # ~40 W / 10 %, temperature is effectively poll-only).
+        # Loads are read when the bus notifies of a change (see _wait), so a tap on the wall and its power
+        # show up in HA at once; the diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes
+        # power changes above ~40 W / 10 %, temperature is effectively poll-only).
         if self.has_load():
             try:                        # it can become always-on, or go: _look_for_loads sees to that
                 v = self.control.variables()

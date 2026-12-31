@@ -149,3 +149,44 @@ def test_a_wake_request_ends_the_wait_for_a_touchscreen_that_cannot_be_read(
 
 def test_a_wake_request_that_is_already_there_skips_the_wait(tmp_path: Path) -> None:
     assert _touched(tmp_path, 0, 300, wake_after=0) == ["result 1"]
+
+
+# ---------- staying awake while the screen is used ----------
+def _stayed(root: Path, touches: int, wakes: int = 0) -> list[str]:
+    """What stay_while_used does when ``touches`` waits end with a touch, then ``wakes`` wake requests come."""
+    done = _run(f"""
+left={touches}; WAKE=0; wakes={wakes}
+touched_within() {{
+    echo "wait $1" >> '{root}/did'
+    if [ $left -gt 0 ]; then left=$((left - 1)); return 0; fi
+    if [ $wakes -gt 0 ]; then wakes=$((wakes - 1)); WAKE=1; fi
+    return 1
+}}
+sleep() {{ echo "rest $1" >> '{root}/did'; }}
+{_function("wake_requested")}
+TOUCH_REST=1
+{_function("stay_while_used")}
+stay_while_used 30; echo "unused" >> '{root}/did'
+""")
+    assert done.stderr == ""
+    return (root / "did").read_text().splitlines()
+
+
+def test_after_a_touch_it_rests_before_it_waits_for_the_next(tmp_path: Path) -> None:
+    """Waiting anew after every touch event started 10 to 20 processes a second under a finger."""
+    assert _stayed(tmp_path, 3) == ["wait 30", "rest 1"] * 3 + ["wait 30", "unused"]
+
+
+def test_an_unused_screen_ends_the_stay_at_once(tmp_path: Path) -> None:
+    assert _stayed(tmp_path, 0) == ["wait 30", "unused"]
+
+
+def test_a_wake_request_starts_the_time_again(tmp_path: Path) -> None:
+    assert _stayed(tmp_path, 1, wakes=2) == [
+        "wait 30", "rest 1", "wait 30", "rest 1", "wait 30", "rest 1", "wait 30", "unused",
+    ]  # fmt: skip
+
+
+def test_the_main_loop_stays_awake_that_way() -> None:
+    assert DISPLAY.count('stay_while_used "$hold"') == 1
+    assert "do :; done" not in DISPLAY

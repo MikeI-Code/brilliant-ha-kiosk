@@ -25,6 +25,7 @@ import time
 sys.path.insert(0, "/data/switch-embedded")
 import lib.serialization as S  # noqa: E402  (Brilliant's libs, present on the panel)
 from thrift_types.message_bus import MessageBusService as MBS  # noqa: E402
+from thrift_types.message_bus import ttypes as T  # noqa: E402
 from thrift_types.protocol import ttypes as P  # noqa: E402
 
 SOCKET = "/var/run/brilliant/server_socket"
@@ -77,6 +78,26 @@ class Bus:
             raise ValueError(f"not settable: {', '.join(bad)}")
         return self.call("set_variables_request", device_id=self.device_id, peripheral_name=peripheral,
                          variables=values, last_set_timestamps={k: cur[k].timestamp for k in values})
+
+    def subscribe(self, device_id=None):
+        """Ask the bus to tell of every change of a device's peripherals (this panel's, if none is
+        named). The word then comes by itself: notices()."""
+        self.call("subscribe", subscription_request=T.SubscriptionRequest(
+            device_id=device_id or self.device_id, peripheral_id_glob="*"))
+
+    def notices(self):
+        """Yield (peripheral id, {variable: value}) for each change notification from the bus, after
+        subscribe(). Never ends; an error means that the connection is gone. Use a Bus of its own:
+        a call on this one would skip what arrives before its answer."""
+        self.s.settimeout(None)          # nothing may change for hours
+        while True:
+            m = self._recv()
+            if m.message_type != P.MessageType.REQUEST or m.body_union.request.command != "handle_notification":
+                continue
+            told = S.deserialize(MBS.handle_notification_args, m.body_union.request.args_serialized)
+            for p in told.notification.modified_peripherals or []:
+                yield p.peripheral_id, {v.variable_name: v.variable.value
+                                        for v in p.modified_variables or [] if v.variable}
 
     def close(self):
         self.s.close()

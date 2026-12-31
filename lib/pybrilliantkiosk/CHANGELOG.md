@@ -14,6 +14,7 @@
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `UNLOCK_SECRET_PIN` is a known setting: a PIN for every unlock on the panel. It is masked like a password.
+- `BLUETOOTH_SCAN_LESS` is a known setting: an i.MX6 panel listens for Bluetooth devices less.
 
 ## 0.1.11
 

@@ -114,6 +114,7 @@ KNOWN_KEYS = frozenset(
         "CAPTURE_MIC",
         "CAPTURE_UPLOAD",
         "CAPTURE_UPLOAD_DIR",
+        "BLUETOOTH_SCAN_LESS",
         "CAMERA_LIVE",
         "CAMERA_LIVE_ON",
         "CAMERA_LOCKS",

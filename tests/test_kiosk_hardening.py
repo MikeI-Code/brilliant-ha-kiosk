@@ -215,7 +215,11 @@ def alarm(bridge: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(bridge, "_encrypt_pin", lambda *_: "code")
     monkeypatch.setattr(bridge, "SEC_STATE", os.devnull)
     # The module's own names only: the real threading and time must keep working.
-    monkeypatch.setattr(bridge, "threading", types.SimpleNamespace(Thread=Thread))
+    # Timer: the word to the UI when a pause is over (tell_security), which these tests do not wait for.
+    timer = types.SimpleNamespace(start=lambda: None)
+    monkeypatch.setattr(
+        bridge, "threading", types.SimpleNamespace(Thread=Thread, Timer=lambda *_: timer)
+    )
     monkeypatch.setattr(bridge, "time", types.SimpleNamespace(time=lambda: a.now, sleep=sleep))
     bridge.health.caps["disarm"] = True
     return a

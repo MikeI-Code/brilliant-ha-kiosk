@@ -12,7 +12,7 @@ Item {
     property var forecast: []
     property var hourly: []
     readonly property string note: WeatherNote.note(hourly, w ? w.state : "", 12)
-    property date now: new Date()
+    property date now: minute.now
     height: col.height
 
     readonly property var condIcon: ({
@@ -43,7 +43,7 @@ Item {
         // Home Assistant may have had no forecast yet when it had just started.
         function onAllLoaded() { if (!hero.forecast.length || !hero.hourly.length) hero.loadForecast(); }
     }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: hero.now = new Date() }
+    Minute { id: minute; running: true }
     Timer { interval: 30 * 60 * 1000; running: true; repeat: true; onTriggered: hero.loadForecast() }
     Component.onCompleted: { refresh(); if (Ha.connected) loadForecast(); }
 
