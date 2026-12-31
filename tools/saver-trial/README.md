@@ -21,10 +21,10 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 14 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 20 minutes |
+| `quick` | each of 18 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 26 minutes |
 | `long` | photos, stars with trails and shadow, and waves with shadow, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
 | `wake` | the same three, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
-| `look` | for the eyes only: speeds, trails, the gradient's looks, and the shadow, 2 minutes each, twice | about 42 minutes |
+| `look` | for the eyes only: speeds, trails, the gradient's looks, the shadow, rain, and snow, 2 minutes each, twice | about 58 minutes |
 
 Both panels can run at the same time.
 
