@@ -369,6 +369,60 @@ def test_a_stronger_block_that_fails_leaves_the_lighter_one(
     assert (_shown(panel), _kept(panel), panel.b.written) == ("lighter block", "lighter block", [])
 
 
+def _full_disk(monkeypatch: pytest.MonkeyPatch, common: Any) -> None:
+    """/var is full: a file can be made and opened there, and nothing fits in it."""
+
+    def opens(path: str, mode: str = "r", **kw: Any) -> Any:
+        file = open(path, mode, **kw)  # noqa: SIM115
+        if "w" in mode:
+            file.write = lambda _text: (_ for _ in ()).throw(OSError(28, "No space left"))
+        return file
+
+    monkeypatch.setattr(common, "open", opens, raising=False)
+
+
+@pytest.mark.parametrize("before", ["allowed", "lighter block", "stronger block"])
+@pytest.mark.parametrize("block", ["lighter block", "stronger block"])
+def test_a_block_that_a_full_disk_refused_does_not_come_after_a_restart(
+    panel: Any, monkeypatch: pytest.MonkeyPatch, before: str, block: str
+) -> None:
+    _send(panel, KEY, before)
+    was, kept = _everything(panel), _kept(panel)
+    _full_disk(monkeypatch, panel.mod.common)
+    _send(panel, KEY, block)
+    assert _change(panel)[0] == ("unchanged" if block == before else "refused")
+    assert (_everything(panel), _kept(panel), _shown(panel)) == (was, kept, before)
+    assert not list(Path(panel.mod.common.UPDATES_OFF).parent.glob("*.tmp"))
+    panel.b.restarts()
+    panel.updates.keep_off()  # which needs no room: a block that was chosen before still holds
+    assert (_shown(panel), panel.b.runs) == (before, before == "allowed")
+
+
+def test_what_was_kept_stays_until_the_new_block_works(
+    panel: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The power can go at any moment, and a refused block must leave nothing behind."""
+    seen: list[str] = []
+    put = panel.updates._put
+    monkeypatch.setattr(panel.updates, "_put", lambda on: seen.append(_kept(panel)) or put(on))
+    _send(panel, KEY, "lighter block")
+    assert (seen, _kept(panel)) == ([""], "lighter block")
+
+
+def test_an_updater_that_stopped_by_itself_is_not_a_block(panel: Any) -> None:
+    panel.b.runs = False  # it crashed
+    assert _shown(panel) == "allowed"
+    _send(panel, KEY, "allowed")  # and choosing it starts the updater again
+    assert (_change(panel)[0], panel.b.runs) == ("applied", True)
+    _send(panel, KEY, "allowed")
+    assert _change(panel)[0] == "unchanged"
+
+
+def test_updates_turned_off_with_brilliants_own_setting_show_as_blocked(panel: Any) -> None:
+    panel.b.set("hardware_peripheral", {"software_update_enabled": "0"})
+    assert (_shown(panel), _kept(panel)) == ("lighter block", "")
+
+
 def test_updates_turned_off_by_hand_are_not_started_by_a_block_that_fails(
     panel: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -518,12 +572,6 @@ def test_an_updater_that_still_starts_is_not_shown_as_blocked(
     assert _passes(panel, monkeypatch, 61) == before
     panel.b.runs = panel.b.ran = True
     assert _passes(panel, monkeypatch, 61) == "allowed"
-
-
-def test_an_updater_that_was_stopped_after_it_ran_is_shown_as_blocked(panel: Any) -> None:
-    """Nothing the kiosk did, but updates are off: that is known, however early it is."""
-    panel.b.runs = False
-    assert _shown(panel) == "lighter block"
 
 
 @pytest.mark.parametrize("block", ["lighter block", "stronger block"])
@@ -832,6 +880,45 @@ def test_where_updates_are_not_off_nothing_is_asked_or_said(
     assert tool.main(["uninstall"]) == 0
     assert TURN_ON not in tool.ran
     assert "firmware" not in capsys.readouterr().err + " ".join(tool.said)
+
+
+BACK = "v1 cannot block Brilliant's firmware updates: they come back when the panel restarts"
+STAY = (
+    "Brilliant's firmware updates stay off, and v1 cannot show or change that. "
+    f"To turn them on: systemctl enable --now {UNIT}"
+)
+
+
+@pytest.mark.parametrize("knows", [False, True])  # whether the version it goes to has the blocks
+@pytest.mark.parametrize("command", ["rollback", "an older version"])
+@pytest.mark.parametrize(
+    ("block", "warning"), [("lighter\n", BACK), ("stronger\n", STAY), (None, "")]
+)
+def test_a_version_without_the_blocks_warns_about_the_one_in_force(
+    tool: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    block: str | None,
+    warning: str,
+    knows: bool,
+) -> None:
+    for version in ("v1", "v2"):
+        (Path(tool.REL) / version).mkdir(parents=True)
+    common = (ROOT / "kiosk" / "ha-kiosk-common.py").read_text("utf-8")
+    (Path(tool.REL) / "v1" / "ha-kiosk-common.py").write_text(common if knows else "# older\n")
+    if block:
+        _keeps(tool, block, enabled=block == "lighter\n")
+    else:
+        (Path(tool.UNITS) / "multi-user.target.wants" / UNIT).symlink_to(UNIT)
+    tool.write(f"{tool.VAR}/current", "v2")
+    tool.write(f"{tool.VAR}/previous", "v1")
+    monkeypatch.setattr(tool, "activate", lambda *_: (True, "UI up"))
+    if command == "rollback":
+        tool.cmd_rollback({})
+    else:
+        tool.switch_to("v1", False)
+    said = [line for line in tool.said if "firmware updates" in line]
+    assert said == ([warning] if warning and not knows else [])
 
 
 @pytest.mark.parametrize("command", ["disable", "status"])

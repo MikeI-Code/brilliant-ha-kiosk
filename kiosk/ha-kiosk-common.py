@@ -289,16 +289,6 @@ class FirmwareUpdates:
         except FileNotFoundError:
             return ""
 
-    def _keep(self, block):
-        if block == self.kept():
-            return
-        if block:
-            with open(UPDATES_OFF, "w", encoding="utf-8") as f:
-                f.write(f"{block}\n")
-        else:
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(UPDATES_OFF)
-
     @staticmethod
     def _service(on):
         """Whether systemd starts the updater with the panel. Disabled also stops it now."""
@@ -309,15 +299,19 @@ class FirmwareUpdates:
 
     def state(self):
         """The block in force now, "" for none, and "starting" while nothing keeps the updater off but
-        the panel has not come to it yet; None on a panel without Brilliant's switch."""
-        if self.switch() is None:
+        the panel has not come to it yet; None on a panel without Brilliant's switch. An updater that
+        stopped by itself is not blocked: Brilliant's switch is still on, and nothing was chosen."""
+        switch = self.switch()
+        if switch is None:
             return None
         runs, ran = self._look()
         if runs:
             return ""
         if not os.path.lexists(UPDATER_WANTED):
             return "stronger"
-        return "lighter" if ran or self.kept() else "starting"
+        if self.kept() or (ran and switch == "0"):
+            return "lighter"
+        return "" if ran else "starting"
 
     def _switch_to(self, on):
         """Set Brilliant's switch; whether the updater then does as it says."""
@@ -352,17 +346,29 @@ class FirmwareUpdates:
 
     def block(self, block):
         """Put the block ``block`` in force, and keep it. Where that does not work, everything goes
-        back to what it was: the block that was kept, or updates that were allowed."""
+        back to what it was: the block that was kept, or updates that were allowed.
+
+        The choice is written before anything changes, so a full disk stops it there, and takes the
+        place of the old one only once the block works: what was refused cannot come after a restart."""
         with self.lock:
             before, ran, done = self.kept(), self.running(), False
-            self._keep(block)
+            new = UPDATES_OFF + ".tmp"
             try:
-                done = self._put(False) and self._service(block == "lighter")
+                if block != before:
+                    with open(new, "w", encoding="utf-8") as f:
+                        f.write(f"{block}\n")
+                        f.flush()
+                        os.fsync(f.fileno())
+                if self._put(False) and self._service(block == "lighter"):
+                    if block != before:
+                        os.replace(new, UPDATES_OFF)
+                    done = True
             finally:
                 if done:
                     self.chosen.set()
                 else:
-                    self._keep(before)
+                    with contextlib.suppress(OSError):
+                        os.remove(new)
                     if ran and not before:
                         with contextlib.suppress(Exception):    # the first failure is the one to tell
                             self._on()
@@ -374,7 +380,8 @@ class FirmwareUpdates:
     def allow(self):
         """Updates as Brilliant delivers them, also where the updater was disabled by hand."""
         with self.lock:
-            self._keep("")
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(UPDATES_OFF)
             return self._on()
 
     def keep_off(self):

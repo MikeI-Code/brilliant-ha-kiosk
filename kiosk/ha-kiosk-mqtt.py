@@ -1136,7 +1136,7 @@ class KioskMqtt:
             state = self.updates.state()
             if state is None:
                 return "refused", "no_updater"
-            if state == wanted == self.updates.kept():
+            if state == wanted == self.updates.kept() and (wanted or self.updates.running()):
                 return "unchanged", ""
             done = self.updates.block(wanted) if wanted else self.updates.allow()
         except Exception as e:  # noqa: BLE001 - the bus, systemctl, or the disk: said like any refusal

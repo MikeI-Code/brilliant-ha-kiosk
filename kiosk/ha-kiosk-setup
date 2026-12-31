@@ -390,6 +390,7 @@ def switch_to(version, allow_offline, before=None):
             os.chmod(f"{VAR}/ha-kiosk-setup.tmp", 0o755)
             os.replace(f"{VAR}/ha-kiosk-setup.tmp", f"{VAR}/ha-kiosk-setup")
         log(f"{version} active: {why}")
+        say_updates(version)
         return
     log(f"{version} did not come up ({why})")
     save_failure(version, why)              # before the rollback replaces what failed
@@ -562,6 +563,17 @@ def only_the_kiosk_blocks():
     """The lighter block: the updater's service is still enabled, so the block ends with the kiosk."""
     return (os.path.exists(f"{VAR}/{UPDATES_OFF}") and read(f"{VAR}/{UPDATES_OFF}") != "stronger"
             and not updates_disabled())
+
+
+def say_updates(version):
+    """After a change to a version from before the blocks: nothing on it applies, shows, or ends one."""
+    if UPDATES_OFF in read(f"{REL}/{version}/ha-kiosk-common.py") or not updates_off():
+        return
+    if only_the_kiosk_blocks():
+        log(f"{version} cannot block Brilliant's firmware updates: they come back when the panel restarts")
+    else:
+        log(f"Brilliant's firmware updates stay off, and {version} cannot show or change that. "
+            f"To turn them on: systemctl enable --now {UPDATER}")
 
 
 # The same question is in scripts/uninstall.sh.
