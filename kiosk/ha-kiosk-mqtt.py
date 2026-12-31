@@ -210,6 +210,27 @@ def _saver_place(widget, name, icon, default):
                          "edge), middle, or inner row, and left, center, or right. Two widgets can share a place."))
 
 
+def _field(kind, things, color, icon, rate="15", wind=False):
+    """The settings that the starfield, the rain, and the snow each have (SaverField.qml)."""
+    key, var, name = f"screensaver_{kind}", f"SCREENSAVER_{kind.upper()}", f"Screensaver {kind}"
+    used = f"Used when Screensaver background is {'starfield' if kind == 'stars' else kind}. "
+    winds = _select(f"{key}_wind", f"{var}_WIND", f"{name} wind", "mdi:weather-windy",
+                    ("calm", "light_left", "light_right", "strong_left", "strong_right"), "calm", (),
+                    says=f"{used}How strong the wind is, and where it blows the {things}.")
+    return (
+        _select(f"{key}_speed", f"{var}_SPEED", f"{name} speed", "mdi:speedometer", ("slow", "normal", "fast"), "normal", (),
+                says=f"{used}How fast the {things} move. It costs the panel nothing."),
+        *((winds,) if wind else ()),
+        _select(f"{key}_count", f"{var}_COUNT", f"{name} number", icon, ("few", "normal", "many"), "normal", (),
+                says=f"{used}How many {things} there are. few: 60. normal: 120. many: 300."),
+        _text(f"{key}_color", f"{var}_COLOR", f"{name} color", "mdi:palette", r"#[0-9A-Fa-f]{6}", 7, 7, color, "not_a_color", (),
+              says=f"{used}The color of the {things}, such as #6fb7ff. The space behind them stays black."),
+        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), rate, (),
+                says=(f"{used}How many pictures are drawn a second. More looks smoother, and makes the panel work "
+                      "harder and get warmer.")),
+    )
+
+
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
@@ -313,11 +334,11 @@ SETTINGS = (
                   "read on a light background.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("photos", "color"), "photos", (),
-            says=("What fills the screen behind the widgets. Still Photos: pictures that do not move, chosen "
-                  "in Screensaver photos. Still Color/Gradient: one color, or a gradient that does not move, chosen in "
-                  "Screensaver color."),
-            names=("Still Photos", "Still Color/Gradient")),
+            ("photos", "color", "moving_gradient", "starfield", "rain", "snow"), "photos", (),
+            says=("Fills the screen behind the widgets. Still Photos: see Screensaver photos. Still Color/Gradient: "
+                  "the Screensaver color. Moving Color/Gradient: colors that flow. Starfield: stars that fly toward "
+                  "you. Rain: with splashes and lightning. Snow: it settles."),
+            names=("Still Photos", "Still Color/Gradient", "Moving Color/Gradient", "Starfield", "Rain", "Snow")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
@@ -331,6 +352,32 @@ SETTINGS = (
           says=("For the background Still Color/Gradient: a color such as #1b2a41, a gradient of two to four colors and its "
                 "direction in degrees, such as #1b2a41 #5b7fa6 180 (180: top to bottom, 90: left to right), "
                 "or theme: the background of the panel's screens.")),
+    # The moving gradient (SaverDrift.qml), read as the color above.
+    _select("screensaver_gradient_look", "SCREENSAVER_GRADIENT_LOOK", "Screensaver gradient look", "mdi:waves",
+            ("bands", "waves", "areas"), "waves", (),
+            says=("For the background Moving Color/Gradient. bands: straight bands that slowly turn. waves: "
+                  "bent bands, like cloth in the wind. areas: large, soft areas that wander.")),
+    _text("screensaver_gradient_color", "SCREENSAVER_GRADIENT_COLOR", "Screensaver gradient colors", "mdi:palette",
+          r"[Tt]heme|#[0-9A-Fa-f]{6}( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3}", 5, 35, "#0b1d3a #1f5f8b #6a3d7c 180",
+          "not_a_color", (),
+          says=("For the background Moving Color/Gradient: two to four colors and the direction in degrees "
+                "they start from, such as #0b1d3a #1f5f8b #6a3d7c 180 (blue and purple), or theme: the background of "
+                "the panel's screens. The look areas has no direction.")),
+    _number("screensaver_gradient_speed", "SCREENSAVER_GRADIENT_SPEED", "Screensaver gradient speed", "mdi:speedometer",
+            1, 6, 3, "", (),
+            says=("How fast the colors move, 1 (slow) to 6 (fast). It costs the panel nothing.")),
+    _select("screensaver_gradient_rate", "SCREENSAVER_GRADIENT_RATE", "Screensaver gradient frame rate", "mdi:filmstrip",
+            ("10", "15", "30"), "15", (),
+            says=("How many pictures a second the moving gradient draws. More looks smoother, and makes the panel work "
+                  "harder and get warmer.")),
+    # The starfield (SaverStars.qml), read as the color above.
+    _select("screensaver_stars_trails", "SCREENSAVER_STARS_TRAILS", "Screensaver stars trails", "mdi:star-shooting",
+            ("off", "short", "medium", "long"), "off", (),
+            says=("How long a trail each star of the starfield leaves behind.")),
+    *_field("stars", "stars", "#ffffff", "mdi:star-outline"),
+    # The rain and the snow (SaverRain.qml and SaverSnow.qml), which are read as the starfield.
+    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", rate="30", wind=True),
+    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", rate="30", wind=True),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
             10, 600, 60, "s", (),

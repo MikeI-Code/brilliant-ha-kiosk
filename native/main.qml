@@ -130,7 +130,7 @@ Window {
         flickDeceleration: 6000
         cacheBuffer: width * 12
         clip: true
-        opacity: Ha.connected ? 1 : 0.6        // stale data while offline (the panel's own light still works)
+        opacity: saver.covers ? 0 : Ha.connected ? 1 : 0.6        // stale data while offline (the panel's own light still works)
         interactive: win.displayState !== "asleep" && win.displayState !== "photos" && !Panel.multi
         model: win.allPages
         onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== win.current) win.current = currentIndex
@@ -291,6 +291,7 @@ Window {
     // Bottom tab bar
     Rectangle {
         id: tabs
+        opacity: saver.covers ? 0 : 1
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: win.tabLabels ? 62 * Theme.u + Theme.grow(11) : 52 * Theme.u
         color: "#121418"
@@ -475,6 +476,7 @@ Window {
 
     // Daytime idle: photo slideshow (display state "photos", see ha-kiosk-display.sh).
     Screensaver {
+        id: saver
         anchors.fill: parent; z: 90
         active: win.displayState === "photos"
         visible: active

@@ -1,0 +1,43 @@
+{
+  "quick": [
+    {"name": "photos", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "gradient"}},
+    {"name": "photos, shadow", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "stars", "env": {"SCREENSAVER_BACKGROUND": "starfield"}},
+    {"name": "stars, shadow", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "stars, nothing behind the text", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_SHADE": "nothing"}},
+    {"name": "stars, medium trails", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_TRAILS": "medium"}},
+    {"name": "stars, many with long trails", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_TRAILS": "long", "SCREENSAVER_STARS_COUNT": "many"}},
+    {"name": "waves", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient"}},
+    {"name": "waves, shadow", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "areas", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "areas"}},
+    {"name": "bands", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "bands"}},
+    {"name": "waves 10", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_RATE": "10"}},
+    {"name": "waves 30", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_RATE": "30"}},
+    {"name": "rain", "env": {"SCREENSAVER_BACKGROUND": "rain"}},
+    {"name": "rain, many in strong wind", "env": {"SCREENSAVER_BACKGROUND": "rain", "SCREENSAVER_RAIN_COUNT": "many", "SCREENSAVER_RAIN_WIND": "strong_right"}},
+    {"name": "snow", "env": {"SCREENSAVER_BACKGROUND": "snow"}},
+    {"name": "snow, many in light wind", "env": {"SCREENSAVER_BACKGROUND": "snow", "SCREENSAVER_SNOW_COUNT": "many", "SCREENSAVER_SNOW_WIND": "light_left"}},
+    {"name": "photos, again", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "gradient"}}
+  ],
+  "long": [
+    {"name": "photos", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "gradient"}},
+    {"name": "stars, medium trails, shadow, 30", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_SHADE": "shadow", "SCREENSAVER_STARS_TRAILS": "medium", "SCREENSAVER_STARS_RATE": "30"}},
+    {"name": "waves, shadow, 30", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_RATE": "30", "SCREENSAVER_SHADE": "shadow"}}
+  ],
+  "look": [
+    {"name": "stars slow", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_SPEED": "slow"}},
+    {"name": "stars fast", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_SPEED": "fast"}},
+    {"name": "stars, short trails", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_TRAILS": "short"}},
+    {"name": "stars, medium trails", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_TRAILS": "medium"}},
+    {"name": "stars, long trails", "env": {"SCREENSAVER_BACKGROUND": "starfield", "SCREENSAVER_STARS_TRAILS": "long"}},
+    {"name": "waves", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient"}},
+    {"name": "areas", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "areas"}},
+    {"name": "bands", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "bands"}},
+    {"name": "waves, shadow", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "photos, shadow", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "rain", "env": {"SCREENSAVER_BACKGROUND": "rain"}},
+    {"name": "rain, many in strong wind", "env": {"SCREENSAVER_BACKGROUND": "rain", "SCREENSAVER_RAIN_COUNT": "many", "SCREENSAVER_RAIN_WIND": "strong_right"}},
+    {"name": "snow", "env": {"SCREENSAVER_BACKGROUND": "snow"}},
+    {"name": "snow, many in light wind", "env": {"SCREENSAVER_BACKGROUND": "snow", "SCREENSAVER_SNOW_COUNT": "many", "SCREENSAVER_SNOW_WIND": "light_left"}}
+  ]
+}

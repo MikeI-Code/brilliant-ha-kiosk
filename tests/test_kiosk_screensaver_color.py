@@ -188,6 +188,7 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
     assert known
     return _ui(
         f"var Theme = {theme}, backgrounds = {known.group(1)}, background, plain, color = {{}};\n"
+        "var key = 'SCREENSAVER_COLOR', unset = '#000000';\n"
         "var colors, angle = 180, refused = null, unknown = null, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
@@ -235,7 +236,7 @@ def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> No
     colors, said = _saver("look(); return [colors, said];", [case])[0]
     assert colors == []
     assert said == [  # once, not at every look
-        f"screensaver: SCREENSAVER_BACKGROUND is not photos or color, showing photos: {bad}"
+        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, rain, snow, showing photos: {bad}"
     ]
 
 
@@ -363,6 +364,8 @@ def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensave
     assert saver.index("SaverForeground {") > saver.index("id: back\n"), "the foreground is on top"
     for file in re.findall(r'"(Saver\w+\.qml)"', saver):
         text = _native(file)
+        if "\nSaverField {" in text:  # which has both for the starfield, the rain, and the snow
+            text = _native("SaverField.qml")
         assert re.search(r"^    function read\(settings\) \{", text, re.M), file
 
 
@@ -506,7 +509,14 @@ def test_home_assistant_says_what_is_still_and_the_topics_keep_the_words(panel: 
     """The dropdown has names of its own; what goes over MQTT and into the files does not change."""
     line = panel.mod.SETTING_BY_KEY["screensaver_background"]
     config = panel.mod.setting_config(line, "base")
-    names = {"photos": "Still Photos", "color": "Still Color/Gradient"}
+    names = {
+        "photos": "Still Photos",
+        "color": "Still Color/Gradient",
+        "moving_gradient": "Moving Color/Gradient",
+        "starfield": "Starfield",
+        "rain": "Rain",
+        "snow": "Snow",
+    }
     assert dict(zip(line.options, line.names, strict=True)) == names
     assert config["options"] == list(names.values())
 

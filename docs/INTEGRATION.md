@@ -373,6 +373,10 @@ installed tool so a newer bundle can add keys):
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
 SCREENSAVER_BACKGROUND SCREENSAVER_PHOTOS SCREENSAVER_COLOR
+SCREENSAVER_GRADIENT_LOOK SCREENSAVER_GRADIENT_COLOR SCREENSAVER_GRADIENT_SPEED SCREENSAVER_GRADIENT_RATE
+SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENSAVER_STARS_COLOR SCREENSAVER_STARS_RATE
+SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
+SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
 SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
 SCREENSAVER_WEATHER_POSITION
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
@@ -469,7 +473,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
-| `select/screensaver_background`, `select/screensaver_photos`, `text/screensaver_color` (config) | kiosk | same name | `<key>/set`, see 0.12 |
+| `select/screensaver_background`, `select/screensaver_photos`, `text/screensaver_color`, `select/screensaver_gradient_look`, `text/screensaver_gradient_color`, `number/screensaver_gradient_speed`, `select/screensaver_gradient_rate`, `select/screensaver_stars_trails`, `select/screensaver_stars_speed`, `select/screensaver_stars_count`, `text/screensaver_stars_color`, `select/screensaver_stars_rate`, `select/screensaver_rain_speed`, `select/screensaver_rain_wind`, `select/screensaver_rain_count`, `text/screensaver_rain_color`, `select/screensaver_rain_rate`, `select/screensaver_snow_speed`, `select/screensaver_snow_wind`, `select/screensaver_snow_count`, `text/screensaver_snow_color`, `select/screensaver_snow_rate` (config) | kiosk | same name | `<key>/set`, see 0.12 |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
@@ -572,9 +576,28 @@ hand-written until they became its first lines, and these:
 | `screensaver_clock_position` | select | `SCREENSAVER_CLOCK_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
 | `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
 | `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
-| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos` and `Still Color/Gradient` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
+| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
 | `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
+| `screensaver_gradient_look` | select | `SCREENSAVER_GRADIENT_LOOK` | `bands`/`waves`/`areas`; anything else in the files shows as `waves` | nothing (as `screensaver_color`) |
+| `screensaver_gradient_color` | text | `SCREENSAVER_GRADIENT_COLOR` | as `screensaver_color`, but not a single color; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_gradient_speed` | number | `SCREENSAVER_GRADIENT_SPEED` | 1-6 | nothing (as `screensaver_color`) |
+| `screensaver_gradient_rate` | select | `SCREENSAVER_GRADIENT_RATE` | `10`/`15`/`30` pictures a second; anything else in the files shows as `15` | nothing (as `screensaver_color`) |
+| `screensaver_stars_trails` | select | `SCREENSAVER_STARS_TRAILS` | `off`/`short`/`medium`/`long`; anything else in the files shows as `off` | nothing (as `screensaver_color`) |
+| `screensaver_stars_speed` | select | `SCREENSAVER_STARS_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_count` | select | `SCREENSAVER_STARS_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_color` | text | `SCREENSAVER_STARS_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` | nothing (as `screensaver_color`) |
+| `screensaver_rain_speed` | select | `SCREENSAVER_RAIN_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_wind` | select | `SCREENSAVER_RAIN_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_rain_count` | select | `SCREENSAVER_RAIN_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_color` | text | `SCREENSAVER_RAIN_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_rain_rate` | select | `SCREENSAVER_RAIN_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `30` | nothing (as `screensaver_color`) |
+| `screensaver_snow_speed` | select | `SCREENSAVER_SNOW_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_wind` | select | `SCREENSAVER_SNOW_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_snow_count` | select | `SCREENSAVER_SNOW_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_color` | text | `SCREENSAVER_SNOW_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_snow_rate` | select | `SCREENSAVER_SNOW_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `30` | nothing (as `screensaver_color`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |

@@ -162,6 +162,13 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("#1B2A41 #5b7fa6 180", "#1B2A41 #5b7fa6 180"),
                 ("#111111 #222222 #333333 #444444 359", "#111111 #222222 #333333 #444444 359"),
             ],
+            "screensaver_gradient_color": [
+                ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
+                ("theme", "theme"),
+            ],
+            "screensaver_stars_color": [("#6fb7ff", "#6fb7ff"), ("#FFFFFF", "#FFFFFF")],
+            "screensaver_rain_color": [("#6fb7ff", "#6fb7ff")],
+            "screensaver_snow_color": [("#6fb7ff", "#6fb7ff")],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -226,6 +233,25 @@ UNSET = {
     "screensaver_background": "photos",
     "screensaver_photos": "fallback",
     "screensaver_color": "#000000",
+    "screensaver_gradient_look": "waves",
+    "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
+    "screensaver_gradient_speed": "3",
+    "screensaver_gradient_rate": "15",
+    "screensaver_stars_trails": "off",
+    "screensaver_stars_speed": "normal",
+    "screensaver_stars_count": "normal",
+    "screensaver_stars_color": "#ffffff",
+    "screensaver_stars_rate": "15",
+    "screensaver_rain_speed": "normal",
+    "screensaver_rain_wind": "calm",
+    "screensaver_rain_count": "normal",
+    "screensaver_rain_color": "#a9c8f0",
+    "screensaver_rain_rate": "30",
+    "screensaver_snow_speed": "normal",
+    "screensaver_snow_wind": "calm",
+    "screensaver_snow_count": "normal",
+    "screensaver_snow_color": "#ffffff",
+    "screensaver_snow_rate": "30",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -267,6 +293,25 @@ RUNS = {
     "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
     "screensaver_photos": [DISPLAY],
     "screensaver_color": [],  # as screensaver_background
+    "screensaver_gradient_look": [],
+    "screensaver_gradient_color": [],
+    "screensaver_gradient_speed": [],
+    "screensaver_gradient_rate": [],
+    "screensaver_stars_trails": [],
+    "screensaver_stars_speed": [],
+    "screensaver_stars_count": [],
+    "screensaver_stars_color": [],
+    "screensaver_stars_rate": [],
+    "screensaver_rain_speed": [],
+    "screensaver_rain_wind": [],
+    "screensaver_rain_count": [],
+    "screensaver_rain_color": [],
+    "screensaver_rain_rate": [],
+    "screensaver_snow_speed": [],
+    "screensaver_snow_wind": [],
+    "screensaver_snow_count": [],
+    "screensaver_snow_color": [],
+    "screensaver_snow_rate": [],
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
@@ -657,6 +702,9 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("screensaver_color", "#1b2a41 #5b7fa6 1800"),
         ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
         ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
+        ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
+        ("screensaver_stars_color", "#1b2a41 #5b7fa6 180"),  # no gradient
+        ("screensaver_stars_color", "theme"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:

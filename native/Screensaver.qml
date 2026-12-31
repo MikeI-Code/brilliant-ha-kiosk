@@ -8,6 +8,8 @@
 // the screensaver shows, so it needs no switch to stop its timers. It fills the screen and has
 //   function read(settings)       called when it is there, and when the settings may have changed. `settings` is
 //                                 what Ha.settings() gives. Called again with nothing new, it must change nothing
+// and, only if it moves all the time:
+//   property bool moving          true: the pages under it are not drawn, or every picture would draw them again
 // It draws the same picture with and without widgets.
 // To add one: its file, its name in `backgrounds`, and the option in ha-kiosk-mqtt.py.
 //
@@ -21,18 +23,19 @@ Rectangle {
     property bool active: false
     property string weatherEntity: ""
 
-    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml" })
+    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml", starfield: "SaverStars.qml", rain: "SaverRain.qml", snow: "SaverSnow.qml" })
     property string background: "photos"
     property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     property var settings: null          // as last read
     property bool showing: false         // active, and the settings are read
+    readonly property bool covers: showing && back.item !== null && back.item.moving === true
 
     // A background that is none is photos, and the log says so once.
     function known(name) {
         name = (name || "photos").split(" ")[0];
         if (backgrounds[name]) { unknown = null; return name; }
         if (name !== unknown)
-            console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(" or ") + ", showing photos: " + name.slice(0, 40));
+            console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(", ") + ", showing photos: " + name.slice(0, 40));
         unknown = name;
         return "photos";
     }
