@@ -1,4 +1,4 @@
-// Background of the screensaver: a gradient that is never still. Its colors turn into each other while they move.
+// Screensaver background: a gradient that is never still. Its colors turn into each other while they move.
 // What a background is: see Screensaver.qml. SCREENSAVER_GRADIENT_LOOK:
 //   bands   straight bands that turn, and grow wide and narrow
 //   waves   the same bands, bent like cloth in the wind
@@ -54,27 +54,6 @@ Item {
         var one = channels(Math.floor(at)), two = channels(Math.floor(at) + 1), f = at % 1;
         f = f * f * (3 - 2 * f);
         return Qt.rgba(one[0] + (two[0] - one[0]) * f, one[1] + (two[1] - one[1]) * f, one[2] + (two[2] - one[2]) * f, 1);
-    }
-
-    // Any mix of the colors can come under a text at some time. So the texts keep one ink all the time: the one
-    // that is easier to read on the worst of the mixes.
-    readonly property string best: bestInk()
-    function ink(x, y) { return best; }
-    function luminance(c) {
-        function linear(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-        return 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]);
-    }
-    function bestInk() {
-        var parts = 6, lights = [], given = colors.map(function (c, i) { return channels(i); });
-        (function share(i, left, sum) {
-            var last = i === given.length - 1;
-            for (var n = last ? left : 0; n <= left; n++) {
-                var next = sum.map(function (v, k) { return v + given[i][k] * n / parts; });
-                if (last) lights.push(luminance(next)); else share(i + 1, left - n, next);
-            }
-        })(0, parts, [0, 0, 0]);
-        var white = 1.05 / (Math.max.apply(null, lights) + 0.05), black = (Math.min.apply(null, lights) + 0.05) / 0.05;
-        return white >= black ? "#ffffff" : "#000000";
     }
 
     ShaderEffect {

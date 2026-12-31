@@ -28,7 +28,7 @@ SaverField {
             }"
 
     // The layer is as high as t says: it grows until t is near 64, melts, and starts again. In the normal speed
-    // that takes about 13 minutes. It is no brighter than white texts in front of it allow.
+    // that takes about 13 minutes.
     ShaderEffect {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: parent.height * 0.12
@@ -55,7 +55,7 @@ SaverField {
             uniform lowp vec4 color;
             uniform lowp float qt_Opacity;
             void main() {
-                gl_FragColor = vec4(color.rgb * vec3(0.42, 0.46, 0.55), 1.0) * (clamp(deep / 3.0, 0.0, 1.0) * qt_Opacity);
+                gl_FragColor = vec4(color.rgb * vec3(0.75, 0.80, 0.90), 1.0) * (clamp(deep / 3.0, 0.0, 1.0) * qt_Opacity);
             }"
     }
 }

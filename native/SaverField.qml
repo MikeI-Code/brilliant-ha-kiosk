@@ -48,7 +48,6 @@ Item {
         readOwn(settings);
     }
     function readOwn(settings) { }      // for the settings that only one of them has
-    function ink(x, y) { return "#ffffff"; }
 
     function step() {
         var now = Date.now();

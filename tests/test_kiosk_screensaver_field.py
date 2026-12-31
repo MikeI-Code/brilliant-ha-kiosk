@@ -102,11 +102,10 @@ def test_each_choice_of_home_assistant_does_something_and_the_defaults_agree(kin
     assert table[f"SCREENSAVER_{kind}_COLOR"].default == KINDS[kind][3]
 
 
-def test_the_pages_under_it_are_not_drawn_and_its_ink_is_white() -> None:
+def test_the_pages_under_it_are_not_drawn() -> None:
     text = _native(FIELD)
     assert "readonly property bool moving: true" in text
     assert 'Rectangle { anchors.fill: parent; color: "black" }' in text
-    assert _function(FIELD, "ink") == '    function ink(x, y) { return "#ffffff"; }'
 
 
 @each_kind

@@ -16,7 +16,6 @@ Item {
         photoSecs = /^\d+/.test(secs || "") ? Math.max(5, parseInt(secs)) : 15;
         if (list === null) start();
     }
-    function ink(x, y) { return "#ffffff"; }
 
     function start() {
         list = shuffle(Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
