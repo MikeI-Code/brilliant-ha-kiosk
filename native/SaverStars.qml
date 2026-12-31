@@ -9,7 +9,7 @@ Item {
     id: stars
     property bool running: true
     property int count: 120
-    property int rate: 20               // pictures a second; 0: as many as the screen shows
+    property int rate: 15               // pictures a second; 0: as many as the screen shows
     property real speed: 0.07           // how much of its way a star flies in a second
     property real trail: 0              // how long the trail is, in seconds of flight at speed 0.07; 0: none
     property color color: "white"       // white: some stars a little blue, some a little yellow
