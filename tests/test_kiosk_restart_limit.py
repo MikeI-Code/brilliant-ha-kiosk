@@ -113,6 +113,29 @@ def test_a_timer_of_its_own_restarts_what_waits(panel: Any) -> None:
     assert "_restart_waiting" not in loop
 
 
+def test_a_timer_that_is_early_or_fails_comes_back(
+    panel: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nothing else would restart a unit that still waits, and nothing else catches an error on
+    the timer's thread."""
+    _send(panel, "dim_level", "3")
+    panel.clock[0] += 1
+    _send(panel, "dim_level", "4")
+    panel.clock[0] += 1.9  # the timer fires a moment early
+    panel.timers.pop()[1]()
+    assert panel.mod.restarts == DISPLAY  # not yet
+    assert [round(seconds, 1) for seconds, _ in panel.timers] == [0.1]  # but it comes back
+    panel.clock[0] += 0.1
+
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("no systemctl")
+
+    panel.mod.subprocess = types.SimpleNamespace(run=broken)
+    panel.timers.pop()[1]()  # raises nothing
+    assert "mqtt: restart after a wait: no systemctl" in capsys.readouterr().out
+    assert panel.timers == []  # nothing waits any more
+
+
 def test_turning_something_off_never_waits(panel: Any) -> None:
     panel.kiosk_env.write_text("ALLOW_MIC=1\n")
     _send(panel, "kiosk_voice", "ON")
@@ -162,6 +185,13 @@ def test_a_restart_that_fails_later_is_said(panel: Any, capsys: pytest.CaptureFi
     refuse = lambda cmd, **_: types.SimpleNamespace(returncode=int("restart" in cmd))  # noqa: E731
     panel.mod.subprocess = types.SimpleNamespace(run=refuse)
     panel.clock[0] += 3
+    panel.c.published.clear()
     panel._restart_waiting()
+    said = [
+        payload
+        for topic, payload, _ in panel.c.published
+        if topic.endswith("/settings_change/attributes")
+    ]
+    assert said and '"restart_failed"' in said[-1]  # said at once, not at the next look
     assert _change(panel) == ("applied", "dim_level", "restart_failed")
     assert "systemctl restart ha-kiosk-display: failed" in capsys.readouterr().out

@@ -957,16 +957,33 @@ class KioskMqtt:
                 self.waiting.add(unit)
                 # A timer of its own, set once per wait: nothing looks for this every second, and
                 # it does not depend on how often the poll loop comes round.
-                timer = threading.Timer(RESTART_GAP - since, self._restart_waiting)
-                timer.daemon = True
-                timer.start()
+                self._set_timer(RESTART_GAP - since)
                 return True
             self.restarted[unit] = now
             self.waiting.discard(unit)
             return False
 
+    def _set_timer(self, seconds):
+        timer = threading.Timer(seconds, self._timer_due)
+        timer.daemon = True
+        timer.start()
+
+    def _timer_due(self):
+        """What _hold's timer runs, on a thread of its own: nothing else catches what goes wrong
+        here, and nothing else comes back for a unit that still waits (a timer may be a moment
+        early, and another unit's gap may end later)."""
+        try:
+            self._restart_waiting()
+        except Exception as e:  # noqa: BLE001 - logged; the settings are written already
+            print(f"mqtt: restart after a wait: {e}", flush=True)
+        now = time.monotonic()
+        with self.restarts:
+            left = [RESTART_GAP - (now - self.restarted.get(unit, now)) for unit in self.waiting]
+        if left:
+            self._set_timer(max(0.1, min(left)))
+
     def _restart_waiting(self, every=False):
-        """Restart the units that waited long enough (_hold's timer calls it); ``every``: all that
+        """Restart the units that waited long enough (_timer_due calls it); ``every``: all that
         wait, now."""
         now = time.monotonic()
         with self.restarts:
@@ -981,6 +998,7 @@ class KioskMqtt:
         if failed:
             print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
             self.change = ("applied", self.command_key, "restart_failed")
+            self._publish_change()      # now: the poll loop may not come round for a while
 
     def _before_ui(self):
         """Just before the UI is restarted, which ends this service: what still waits for its
