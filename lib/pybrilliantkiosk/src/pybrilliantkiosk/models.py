@@ -26,7 +26,9 @@ BACKLIGHT_DIR = "/sys/class/backlight/backlight_lcd"
 DISPLAY_STATE_PATH = "/run/ha-kiosk-display/state"
 OVERRIDES_PATH = "/var/lib/ha-kiosk/overrides.env"
 CONFIG_ENV_PATH = "/var/lib/ha-kiosk/config/kiosk.env"
-#: Settings the display service accepts as runtime overrides (same list as ha-kiosk-mqtt.py).
+#: Deprecated, no longer used by the library: every key in ``overrides.env`` is an override
+#: (``get_settings`` shows it, ``set_env`` purges it when that key is set). Kept, frozen, for
+#: callers that imported it; it is not extended for new settings.
 OVERRIDE_KEYS: tuple[str, ...] = (
     "SCREENSAVER",
     "NIGHT_MODE",

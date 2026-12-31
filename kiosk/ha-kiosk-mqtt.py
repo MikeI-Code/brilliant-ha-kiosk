@@ -11,25 +11,37 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   sensor  Shelly BLE sensors        count + decoded readings as attributes (Brilliant's own scan)
   binary  Motion                    the faceplate's motion detector (movement_detected), day and night
   sensor  Display state             awake / photos / dim / asleep, plus backlight and room light level
-  switch  Screensaver, Night mode, Motion wake, Smart dimming   (runtime overrides)
-  number  Day brightness            backlight level when awake (1-15)
+  switch  Screensaver, Night mode, Motion wake, Smart dimming, Capture, Voice satellite, ...
+  number  Day brightness, Dimmed brightness, Close controls after, ...
+  select  Text size, Tab names
+  text    Night start, Night end, Photo folder, Light sensor
+                                    the display, screensaver, capture, voice and intercom settings
+                                    (SETTINGS below: one line per entity)
+  text / select  Slider <n> controls / gang / feed   what each physical touch slider does (SLIDER_*_<n>)
+  sensor  Last settings change      applied / unchanged / refused, and why (diagnostic)
   button  Wake screen
   event   Gesture                   every multi-finger gesture, for automations
   sensor  Privacy                   open / mic_locked / camera_locked / mic_and_camera_locked
                                     (ALLOW_MIC / ALLOW_CAMERA, plus PANEL_GROUP; diagnostic)
 
-Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env) and the
-display service is restarted to apply them.
+Runtime overrides are written to /var/lib/ha-kiosk/overrides.env (read after kiosk.env). The
+entities of SETTINGS and the touch sliders say for themselves what they restart (`restart` in the
+table; unit_commands): most the display service, some nothing, because their reader takes the
+value from the file while it runs. Turning the camera or the microphone on, or choosing a photo
+folder outside the one in kiosk.env, also takes a permission in the panel's own kiosk.env
+(common.PERMISSIONS).
 
 Apart from switching and dimming those loads, everything here only reads Brilliant's bus: no
 calibration, HomeKit or BLE variable is ever written.
 """
+import functools
 import json
 import os
 import re
 import subprocess
 import threading
 import time
+from collections import namedtuple
 
 import paho.mqtt.client as mqtt
 
@@ -44,23 +56,19 @@ def _load_common():
     return mod
 
 
+KIOSK_ENV = "/etc/ha-kiosk/kiosk.env"
 STATE_DIR = "/run/ha-kiosk-display"
 SHADOW = "/run/ha-kiosk-shadow"
 OVERRIDES = "/var/lib/ha-kiosk/overrides.env"
-# "Text size" select: TEXT_SCALE values offered in HA (the UI accepts any 0.8 to 1.6).
-TEXT_SCALES = ["1.0", "1.15", "1.25", "1.5"]
-# "Tab names" select: auto hides tab names (icons only) at TEXT_SCALE 1.25 and up.
-TAB_LABELS = ["auto", "on", "off"]
-
-
-def text_scale_option(raw):
-    """The select option nearest a TEXT_SCALE value (1.0 when unset or not a number)."""
-    try:
-        v = float(raw)
-    except (TypeError, ValueError):
-        return "1.0"
-    return min(TEXT_SCALES, key=lambda o: abs(float(o) - v))
 BL = "/sys/class/backlight/backlight_lcd"
+
+
+def whole(raw, default, low, high):
+    """A whole-number setting: plain digits, five at most, kept within ``low``..``high``;
+    ``default`` when unset or not such a number. Returned as text."""
+    if not (isinstance(raw, str) and raw.isascii() and raw.isdigit() and len(raw) <= 5):
+        return str(default)
+    return str(max(low, min(high, int(raw))))
 
 
 def backlight_level(raw, maximum):
@@ -80,6 +88,9 @@ CALIBRATION = {"0": "idle", "1": "running", "2": "success"}   # MinDimlevelCalib
 def gb_suffix(n):
     """Entity key suffix and name label for gangbox_peripheral_<n> (0 keeps the original ids)."""
     return ("", "") if n == 0 else (f"_{n}", f" {n + 1}")
+
+
+GANGBOX = re.compile(r"gangbox_peripheral_(\d+)")
 
 
 def deciwatts_to_w(value):
@@ -139,6 +150,382 @@ parse_env, read_env = common.parse_env, common.read_env
 topics = common.DiscoveryTopics()
 
 
+# ---------- the settings Home Assistant may change ----------
+# The units a change is applied by. The display service is named as it always was restarted.
+DISPLAY_UNIT, UI_UNIT = "ha-kiosk-display", "ha-kiosk"
+CAPTURE_UNIT, VOICE_UNIT = "ha-kiosk-capture.service", "ha-kiosk-voice.service"
+INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.service"
+
+# One entity per line: registration, validation, state and what is restarted all go by this.
+#   kind     number | select | switch | text
+#   restart  the units that read the setting (unit_commands); () = its reader takes it from the file
+#   low, high  the range of a number; of a text, the least and the most characters
+#   pattern  what a text has to match in full (Home Assistant's form checks the same)
+#   refusal  the reason a text that does not match is refused with
+#   lock     the privacy lock in kiosk.env that refuses switching it on
+#   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
+#            and otherwise what it was; "raw": shown as it is written; "nearest": the option
+#            nearest the number that is set
+#   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
+#            attribute "explanation" (setting_config)
+Setting = namedtuple(
+    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says",
+    defaults=("", 0, 0, "", (), "", "", "", "", ""))
+
+
+def _number(key, var, name, icon, low, high, default, unit, restart, reader="", says=""):
+    return Setting(key, var, "number", name, icon, restart, str(default), low, high, unit, reader=reader, says=says)
+
+
+def _select(key, var, name, icon, options, default, restart, reader="", says=""):
+    return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says)
+
+
+def _switch(key, var, name, icon, restart, default="0", lock="", reader="", says=""):
+    return Setting(key, var, "switch", name, icon, restart, default, lock=lock, reader=reader, says=says)
+
+
+def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, says=""):
+    return Setting(key, var, "text", name, icon, restart, default, low, high,
+                   pattern=pattern, refusal=refusal, says=says)
+
+
+SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
+SETTINGS = (
+    # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
+    _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
+            default="1",
+            says=("On: a clock and other information atop a photo slideshow. Off: the screen only dims, to "
+                  "Dimmed brightness.")),
+    _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
+            default="1",
+            says=("During the night hours the screen is off and a touch wakes it. Off: the panel behaves as "
+                  "by day around the clock.")),
+    _switch("motion_wake", "MOTION_WAKE", "Motion wake", "mdi:motion-sensor", (DISPLAY_UNIT,),
+            default="day", reader="word",
+            says=("Lets movement in front of the panel wake the screen. Off: only a touch does, by day and at "
+                  "night.")),
+    _switch("motion_ends_screensaver", "MOTION_ENDS_SCREENSAVER", "Motion ends screensaver",
+            "mdi:image-off-outline", (DISPLAY_UNIT,),
+            says=("On: movement replaces a lit photo screensaver with the controls. Off: the photos stay until "
+                  "you touch the screen.")),
+    _switch("smart_dim", "SMART_DIM", "Smart dimming", "mdi:brightness-auto", (DISPLAY_UNIT,),
+            default="1",
+            says=("Lowers the brightness as the room gets darker, between Darkest brightness and Day "
+                  "brightness. It goes by a light sensor if one is set, otherwise by an estimate from the time "
+                  "of day and the room's lights.")),
+    _number("day_level", "DAY_LEVEL", "Day brightness", "mdi:brightness-7",
+            1, 15, 15, "", (DISPLAY_UNIT,), reader="raw",
+            says=("How bright the screen is while you use it, 1 to 15. With Smart dimming on, this is the "
+                  "brightness in a bright room and it goes lower as the room gets darker.")),
+    # MQTT discovery has no time entity: the night hours are texts that take HH:MM only (the
+    # display service compares the two as numbers).
+    _text("sleep_start", "SLEEP_START", "Night start", "mdi:weather-night",
+          common.NIGHT_TIME.pattern, 5, 5, "21:00", "not_a_time", (DISPLAY_UNIT,),
+          says=("When the night begins on this panel, as HH:MM on a 24-hour clock, such as 21:00.")),
+    _text("sleep_end", "SLEEP_END", "Night end", "mdi:weather-sunset-up",
+          common.NIGHT_TIME.pattern, 5, 5, "06:30", "not_a_time", (DISPLAY_UNIT,),
+          says=("When the night ends on this panel, as HH:MM on a 24-hour clock, such as 06:30.")),
+    # The folder of Home Assistant's media library this panel's photos come from, or nothing: all of
+    # it. Nothing is restarted: the bridge tells the photo sync, which fetches from it at once.
+    # ( ) and - are escaped inside the brackets for the browser, which checks the form's pattern
+    # too, and does not take them bare there.
+    _text("ha_photo_folder", "HA_PHOTO_FOLDER", "Photo folder", "mdi:folder-image",
+          r"(?!(.*/)?\.\.(/|$))[A-Za-z0-9 _\(\)&+,.\-]+(/[A-Za-z0-9 _\(\)&+,.\-]+)*|", 0, 255, "",
+          "not_a_folder", (),
+          says=("The folder of Home Assistant's media library (Media, My media) this panel's screensaver "
+                "photos come from, such as Kitchen. Empty = all photos. The panel fetches them right "
+                "after a change.")),
+    # Smart dimming's light sensor, or nothing: none. ha-kiosk-ambient.py reads both files at every look.
+    _text("light_sensor", "LIGHT_SENSOR", "Light sensor", "mdi:brightness-auto",
+          r"(sensor\.[a-z0-9_]+)?", 0, common.ENTITY_ID_MAX, "", "not_a_sensor", (),
+          says=("A light sensor of Home Assistant (lux) in the panel's room, such as "
+                "sensor.kitchen_illuminance. Smart dimming then goes by its reading instead of estimating "
+                "from the time of day and the room's lights. Empty = no sensor.")),
+    # The UI accepts any TEXT_SCALE from 0.8 to 1.6; these are the ones offered here.
+    _select("text_scale", "TEXT_SCALE", "Text size", "mdi:format-size",
+            ("1.0", "1.15", "1.25", "1.5"), "1.0", (DISPLAY_UNIT,), reader="nearest",
+            says=("Enlarges the text on the panel. 1.0 is the normal size.")),
+    # auto hides the tab names (icons only) at TEXT_SCALE 1.25 and up.
+    _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
+            ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
+            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more.")),
+    _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
+            10, 3600, 300, "s", (DISPLAY_UNIT,),
+            says=("How long after the last touch the controls close. Night wake time is used instead at "
+                  "night.")),
+    _number("night_wake_secs", "NIGHT_WAKE_SECS", "Night wake time", "mdi:timer-sand",
+            5, 3600, 180, "s", (DISPLAY_UNIT,),
+            says=("How long after the last touch the controls close at night.")),
+    _number("dim_level", "DIM_LEVEL", "Dimmed brightness", "mdi:brightness-5",
+            1, 15, 4, "", (DISPLAY_UNIT,),
+            says=("How bright the screen is when it dims instead of showing photos, 1 to 15. Used by day only "
+                  "while Screensaver is off.")),
+    _number("photo_level", "PHOTO_LEVEL", "Screensaver brightness", "mdi:brightness-6",
+            1, 15, 12, "", (DISPLAY_UNIT,),
+            says=("How bright the photo screensaver is, 1 to 15. With Smart dimming on, this is the brightness "
+                  "in a bright room.")),
+    # ha-kiosk-ambient.py reads it from the files every AMBIENT_SECS.
+    _number("min_level", "MIN_LEVEL", "Darkest brightness", "mdi:brightness-3", 1, 15, 5, "", (),
+            says=("The lowest brightness Smart dimming goes down to in a dark room, 1 to 15. Does nothing with "
+                  "Smart dimming off.")),
+    # Screensaver.qml reads these two each time the screensaver starts.
+    _number("photo_secs", "PHOTO_SECS", "Seconds per photo", "mdi:image-multiple-outline",
+            5, 3600, 15, "s", (),
+            says=("How long each photo stays on the screensaver.")),
+    _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
+            "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
+            says=("Shows the current weather on the photo screensaver.")),
+    # How long this service's Motion sensor stays on: it takes the new value at once.
+    _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
+            10, 600, 60, "s", (),
+            says=("How long after the last movement the Motion sensor turns off, 10 to 600 seconds.")),
+    # Capture and the camera (ha-kiosk-capture.py). The UI looks for the capture service only when
+    # it starts, so Capture restarts it as well, and so does the camera where the service comes
+    # or goes with it (_set_setting).
+    _switch("kiosk_capture", "KIOSK_CAPTURE", "Capture", "mdi:record-rec", (CAPTURE_UNIT, UI_UNIT),
+            says=("Allows basic recording functionality on the panel. Adds the Capture tab to the panel "
+                  "interface. Capture camera needs it.")),
+    _switch("capture_video", "CAPTURE_VIDEO", "Capture camera", "mdi:camera", (CAPTURE_UNIT,),
+            lock="ALLOW_CAMERA",
+            says=("Lets Capture use the camera too, for photos and short video clips. Off: Capture records "
+                  "sound only.")),
+    # Voice and intercom (ha-kiosk-voice.py, ha-kiosk-intercom.py).
+    _switch("kiosk_voice", "KIOSK_VOICE", "Voice satellite", "mdi:account-voice", (VOICE_UNIT,),
+            lock="ALLOW_MIC",
+            says=("Makes the panel a voice assistant and announcement speaker for Home Assistant.")),
+    _switch("kiosk_intercom", "KIOSK_INTERCOM", "Intercom", "mdi:phone-in-talk", (INTERCOM_UNIT,),
+            says="Allow panel to receive spoken announcements from other panels."),
+    _switch("intercom_mic", "INTERCOM_MIC", "Intercom microphone", "mdi:microphone-message",
+            (INTERCOM_UNIT,), lock="ALLOW_MIC",
+            says="Allow this panel to send spoken announcements to other panels."),
+    _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
+            default="1",
+            says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
+                  "light. Turned on, it can take half a minute until the first one shows.")),
+    # Nothing to restart: the bridge reads it while live video is open (BluetoothScan there).
+    _switch("camera_wifi_first", "CAMERA_WIFI_FIRST", "Prioritize Wi-Fi during live video", "mdi:wifi-arrow-up", (),
+            says=("On: the panel listens for Bluetooth devices less while live camera video is open, so that the "
+                  "video gets more of the Wi-Fi. Turn it off if Bluetooth switches or sensors react too slowly "
+                  "meanwhile.")),
+)
+SETTING_BY_KEY = {s.key: s for s in SETTINGS}
+# Wi-Fi and Bluetooth get in each other's way on the i350's radio only: an i.MX6 does not offer it.
+I350_ONLY = ("camera_wifi_first",)
+# The capture service has camera code for the i.MX6 only (CAM_SUPPORTED there): an i350 does not
+# offer the camera's switch, and Capture does not count on the camera there.
+CAMERA_HERE = os.uname().machine != "aarch64"
+NEEDS_CAMERA = ("capture_video",)
+# A command the broker kept (retained) comes again at every reconnect, and would turn back on what
+# was turned off since. For what turns the microphone or the camera on, only a fresh one counts.
+FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video")
+# After a restart from here a unit is left alone for this many seconds: the changes that come
+# sooner are collected, and it restarts once for all of them (Service._hold).
+RESTART_GAP = 3.0
+NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
+SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
+MAX_STRIPS = 9
+# What each touch slider entity does, for its attribute "explanation".
+SLIDER_SAYS = {
+    "target": ("What this touch slider controls: a Home Assistant light such as light.living_room, or the "
+               "name of a light wired to this panel. Empty = the slider does nothing."),
+    "gang": ("Which of this panel's wired switches the slider works, counted from 1. Used only when the "
+             "slider controls a wired light."),
+    "feed": ("The wired light that powers the smart bulbs this slider controls. It is switched on when they"
+             " need power. A tap also cuts it when Home Assistant or the bulbs can't be reached; "
+             "the next restores it. Empty = the slider never touches their power."),
+}
+# "Last settings change" sensor.
+CHANGE_STATES = ["none", "applied", "unchanged", "refused"]
+# A change that restarts the UI restarts the bridge with it (PartOf), and so this service: its
+# result is left in this file, next to overrides.env, for the service that starts after it.
+CHANGE_FILE = "settings-change"
+CHANGE_FRESH = 300                      # seconds such a result is still taken over
+# MIN_LEVEL..DAY_LEVEL is the range the ambient script scales the backlight in, and the dimmed
+# level is meant to be below the day level: neither is written above the day level.
+CAPPED_BY_DAY = ("MIN_LEVEL", "DIM_LEVEL")
+# An empty state (a text that is not set) cannot be kept on the broker: an empty retained message
+# removes the one that is there. Home Assistant may not listen yet when it is published right after
+# a discovery, so such states are said once more this many seconds later.
+RESEND_SECS = 15
+# What Home Assistant's forms take for the texts (the panel checks again, more narrowly).
+SAFE_TEXT = "[^\"'`$\\\\]"
+
+
+def setting_config(s, base):
+    """The discovery config of one line of SETTINGS."""
+    cfg = {"name": s.name, "icon": s.icon, "state_topic": f"{base}/{s.key}",
+           "command_topic": f"{base}/{s.key}/set", "entity_category": "config"}
+    if s.kind == "number":
+        cfg.update({"min": s.low, "max": s.high, "step": 1,
+                    "mode": "slider" if s.high - s.low <= 100 else "box"})
+        if s.unit:
+            cfg["unit_of_measurement"] = s.unit
+    elif s.kind == "select":
+        cfg["options"] = list(s.options)
+    elif s.kind == "text":
+        cfg.update({"mode": "text", "min": s.low, "max": s.high, "pattern": s.pattern})
+    if s.kind == "switch":          # besides its state: what is stored, and what keeps it off (switch_said)
+        cfg["json_attributes_topic"] = f"{base}/{s.key}/attributes"
+    elif s.var in common.PERMISSIONS:       # what it says changes with the panel's kiosk.env
+        cfg["json_attributes_topic"] = f"{base}/{s.key}/attributes"
+    else:                           # MQTT discovery has no field for a description: an attribute that
+        cfg.update(common.explained(cfg["state_topic"], s.says))    # comes with every state
+    return cfg
+
+
+def missing_permission(s, base, cfg=None):
+    """The permission in kiosk.env that ``s`` still needs for some of its values, else "". Not asked
+    for where a lock refuses it anyway. ``cfg``: the settings in force, for what is on already
+    (common.permissions)."""
+    return next((name for name in common.permissions(base, s.var, cfg)
+                 if not common.permitted(base, name) and not common.denied(base.get(name))), "")
+
+
+def permission_said(s, base, cfg=None):
+    """The permission that is missing, and what may be set without. {} for a setting that never
+    needs one."""
+    if s.var not in common.GUARDED:
+        return {}
+    said = {"needs_permission": missing_permission(s, base, cfg)}
+    if s.var == "HA_PHOTO_FOLDER":
+        said["within"] = str(base.get(s.var) or "").strip().strip("/")
+    return said
+
+
+def switch_said(s, cfg, base):
+    """What a switch of SETTINGS says besides on or off. Its state is off while a lock or another
+    switch keeps it from doing its job; ``stored`` is the choice that is kept for when it can
+    again, and ``blocked_by`` the reason of switch_blocked ("" when nothing keeps it off)."""
+    stored = setting_state(s, cfg)
+    return {"explanation": s.says, "stored": stored,
+            "blocked_by": switch_blocked(s, base, cfg) if stored == "ON" else "", **permission_said(s, base, cfg)}
+
+
+def text_fits(s, value):
+    """Whether ``value`` is one a text line of SETTINGS takes."""
+    return (isinstance(value, str) and s.low <= len(value) <= s.high
+            and bool(re.fullmatch(s.pattern, value)))
+
+
+def setting_state(s, cfg, base=None):
+    """What one line of SETTINGS shows for the panel's settings ``cfg``: the value as its
+    reader takes it, and the default where it is unset or not a value. With ``base`` (kiosk.env
+    alone, where the privacy locks count from) a switch is on only where the feature is: not
+    while a lock or another switch keeps it off (switch_blocked). None for a text that holds
+    something its entity could not show (nothing is published then), unless it may be empty."""
+    raw = cfg.get(s.var)
+    if s.kind == "number":
+        if s.reader == "raw":
+            return s.default if raw is None else raw
+        return whole(raw, s.default, s.low, s.high)
+    if s.kind == "select":
+        if s.reader == "nearest":
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                return s.default
+            return min(s.options, key=lambda option: abs(float(option) - number))
+        return raw if raw in s.options else s.default
+    if s.kind == "text":
+        value = s.default if raw is None else raw
+        return value if text_fits(s, value) else "" if text_fits(s, "") else None
+    if s.reader == "word":              # ha-kiosk-display.sh: off|0
+        return "OFF" if raw in ("off", "0") else "ON"
+    if s.reader == "unless_off":        # Screensaver.qml: off for a deny word, else on
+        return "OFF" if re.match(r"(0|off|false|no)\b", str(raw or ""), re.I) else "ON"
+    if (s.default if raw is None else raw) != "1":
+        return "OFF"
+    return "OFF" if base is not None and switch_blocked(s, base, cfg) else "ON"
+
+
+def setting_value(s, payload, cfg):
+    """The value to write for a command to one line of SETTINGS, or None when it is not one.
+    A number is kept within its range; raises ValueError / OverflowError for anything else.
+    ``cfg`` is the panel's settings now (what a "word" switch leaves as it is)."""
+    if s.kind == "number":
+        return str(max(s.low, min(s.high, int(float(payload)))))
+    if s.kind == "select":
+        return payload if payload in s.options else None
+    if s.kind == "text":
+        return payload if text_fits(s, payload) else None
+    payload = payload.upper()           # a switch has always taken `on` and `off` as well
+    if s.reader == "word" and payload in ("ON", "OFF"):
+        return "off" if payload == "OFF" else s.default if setting_state(s, cfg) == "OFF" else cfg.get(s.var, s.default)
+    return {"ON": "1", "OFF": "0"}.get(payload)
+
+
+def _flag(cfg, var):
+    return str(cfg.get(var, "")).strip() == "1"
+
+
+def unit_wanted(unit, base, cfg):
+    """Whether an opt-in unit is to run, by the rules of install-local.sh's start(): ``cfg`` is
+    kiosk.env with overrides.env on top, ``base`` kiosk.env alone (the privacy locks count
+    from there only). None for a unit that always runs (the UI, the display service)."""
+    flag = functools.partial(_flag, cfg)
+    mic = not common.denied(base.get("ALLOW_MIC"))
+    camera = CAMERA_HERE and not common.denied(base.get("ALLOW_CAMERA"))
+    if unit == VOICE_UNIT:
+        return flag("KIOSK_VOICE") and mic
+    if unit == INTERCOM_UNIT:
+        return flag("KIOSK_INTERCOM")
+    if unit == CAPTURE_UNIT:
+        return flag("KIOSK_CAPTURE") and (mic or (flag("CAPTURE_VIDEO") and camera))
+    if unit == SLIDERS_UNIT:
+        return any(str(cfg.get(f"SLIDER_TARGET_{n}", "")).strip() for n in range(1, MAX_STRIPS + 1))
+    return None
+
+
+def switch_blocked(s, base, cfg):
+    """Why a switch of SETTINGS would do nothing while it is on ("" when it would do its job):
+    its privacy lock, or what its service needs besides. ``cfg`` is kiosk.env with overrides.env
+    on top, ``base`` kiosk.env alone. Switching it on is refused for that reason, and it is
+    shown as off for as long as the reason holds."""
+    if s.lock and common.denied(base.get(s.lock)):
+        return f"locked_by_{s.lock.lower()}"
+    if s.var == "KIOSK_CAPTURE" and not unit_wanted(CAPTURE_UNIT, base, {**cfg, s.var: "1"}):
+        return "microphone_locked_and_camera_off"   # install-local.sh would not start the unit
+    return ""
+
+
+def unit_commands(unit, base, cfg):
+    """The systemctl calls that apply a changed setting to ``unit``. Every word is fixed here:
+    nothing that came over MQTT is ever part of a command. An opt-in unit gets what
+    install-local.sh's start() does for it (enable and restart, or disable and stop).
+
+    A unit gives up after some starts in a short time (StartLimitBurst: five in ten seconds, the
+    slider unit five in two minutes), systemd counts these restarts too, and Restart=always does
+    not bring back a unit whose start was refused. ``reset-failed`` clears that count first, so the
+    restart is not refused; a service that keeps failing by itself still stops at its limit."""
+    wanted = unit_wanted(unit, base, cfg)
+    clear = ["systemctl", "reset-failed", unit]
+    if unit == UI_UNIT:
+        # The bridge, and so this service, is part of the UI's unit (PartOf) and is restarted
+        # with it: the call must not wait for a job that stops its own caller. Always last.
+        return [clear, ["systemctl", "--no-block", "restart", unit]]
+    if wanted is None:
+        return [clear, ["systemctl", "restart", unit]]
+    if wanted:
+        return [["systemctl", "enable", unit], clear, ["systemctl", "restart", unit]]
+    return [["systemctl", "disable", "--now", unit]]
+
+
+def change_taken_over(path, now):
+    """The result a service left in ``path`` before it restarted the UI, and with it itself:
+    ("applied", entity key, "") when the file is one this service writes and at most
+    CHANGE_FRESH seconds old, else ("none", "", ""). The file is removed either way."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        os.unlink(path)
+        if data["entity"] in SETTING_BY_KEY and 0 <= now - float(data["at"]) <= CHANGE_FRESH:
+            return "applied", data["entity"], ""
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return "none", "", ""
+
+
 def discovery_payload(state, host, device_id, room):
     """The retained ``<base>/discovery`` JSON the HA integration is discovered from.
 
@@ -190,6 +577,11 @@ class KioskMqtt:
         # that integration's HA device through MQTT_DEVICE_ID.
         self.kiosk_only = str(env.get("KIOSK_MQTT", "1")).strip().lower() == "kiosk"
         self.device_id = str(env.get("MQTT_DEVICE_ID", "")).strip()
+        try:
+            drop_not_allowed()
+        except OSError as e:                # it does not count either way (common.may_set)
+            print(f"mqtt: {OVERRIDES}: {e}", flush=True)
+        self.change = change_taken_over(self._change_file(), time.time())
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{self.node}_kiosk")
         if env.get("MQTT_USER"):
             c.username_pw_set(env["MQTT_USER"], env.get("MQTT_PASSWORD", ""))
@@ -386,30 +778,16 @@ class KioskMqtt:
                                           "icon": "mdi:brightness-6", "entity_category": "diagnostic"})
         self._cfg("sensor", "room_light", {"name": "Room light level", "state_topic": f"{b}/room_light",
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
-        for key, name, icon in (("screensaver", "Screensaver", "mdi:image-multiple"),
-                                ("night_mode", "Night mode", "mdi:weather-night"),
-                                ("motion_wake", "Motion wake", "mdi:motion-sensor"),
-                                ("motion_ends_screensaver", "Motion ends screensaver", "mdi:image-off-outline"),
-                                ("smart_dim", "Smart dimming", "mdi:brightness-auto")):
-            self._cfg("switch", key, {"name": name, "icon": icon, "state_topic": f"{b}/{key}",
-                                      "command_topic": f"{b}/{key}/set", "entity_category": "config"})
-        if common.backlight_max(BL) > common.LEVEL_MAX:     # an i350: only there it makes a difference
-            self._cfg("switch", "camera_wifi_first", {
-                "name": "Prioritize Wi-Fi during live video", "icon": "mdi:wifi-arrow-up",
-                "state_topic": f"{b}/camera_wifi_first", "command_topic": f"{b}/camera_wifi_first/set",
-                "entity_category": "config"})
-        self._cfg("number", "day_level", {"name": "Day brightness", "icon": "mdi:brightness-7",
-                                          "min": 1, "max": 15, "step": 1, "mode": "slider",
-                                          "state_topic": f"{b}/day_level",
-                                          "command_topic": f"{b}/day_level/set", "entity_category": "config"})
-        self._cfg("select", "text_scale", {"name": "Text size", "icon": "mdi:format-size",
-                                           "options": TEXT_SCALES,
-                                           "state_topic": f"{b}/text_scale",
-                                           "command_topic": f"{b}/text_scale/set", "entity_category": "config"})
-        self._cfg("select", "tab_labels", {"name": "Tab names", "icon": "mdi:tab",
-                                           "options": TAB_LABELS,
-                                           "state_topic": f"{b}/tab_labels",
-                                           "command_topic": f"{b}/tab_labels/set", "entity_category": "config"})
+        for s in self.offered.values():
+            self._cfg(s.kind, s.key, setting_config(s, b))
+        if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
+            self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
+        self._publish_sliders()
+        self._cfg("sensor", "settings_change", {"name": "Last settings change", "icon": "mdi:cog-sync",
+                                                "entity_category": "diagnostic", "device_class": "enum",
+                                                "options": CHANGE_STATES,
+                                                "state_topic": f"{b}/settings_change",
+                                                "json_attributes_topic": f"{b}/settings_change/attributes"})
         self._cfg("button", "wake", {"name": "Wake screen", "icon": "mdi:gesture-tap",
                                      "command_topic": f"{b}/wake/press"})
         self._cfg("event", "gesture", {"name": "Gesture", "state_topic": f"{b}/gesture",
@@ -421,8 +799,354 @@ class KioskMqtt:
                                         "state_topic": f"{b}/privacy",
                                         "json_attributes_topic": f"{b}/privacy/attributes"})
         self.last = {}   # force a full state publish
+        self.said = None
         self.next_diag = 0.0
+        self.resend_at = time.time() + RESEND_SECS
         self.publish_privacy()
+
+    # ---------- the settings and the touch sliders ----------
+    strips = gangs = strips_said = 0    # touch sliders offered, gangs, and what the panel said it has
+    resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
+    on_written = None                   # the bridge's: called with the settings a command wrote
+    said = None                         # the settings the states were last worked out from (_poll_settings)
+    change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
+    command_key = ""
+    restarts = threading.Lock()         # for the two below (_hold)
+
+    @property
+    def restarted(self):
+        """unit: when it was last restarted from here (monotonic)."""
+        return vars(self).setdefault("_restarted", {})
+
+    @property
+    def waiting(self):
+        """The units whose restart waits (_hold)."""
+        return vars(self).setdefault("_waiting", set())
+
+    @property
+    def offered(self):
+        """The lines of SETTINGS this panel has, by key."""
+        without = () if common.slider_strips_present() else SLIDER_ONLY
+        if common.backlight_max(BL) <= common.LEVEL_MAX:    # an i.MX6
+            without += I350_ONLY
+        if not CAMERA_HERE:
+            without += NEEDS_CAMERA
+        return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
+
+    def _withdraw_recorded(self, component, pattern, keep):
+        """Remove our retained discovery for the entities of ``component`` whose key matches
+        ``pattern`` and is not in ``keep``: only those this panel recorded publishing."""
+        prefix = f"{self.disc}/{component}/{self.node}/"
+        for topic in sorted(common.read_topics(topics.path)):
+            key = topic[len(prefix):-len("/config")] if topic.startswith(prefix) else ""
+            if pattern.fullmatch(key) and key not in keep:
+                self.c.publish(topic, "", retain=True)
+                topics.discard(topic)
+
+    def _slider_strips(self):
+        """(strips, gangs): how many physical touch sliders Home Assistant is offered, and how many
+        gangs the panel has. As many touch sliders as the panel says it has (a plug-in panel has two
+        and no gang at all), else one per gang; on a panel that has their input device, and no
+        more than the slider service can read: one per entry of SLIDER_SLOTS (four by default)."""
+        numbers = [int(m.group(1)) for m in map(GANGBOX.fullmatch, self.peripherals) if m]
+        gangs = max(numbers) + 1 if numbers else 0
+        try:
+            slots = len([int(x) for x in str(self.env.get("SLIDER_SLOTS") or "1,2,3,4").split(",")])
+        except ValueError:
+            slots = 0
+        if not common.slider_strips_present():
+            return 0, gangs
+        try:
+            self.strips_said = int(self.control.variables("hardware_peripheral")["num_cap_touch_sliders"])
+        except Exception:       # not said, or not readable just now: what was said before, if anything
+            pass
+        return min(self.strips_said or gangs, slots, MAX_STRIPS), gangs
+
+    def _publish_sliders(self):
+        b = self.base
+        self.strips, self.gangs = self._slider_strips()
+        keep = {"text": set(), "select": set()}
+        for n in range(1, self.strips + 1):
+            for kind, name, icon, most in (
+                    ("target", f"Slider {n} controls", "mdi:gesture-swipe-vertical", 255),
+                    ("feed", f"Slider {n} feed", "mdi:power-plug-outline", common.LOAD_LABEL_MAX)):
+                if kind == "feed" and not self.gangs:
+                    continue                    # no wired load that could power a bulb
+                key = f"slider_{kind}_{n}"
+                keep["text"].add(key)
+                self._cfg("text", key, {"name": name, "icon": icon, "mode": "text", "min": 0,
+                                        "max": most, "pattern": f"{SAFE_TEXT}*",
+                                        "state_topic": f"{b}/{key}", "command_topic": f"{b}/{key}/set",
+                                        "entity_category": "config",
+                                        **common.explained(f"{b}/{key}", SLIDER_SAYS[kind])})
+            if not self.gangs:
+                continue
+            key = f"slider_gang_{n}"
+            keep["select"].add(key)
+            self._cfg("select", key, {"name": f"Slider {n} gang", "icon": "mdi:numeric",
+                                      "options": [str(g) for g in range(1, self.gangs + 1)],
+                                      "state_topic": f"{b}/{key}", "command_topic": f"{b}/{key}/set",
+                                      "entity_category": "config",
+                                      **common.explained(f"{b}/{key}", SLIDER_SAYS["gang"])})
+        # Never withdrawn on the strength of a failed bus read.
+        if self.peripherals and (self.gangs or self.strips_said or not common.slider_strips_present()):
+            for component, keys in keep.items():
+                self._withdraw_recorded(component, SLIDER_KEY, keys)
+
+    def _settings(self):
+        """The panel's settings right now: kiosk.env with overrides.env on top."""
+        return common.with_overrides(read_env(KIOSK_ENV), read_env(OVERRIDES))
+
+    def _wired_names(self, switchable=False):
+        """{gang (1 = the first): the name Brilliant shows for its load}, read from the bus now.
+        With ``switchable`` only the loads that can be switched: an always-on (smart bulb) load
+        has no `on`, and the slider service stops every touch slider when one is set to drive it."""
+        names = {}
+        for p in sorted(self.peripherals):
+            m = GANGBOX.fullmatch(p)
+            if not m:
+                continue
+            try:
+                variables = self.control.variables(p)
+            except Exception as e:  # noqa: BLE001 - a load that cannot be read is not a choice
+                print(f"mqtt: {p}: {e}", flush=True)
+                continue
+            label = str(variables.get("display_name", "")).strip()
+            if label and ("on" in variables or not switchable):
+                names[int(m.group(1)) + 1] = label
+        return names
+
+    def _write(self, values, restart):
+        """Write settings that passed their checks, unless that is what the panel has already."""
+        cfg = self._settings()
+        if all(cfg.get(var, "") == value for var, value in values.items()):
+            return "unchanged", ""
+        failed = []
+        try:
+            done = set_overrides(values, restart, failed, self._before_ui, self._hold)
+        except OSError as e:        # /var full or read-only: nothing changed, nothing was restarted
+            print(f"mqtt: {OVERRIDES}: {e}", flush=True)
+            if any(read_env(OVERRIDES).get(var) != value for var, value in values.items()):
+                return "refused", "not_written"
+            done = failed.append(["systemctl"]) or True     # written, but systemctl did not start
+        if done is None:
+            return "refused", "unsafe_value"
+        self.env.update(values)     # what this service itself reads (MOTION_CLEAR_SECS)
+        try:
+            if self.on_written:
+                self.on_written(values)
+        except Exception as e:  # noqa: BLE001 - the setting is written: its reader finds it later
+            print(f"mqtt: {e}", flush=True)
+        if failed:                  # written, but systemctl refused: the service has the old value
+            print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
+            return "applied", "restart_failed"
+        return "applied", ""
+
+    @staticmethod
+    def _change_file():
+        return os.path.join(os.path.dirname(OVERRIDES), CHANGE_FILE)
+
+    def _hold(self, unit):
+        """Whether a restart of ``unit`` waits: it was restarted from here less than RESTART_GAP
+        seconds ago. It is then restarted once, for all the changes that came meanwhile
+        (_restart_waiting, by a timer). Six restarts in ten seconds are more than systemd starts."""
+        now = time.monotonic()
+        with self.restarts:
+            since = now - self.restarted.get(unit, -RESTART_GAP)
+            if since < RESTART_GAP:
+                self.waiting.add(unit)
+                # A timer of its own, set once per wait: nothing looks for this every second, and
+                # it does not depend on how often the poll loop comes round.
+                self._set_timer(RESTART_GAP - since)
+                return True
+            self.restarted[unit] = now
+            self.waiting.discard(unit)
+            return False
+
+    def _set_timer(self, seconds):
+        timer = threading.Timer(seconds, self._timer_due)
+        timer.daemon = True
+        timer.start()
+
+    def _timer_due(self):
+        """What _hold's timer runs, on a thread of its own: nothing else catches what goes wrong
+        here, and nothing else comes back for a unit that still waits (a timer may be a moment
+        early, and another unit's gap may end later)."""
+        try:
+            self._restart_waiting()
+        except Exception as e:  # noqa: BLE001 - logged; the settings are written already
+            print(f"mqtt: restart after a wait: {e}", flush=True)
+        now = time.monotonic()
+        with self.restarts:
+            left = [RESTART_GAP - (now - self.restarted.get(unit, now)) for unit in self.waiting]
+        if left:
+            self._set_timer(max(0.1, min(left)))
+
+    def _restart_waiting(self, every=False):
+        """Restart the units that waited long enough (_timer_due calls it); ``every``: all that
+        wait, now."""
+        now = time.monotonic()
+        with self.restarts:
+            due = {unit for unit in self.waiting
+                   if every or now - self.restarted.get(unit, -RESTART_GAP) >= RESTART_GAP}
+            self.waiting.difference_update(due)
+            self.restarted.update(dict.fromkeys(due, now))
+        if not due:
+            return
+        failed = []
+        restart_units(tuple(due), failed, self._before_ui)
+        if failed:
+            print(f"mqtt: {' '.join(failed[0])}: failed", flush=True)
+            self.change = ("applied", self.command_key, "restart_failed")
+            self._publish_change()      # now: the poll loop may not come round for a while
+
+    def _before_ui(self):
+        """Just before the UI is restarted, which ends this service: what still waits for its
+        restart gets it now, or it would be forgotten."""
+        with self.restarts:
+            self.waiting.discard(UI_UNIT)
+            self.waiting.discard(DISPLAY_UNIT)      # the UI's restart restarts it too
+        self._restart_waiting(every=True)
+        self._hand_over()
+
+    def _hand_over(self):
+        """Called once the settings are written and before the UI is restarted, which ends this
+        service too: say "applied" now, and leave it for the service that starts next, which
+        would otherwise show "none" (change_taken_over)."""
+        self.change = ("applied", self.command_key, "")
+        self._publish_change()
+        try:
+            with open(self._change_file() + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"at": time.time(), "entity": self.command_key}, f)
+            os.replace(self._change_file() + ".tmp", self._change_file())
+        except OSError as e:
+            print(f"mqtt: settings change not handed over: {e}", flush=True)
+
+    def _set_setting(self, s, payload):
+        cfg = self._settings()
+        value = setting_value(s, payload, cfg)
+        if value is None:
+            return "refused", s.refusal or "not_an_option"
+        base, restart = read_env(KIOSK_ENV), s.restart
+        if s.kind == "switch":
+            after = {**cfg, s.var: value}
+            why = switch_blocked(s, base, after)
+            if value == "1" and why:
+                return "refused", why
+            if UI_UNIT in restart and setting_state(s, cfg, base) == setting_state(s, after, base):
+                # The feature is as much on or off as it was: the UI has nothing new to see.
+                restart = tuple(unit for unit in restart if unit != UI_UNIT)
+        # The permission counts against what comes of the change: with this value, nothing that
+        # is on may lack its permission (the intercom, once its microphone is turned back on).
+        after = {**cfg, s.var: value}
+        if not all(common.may_set(base, var, after[var], after) for var in common.GUARDED if var in after):
+            return "refused", NOT_ALLOWED
+        if (CAPTURE_UNIT in restart and UI_UNIT not in s.restart
+                and unit_wanted(CAPTURE_UNIT, base, cfg) != unit_wanted(CAPTURE_UNIT, base, {**cfg, s.var: value})):
+            restart += (UI_UNIT,)       # the capture service comes or goes with this one too
+        if s.var in CAPPED_BY_DAY:
+            value = str(min(int(value), int(whole(cfg.get("DAY_LEVEL"), 15, 1, 15))))
+        return self._write({s.var: value}, restart)
+
+    def _set_slider(self, kind, n, payload):
+        if n > self.strips:
+            return "refused", "no_such_strip"
+        cfg = self._settings()
+
+        def now(part):
+            return str(cfg.get(f"SLIDER_{part}_{n}", "")).strip()
+        var = f"SLIDER_{kind.upper()}_{n}"
+        if kind == "gang":
+            if payload not in [str(g) for g in range(1, self.gangs + 1)]:
+                return "refused", "not_an_option"
+            # With a wired load named for the touch slider, only a gang that carries that name: on
+            # any other the slider service stops.
+            label = now("FEED") or ("" if common.light_entity_id(now("TARGET")) else now("TARGET"))
+            if label and self._wired_names(switchable=True).get(int(payload)) != label:
+                return "refused", "not_the_gang_of_that_load"
+            return self._write({var: payload}, (SLIDERS_UNIT,))
+        if payload == "" or (kind == "target" and common.light_entity_id(payload)):
+            return self._write({var: payload}, (SLIDERS_UNIT,))
+        if kind == "feed" and not common.light_entity_id(now("TARGET")):
+            return "refused", "target_is_not_a_light"   # the slider service stops on such a pair
+        # A wired load: the name Brilliant shows for one of this panel's loads, and its gang.
+        if payload not in self._wired_names().values() or not common.load_label(payload):
+            return "refused", "not_a_load_of_this_panel"
+        on_gangs = [str(g) for g, label in sorted(self._wired_names(switchable=True).items())
+                    if label == payload]
+        if not on_gangs:            # always-on: the slider service would stop every touch slider
+            return "refused", "not_a_switchable_load"
+        gang = now("GANG") or str(n)
+        values = {var: payload, f"SLIDER_GANG_{n}": gang if gang in on_gangs else on_gangs[0]}
+        if kind == "target" and now("FEED"):
+            values[f"SLIDER_FEED_{n}"] = ""             # a feed only goes with a light
+        return self._write(values, (SLIDERS_UNIT,))
+
+    def _setting_command(self, key, topic, payload):
+        """Handle a command for the entity ``key`` when that is one of SETTINGS or a touch slider."""
+        slider = SLIDER_KEY.fullmatch(key)
+        if not (key in self.offered or slider):
+            return
+        self.command_key = key
+        try:
+            if slider:
+                outcome, why = self._set_slider(slider.group(1), int(slider.group(2)), payload)
+            else:
+                outcome, why = self._set_setting(self.offered[key], payload)
+        except (ValueError, OverflowError):
+            outcome, why = "refused", "not_a_number"
+        if outcome == "refused":
+            print(f"mqtt: {topic}: refused ({why}), the old value stays", flush=True)
+        self.change = (outcome, key, why)
+        self.last.pop(key, None)            # say the value again, also after a refusal
+        self.said = None
+        try:                                # now, not at the poll loop's next look
+            self._poll_settings()
+        except Exception as e:  # noqa: BLE001 - the next look says it
+            print(f"mqtt: {topic}: {e}", flush=True)
+
+    def _publish_change(self):
+        state, entity, why = self.change
+        self._pub("settings_change", state)
+        self._pub("settings_change/attributes",
+                  json.dumps({"entity": entity or None, "reason": why or None}, sort_keys=True))
+
+    def _poll_settings(self, cfg=None, base=None):
+        """The states of SETTINGS and the touch sliders, from the panel's settings (``cfg``, and
+        ``base``: kiosk.env alone, where the privacy locks count from; both as _poll_display has
+        just read them, so the files are read once a look)."""
+        cfg = self._settings() if cfg is None else cfg
+        base = read_env(KIOSK_ENV) if base is None else base
+        if self.resend_at and time.time() >= self.resend_at:
+            self.resend_at = 0.0
+            for key in [key for key, value in self.last.items() if value == ""]:
+                del self.last[key]
+            self.said = None
+        # This runs once a second. The states come from the two files alone: with the same settings
+        # as at the last look, and nothing to say again, there is nothing to work out.
+        seen = (cfg, base, self.strips, self.gangs)
+        if seen != self.said:
+            self.said = seen
+            self._publish_settings(cfg, base)
+        self._publish_change()
+
+    def _publish_settings(self, cfg, base):
+        for s in self.offered.values():
+            state = setting_state(s, cfg, base)
+            if state is not None:
+                self._pub(s.key, state)
+            if s.kind == "switch":
+                self._pub(f"{s.key}/attributes", json.dumps(switch_said(s, cfg, base)))
+            elif s.var in common.PERMISSIONS:
+                self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base, cfg)}))
+        for n in range(1, self.strips + 1):
+            for part in ("target", "feed") if self.gangs else ("target",):
+                value = str(cfg.get(f"SLIDER_{part.upper()}_{n}", "")).strip()
+                self._pub(f"slider_{part}_{n}", value if len(value) <= 255 else "")
+            if not self.gangs:
+                continue
+            gang = str(cfg.get(f"SLIDER_GANG_{n}", "")).strip()
+            self._pub(f"slider_gang_{n}", gang if gang.isdigit() and 1 <= int(gang) <= self.gangs else str(n))
 
     def publish_privacy(self):
         """Mic / camera locks (ALLOW_MIC / ALLOW_CAMERA = 0, deny wins at install) and the group."""
@@ -468,6 +1192,9 @@ class KioskMqtt:
         topic, payload = msg.topic, msg.payload.decode(errors="replace").strip()
         if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
             return      # a retained command is an old one, replayed at every reconnect
+        if msg.retain and topic in {f"{self.base}/{key}/set" for key in FRESH_ONLY}:
+            print(f"mqtt: {topic}: a retained command is ignored", flush=True)
+            return
         try:
             if topic == f"{self.disc}/status":
                 if payload == "online":
@@ -482,25 +1209,8 @@ class KioskMqtt:
                     self.last.pop(f"{self._load_key(n)}/state", None)
             elif topic == f"{self.base}/wake/press":
                 common.wake_screen()
-            elif topic == f"{self.base}/text_scale/set":
-                if payload in TEXT_SCALES:
-                    set_override("TEXT_SCALE", payload)
-            elif topic == f"{self.base}/tab_labels/set":
-                if payload in TAB_LABELS:
-                    set_override("TAB_LABELS", payload)
-            elif topic == f"{self.base}/day_level/set":
-                set_override("DAY_LEVEL", str(max(1, min(15, int(float(payload))))))
-            else:
-                key = topic[len(self.base) + 1:-len("/set")]
-                var = {"screensaver": "SCREENSAVER", "night_mode": "NIGHT_MODE",
-                       "motion_wake": "MOTION_WAKE", "smart_dim": "SMART_DIM",
-                       "motion_ends_screensaver": "MOTION_ENDS_SCREENSAVER",
-                       "camera_wifi_first": "CAMERA_WIFI_FIRST"}.get(key)
-                if var:
-                    on = payload.upper() == "ON"
-                    value = ("day" if on else "off") if var == "MOTION_WAKE" else ("1" if on else "0")
-                    # The bridge reads CAMERA_WIFI_FIRST while live video is open: nothing to restart.
-                    set_override(var, value, restart=var != "CAMERA_WIFI_FIRST")
+            elif topic.startswith(self.base + "/") and topic.endswith("/set"):
+                self._setting_command(topic[len(self.base) + 1:-len("/set")], topic, payload)
         except Exception as e:
             print(f"mqtt: {topic}: {e}", flush=True)
 
@@ -691,25 +1401,16 @@ class KioskMqtt:
         self._poll_display()
 
     def _poll_display(self):
-        cfg = {**read_env("/etc/ha-kiosk/kiosk.env"), **read_env(OVERRIDES)}
+        # The two settings files are read once a look, for all that goes by them.
+        base = read_env(KIOSK_ENV)
+        cfg = common.with_overrides(base, read_env(OVERRIDES))
         self._pub("display_state", read(f"{STATE_DIR}/state", "unknown"))
         self._pub("backlight", backlight_level(read(f"{BL}/brightness"), common.backlight_max(BL)))
         levels = read(f"{STATE_DIR}/levels").split()
         if levels:
-            lo, hi = int(cfg.get("MIN_LEVEL", 5)), int(cfg.get("DAY_LEVEL", 15))
+            lo, hi = int(whole(cfg.get("MIN_LEVEL"), 5, 0, 15)), int(whole(cfg.get("DAY_LEVEL"), 15, 0, 15))
             self._pub("room_light", str(round(100 * (int(levels[0]) - lo) / max(1, hi - lo))))
-        self._pub("screensaver", "ON" if cfg.get("SCREENSAVER", "1") == "1" else "OFF")
-        self._pub("night_mode", "ON" if cfg.get("NIGHT_MODE", "1") == "1" else "OFF")
-        self._pub("motion_wake", "OFF" if cfg.get("MOTION_WAKE", "day") in ("off", "0") else "ON")
-        self._pub("smart_dim", "ON" if cfg.get("SMART_DIM", "1") == "1" else "OFF")
-        self._pub("motion_ends_screensaver",
-                  "ON" if cfg.get("MOTION_ENDS_SCREENSAVER", "0") == "1" else "OFF")
-        if common.backlight_max(BL) > common.LEVEL_MAX:
-            self._pub("camera_wifi_first", "ON" if cfg.get("CAMERA_WIFI_FIRST", "0") == "1" else "OFF")
-        self._pub("day_level", cfg.get("DAY_LEVEL", "15"))
-        tl = cfg.get("TAB_LABELS", "auto")
-        self._pub("tab_labels", tl if tl in TAB_LABELS else "auto")
-        self._pub("text_scale", text_scale_option(cfg.get("TEXT_SCALE", "1.0")))
+        self._poll_settings(cfg, base)
 
 
 # overrides.env is sourced by root shell scripts (ha-kiosk-display.sh), so it is written like
@@ -727,27 +1428,74 @@ def safe_override(var, value):
     )
 
 
-def set_override(var, value, restart=True):
-    """Persist a runtime setting and restart the display service so it takes effect (unless not `restart`).
+def drop_not_allowed():
+    """Take out of overrides.env what this panel's kiosk.env does not allow: something sent before it
+    needed a permission, or before that was taken away. Left there, it would come into force by
+    itself with the permission."""
+    base, over = read_env(KIOSK_ENV), read_env(OVERRIDES)
+    if not base:                    # no kiosk.env to read: not the moment to throw something away
+        return
+    dropped = [var for var, value in over.items() if not common.may_set(base, var, value, over)]
+    if dropped:
+        _write_overrides({var: value for var, value in over.items() if var not in dropped})
+        print(f"mqtt: {', '.join(dropped)}: set from Home Assistant, but this panel's kiosk.env does not allow it "
+              f"({', '.join(sorted({common.permission(base, var, over) for var in dropped}))}): dropped", flush=True)
 
-    An unsafe key or value is refused and logged; unsafe entries already in the file (written by
-    hand or by an older version) are dropped on the rewrite instead of being copied over.
-    """
-    if not safe_override(var, value):
-        print(f"mqtt: refusing to write unsafe override {var!r}", flush=True)
-        return
-    cur, rejected = parse_env(read(OVERRIDES))
-    for k in rejected:
-        print(f"mqtt: dropped unsafe override {k!r} from {OVERRIDES}", flush=True)
-    if cur.get(var) == value and not rejected:
-        return
-    cur[var] = value
+
+def _write_overrides(settings):
     os.makedirs(os.path.dirname(OVERRIDES), exist_ok=True)
     with open(OVERRIDES + ".tmp", "w", encoding="utf-8") as f:
         f.write("# Written by ha-kiosk-bridge (Home Assistant / MQTT). Overrides kiosk.env.\n")
-        for k, v in sorted(cur.items()):
+        for k, v in sorted(settings.items()):
             f.write(f'{k}="{v}"\n')
     os.replace(OVERRIDES + ".tmp", OVERRIDES)
-    print(f"mqtt: {var}={value}", flush=True)
-    if restart:
-        subprocess.run(["systemctl", "restart", "ha-kiosk-display"], check=False)
+
+
+def set_overrides(values, restart=(DISPLAY_UNIT,), failed=None, before_ui=None, hold=None):
+    """Persist runtime settings in one rewrite of overrides.env, then apply them.
+
+    ``restart`` names the units that read the settings (unit_commands); none for settings
+    their reader takes from the file while it runs. Returns True when the file was written,
+    False when it already said so, None when a key or value was refused (nothing is written
+    then). An unsafe key or value is refused and logged; unsafe entries already in the file
+    (written by hand or by an older version) are dropped on the rewrite instead of being copied
+    over, and the display service is then restarted whatever ``restart`` says: those it has to
+    stop using. A systemctl call that fails is added to the list ``failed`` (not
+    ``reset-failed``, which may fail for a unit that never ran). ``before_ui`` is called just
+    before the UI is restarted: that restart ends the caller. ``hold``: see restart_units.
+    """
+    for var, value in values.items():
+        if not safe_override(var, value):
+            print(f"mqtt: refusing to write unsafe override {var!r}", flush=True)
+            return None
+    cur, rejected = parse_env(read(OVERRIDES))
+    for k in rejected:
+        print(f"mqtt: dropped unsafe override {k!r} from {OVERRIDES}", flush=True)
+    if all(cur.get(var) == value for var, value in values.items()) and not rejected:
+        return False
+    cur.update(values)
+    _write_overrides(cur)
+    for var, value in values.items():
+        print(f"mqtt: {var}={value}", flush=True)
+    units = tuple(restart)
+    if rejected and DISPLAY_UNIT not in units and UI_UNIT not in units:
+        units += (DISPLAY_UNIT,)        # a restart of the UI restarts the display service too
+    restart_units(units, failed, before_ui, hold)
+    return True
+
+
+def restart_units(units, failed=None, before_ui=None, hold=None):
+    """Have ``units`` take the settings as they are written now (see set_overrides). ``hold`` is
+    asked for each unit that is to be restarted, and a unit it says yes for is left to the caller
+    to restart later. A unit that is to stop is stopped at once: turning something off never waits."""
+    base = read_env(KIOSK_ENV)
+    cfg = common.with_overrides(base, read_env(OVERRIDES))
+    for unit in sorted(units, key=lambda u: u == UI_UNIT):      # the UI last (unit_commands)
+        if hold and unit_wanted(unit, base, cfg) is not False and hold(unit):
+            continue
+        if unit == UI_UNIT and before_ui:
+            before_ui()
+        for command in unit_commands(unit, base, cfg):
+            done = subprocess.run(command, check=False)
+            if getattr(done, "returncode", 0) and failed is not None and "reset-failed" not in command:
+                failed.append(command)

@@ -27,9 +27,20 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
 - **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
   `CAMERA_POPUP_PAUSE`).
+- **More panel settings in Home Assistant.** With MQTT, the panel's device has entities for settings that were only in `kiosk.env`: **Night start**, **Night end**, **Close controls after**, **Night wake time**, **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness**, **Seconds per photo**, **Screensaver weather**, **Photo folder**, **Light sensor**, **Motion clear time**, **Capture**, **Capture camera**, **Voice satellite**, **Intercom**, and **Intercom microphone**. The panel checks every value, and each entity has an `explanation` attribute that says what it does. Changes that come within a few seconds restart a service once together, so a run of them cannot trip systemd's start limit.
+- **Touch sliders can be set up from Home Assistant over MQTT.** A panel with touch sliders gets **Slider *n* controls**, **Slider *n* gang**, and **Slider *n* feed** for each of them, and a **Slider pop-up** switch. A wired load is chosen by the name Brilliant shows for it, and an always-on load is refused, because the slider service stops on one.
+- **The new switches respect the privacy locks.** With `ALLOW_MIC=0`, **Voice satellite** and **Intercom microphone** can't be turned on and show off, and so does **Capture camera** with `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with. Their attributes `stored` and `blocked_by` say what is kept and why.
+- **Last settings change**, a sensor that says whether the last change was applied, unchanged, or refused, and why.
+- **Permissions in `kiosk.env` for what Home Assistant may turn on.** Turning on the microphone (**Voice satellite**, **Intercom microphone**, and **Capture**) needs `ALLOW_MIC=1` in the panel's own `kiosk.env`, the camera (**Capture camera**) needs `ALLOW_CAMERA=1`, and a **Photo folder** outside the `HA_PHOTO_FOLDER` there needs `ALLOW_ANY_PHOTO_FOLDER=1`. What `kiosk.env` turns on itself keeps working without one, turning something off never needs one, and nothing sent over MQTT can give a permission. The permission counts for what a change turns on: **Intercom** needs `ALLOW_MIC=1` too where `kiosk.env` gives the intercom a microphone, and **Capture** needs `ALLOW_CAMERA=1` too where it gives Capture the camera. These switches ignore retained commands.
 - **An optional PIN for unlocking** (`UNLOCK_SECRET_PIN`, off by default). The panel then asks for it
   before it unlocks any lock, on the camera pop-up, the Security tab and the dashboard. Three wrong PINs
   pause unlocking for 5 minutes. Locking never needs it.
+
+### Changed
+- **The settings switches refuse what they do not know.** A switch took any payload but `ON` as `OFF`, and a bad number or option was dropped without a word. Such a command is now refused, the old value stays, and **Last settings change** says why. A command for the value the panel already has restarts nothing.
+- **Motion wake** keeps `MOTION_WAKE=always` when it is switched on. It used to write `day`.
+- **Voice, intercom, and capture follow their switches in Home Assistant.** Those services, the installer, the screensaver, and the intercom button now also read `overrides.env`, where the switches are stored. The privacy locks still count from `kiosk.env` alone.
+- **A photo folder chosen in Home Assistant is used at once.** The photo sync read `HA_PHOTO_FOLDER` only when the kiosk started. The MQTT service now tells it when the folder changes, so nothing has to keep checking.
 
 ### Fixed
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
@@ -56,6 +67,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   log says which command failed.
 - **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
+- **`PHOTO_SECS` did nothing on a panel installed from Home Assistant.** The setup tool writes every setting in quotes, and the screensaver only read the number without them, so each photo stayed 15 seconds. It now reads both. Where `kiosk.env` has the setting twice, the last line now counts, as for the other settings.
+- **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This needs a new release of `pybrilliantkiosk`.
 
 ## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
 

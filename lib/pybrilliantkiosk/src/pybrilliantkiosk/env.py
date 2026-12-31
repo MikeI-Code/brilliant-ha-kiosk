@@ -133,6 +133,7 @@ KNOWN_KEYS = frozenset(
         "PANEL_GROUP",
         "ALLOW_MIC",
         "ALLOW_CAMERA",
+        "ALLOW_ANY_PHOTO_FOLDER",
         "WEATHER_FX",
         "SLIDER_DEBUG",
         "SLIDER_SLOTS",
@@ -153,6 +154,11 @@ def is_secret(key: str) -> bool:
     """True if the key looks like it holds a secret."""
     upper = key.upper()
     return any(marker in upper for marker in SECRET_MARKERS)
+
+
+def mask_values(values: Mapping[str, str]) -> dict[str, str]:
+    """``values`` with every non-empty secret replaced by a mask."""
+    return {k: (MASK if v and is_secret(k) else v) for k, v in values.items()}
 
 
 def _unquote(raw: str) -> str:
@@ -310,7 +316,7 @@ class EnvFile:
 
     def masked_values(self) -> dict[str, str]:
         """Like :meth:`values` but non-empty secrets are replaced by a mask."""
-        return {k: (MASK if v and is_secret(k) else v) for k, v in self.values().items()}
+        return mask_values(self.values())
 
     def set(self, key: str, value: str) -> EnvFile:
         """Return a copy with ``key`` set.

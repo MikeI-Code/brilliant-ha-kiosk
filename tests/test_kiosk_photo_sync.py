@@ -304,3 +304,47 @@ def test_a_failed_download_leaves_no_half_photo_and_is_tried_again(ha: HomeAssis
     ha.status = {}
     _run(sync)
     assert list(_here().values()) == [b"a"]
+
+
+def test_another_folder_chosen_in_home_assistant_ends_the_wait(ha: HomeAssistant) -> None:
+    """The bridge says so (look): the sync neither waits half an hour nor keeps checking."""
+    settings = {"HA_PHOTO_FOLDER": "one"}
+    env = {"HA_URL": "http://ha.local:8123", "HA_PHOTO_FOLDER": "one", "PHOTO_SYNC_MINS": "30"}
+    sync = photos.PhotoSync(env, lambda: settings)
+    waits: list[float] = []
+    real = sync.chosen.wait
+    sync.chosen.wait = lambda timeout: waits.append(timeout) or real(0)  # type: ignore[method-assign]
+    settings["HA_PHOTO_FOLDER"] = "two"
+    sync.look()
+    sync._wait()
+    assert (waits, sync.root) == ([1800], LOCAL + "two")
+    assert not sync.chosen.is_set()  # said once, taken once
+    sync._wait()  # and with nothing said, the whole time: one wait, no looks in between
+    assert waits == [1800, 1800]
+
+
+def test_a_folder_chosen_while_a_sync_runs_is_not_missed(ha: HomeAssistant) -> None:
+    settings = {"HA_PHOTO_FOLDER": "one"}
+    env = {"HA_URL": "http://ha.local:8123", "HA_PHOTO_FOLDER": "one"}
+    sync = photos.PhotoSync(env, lambda: settings)
+    sync.look()  # before the wait begins
+    settings["HA_PHOTO_FOLDER"] = "two"
+    sync.chosen.wait = lambda timeout: sync.chosen.is_set() or pytest.fail("it waited")  # type: ignore[method-assign]
+    sync._wait()
+    assert sync.root == LOCAL + "two"
+
+
+def test_settings_that_cannot_be_read_just_now_keep_the_folder(ha: HomeAssistant) -> None:
+    def unreadable() -> dict[str, str]:
+        raise OSError("being written")
+
+    env = {"HA_URL": "http://ha.local:8123", "HA_PHOTO_FOLDER": "one", "PHOTO_SYNC_MINS": "30"}
+    sync = photos.PhotoSync(env, unreadable)
+    sync.look()
+    sync._wait()
+    assert sync.root == LOCAL + "one"
+    without = photos.PhotoSync(env)  # as before: no reader, the folder of the start
+    without.look()
+    without._wait()
+    assert without.root == LOCAL + "one"
+    assert photos.folder_root({}) == LOCAL + "."

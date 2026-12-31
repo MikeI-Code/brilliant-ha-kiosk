@@ -38,7 +38,9 @@ Item {
 
     Timer { interval: ic.pressedDown || ic.talking ? 1000 : (ic.mic ? 5000 : 30000); running: true; repeat: true; triggeredOnStart: true
             onTriggered: {   // only when the service is there to answer
-                if (/^\s*KIOSK_INTERCOM\s*=\s*["']?1/m.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))) ic.call("/status");
+                // Home Assistant's "Intercom" switch writes it to overrides.env, where a value wins.
+                var set = /^KIOSK_INTERCOM=["']?(\w*)/m.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env"));
+                if (set ? set[1] === "1" : /^\s*KIOSK_INTERCOM\s*=\s*["']?1/m.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))) ic.call("/status");
                 else ic.mic = false;
             } }
 

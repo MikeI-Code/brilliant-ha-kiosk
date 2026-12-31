@@ -23,6 +23,7 @@ from .env import (
     EnvFile,
     drift_keys,
     format_value,
+    mask_values,
     parse_setup_keys,
     reconcile,
     validate_key,
@@ -46,7 +47,6 @@ from .models import (
     CONFIG_ENV_PATH,
     DISPLAY_STATE_PATH,
     ENV_PATH,
-    OVERRIDE_KEYS,
     OVERRIDES_PATH,
     UNITS,
     VERSION_PATH,
@@ -213,9 +213,8 @@ class _EnvState:
 
     def settings(self, *, mask_secrets: bool) -> dict[str, str]:
         """Effective settings: the reconciled kiosk.env with the overrides applied on top."""
-        base = self.base()[0]
-        values = base.masked_values() if mask_secrets else base.values()
-        return {**values, **self.overrides}
+        values = {**self.base()[0].values(), **self.overrides}
+        return mask_values(values) if mask_secrets else values
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +251,7 @@ def _state_from(sections: Mapping[str, _Section]) -> _EnvState:
     return _EnvState(
         files["config"][0],
         files["running"][0],
-        {k: v for k, v in over.items() if k in OVERRIDE_KEYS},
+        dict(over),
         files["config"][1],
         files["running"][1],
     )
