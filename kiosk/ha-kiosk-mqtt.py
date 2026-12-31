@@ -310,7 +310,7 @@ SETTINGS = (
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color"), "photos", (),
-            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
+            says=("What fills the screen behind the widgets. photos: the pictures chosen in Screensaver "
                   "photos. color: the Screensaver color.")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
