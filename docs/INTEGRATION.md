@@ -562,9 +562,9 @@ hand-written until they became its first lines, and these:
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
-| `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
+| `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
 | `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
-| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
+| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF`; `ON` refused without the microphone's permission where `kiosk.env` has `INTERCOM_MIC=1` (below) | `ha-kiosk-intercom.service` |
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
@@ -583,9 +583,11 @@ hand-written until they became its first lines, and these:
   above). So the state can be `OFF` while the setting in the file is `1`; `<key>/attributes` then
   has `stored` (`ON`) and `blocked_by` (the reason).
 * **Retained commands.** As before, a retained command is ignored for the wired lights and
-  `wake/press`, and so it is for `firmware_update_block`; a setting takes one. A
-  setting that is kept on the broker comes again at every reconnect; it changes nothing while the
-  panel already has that value.
+  `wake/press`, and so it is for `firmware_update_block`. It is also ignored, and logged, for the
+  switches that can turn the microphone or the camera on (`kiosk_voice`, `kiosk_intercom`,
+  `intercom_mic`, `kiosk_capture`, and `capture_video`): it would come again at every reconnect and
+  undo an "off" sent since. Every other setting takes one, and it changes nothing while the panel
+  already has that value.
 * **Empty states.** A text that is not set has the state `""`, which a broker cannot retain. It is
   published again 15 s after every discovery, for a Home Assistant that was not listening yet.
 * **`settings_change` across a UI restart.** `kiosk_capture` restarts `ha-kiosk`, and with it the
@@ -596,19 +598,25 @@ hand-written until they became its first lines, and these:
   `settings_change` is `refused` with this reason: the old value stays and nothing is restarted.
 * **`restart_failed`.** When a `systemctl` call returns non-zero, `settings_change` is `applied`
   with the reason `restart_failed`: the value is in `overrides.env`, the service still runs
-  with the old one or is stopped. `ha-kiosk-sliders.service` has `StartLimitBurst=5` in
-  `StartLimitIntervalSec=120`, and systemd counts manual restarts, so each slider change runs
-  `systemctl reset-failed ha-kiosk-sliders.service` before its restart (its result is not
-  reported: it fails for a unit that never ran). A worker that keeps failing by itself still
-  stops after five starts.
+  with the old one or is stopped.
+* **Many changes in a short time.** systemd starts a unit five times in ten seconds
+  (`ha-kiosk-sliders.service`: five in 120 s), counts manual restarts, and does not bring back a
+  unit whose start it refused, `Restart=always` or not. So every restart from here runs
+  `systemctl reset-failed <unit>` first (its result is not reported: it fails for a unit that
+  never ran), and a unit that was restarted from here less than 3 s ago (`RESTART_GAP`) is not
+  restarted again at once: it is restarted once, 3 s after that restart, for all the changes
+  that came meanwhile (a timer set for that moment, not the poll loop). The values are written at once, and `settings_change` says `applied` at
+  once; `restart_failed` can follow. A unit that is to stop is stopped at once, and a restart of
+  the UI first restarts what still waits. A service that keeps failing by itself still stops at
+  its limit.
 * **Applied by.** `ha-kiosk-display` and `ha-kiosk` are restarted (`systemctl restart`; the UI
   with `--no-block` and last, because `ha-kiosk-bridge` is `PartOf=ha-kiosk.service` and is
   restarted with it, as are the display and slider services). An opt-in unit gets what
   `install-local.sh` does for it in `start()`: `systemctl enable <unit>` and `systemctl restart
-  <unit>` when it is to run (for the slider unit `reset-failed` in between), `systemctl disable
+  <unit>` when it is to run (`reset-failed` in between), `systemctl disable
   --now <unit>` when it is not. Whether it is to run is decided as there: voice needs
   `KIOSK_VOICE=1` and no `ALLOW_MIC` lock, intercom `KIOSK_INTERCOM=1`, capture `KIOSK_CAPTURE=1`
-  and the microphone or (with `CAPTURE_VIDEO=1`) the camera unlocked, sliders any
+  and the microphone or (with `CAPTURE_VIDEO=1`, and not on an i350) the camera unlocked, sliders any
   `SLIDER_TARGET_<n>`. The commands are fixed argument lists: no word of them comes from MQTT.
 * **Who reads `overrides.env`.** `ha-kiosk-capture.py`, `ha-kiosk-voice.py` and
   `ha-kiosk-intercom.py` get `kiosk.env` as the unit's environment and take, from
@@ -623,7 +631,13 @@ hand-written until they became its first lines, and these:
   in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
   `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
   (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
-  instead, because the camera is then all it can turn on (`permission` there). What `kiosk.env`
+  instead, because the camera is then all it can turn on (`permissions` there). The permission
+  counts against what comes of a change (`TURNS_ON_WITH`): `KIOSK_INTERCOM=1` also takes
+  `ALLOW_MIC` where `kiosk.env` has `INTERCOM_MIC=1`, and `KIOSK_CAPTURE=1` also takes
+  `ALLOW_CAMERA` where it has `CAPTURE_VIDEO=1`, unless that permission is locked (the microphone
+  or camera then stays off anyway) or `overrides.env` has turned the second setting off. A command
+  is also refused when it would leave something else on without its permission, such as
+  `INTERCOM_MIC` back on after the intercom was turned on without it. What `kiosk.env`
   itself has needs none. Without it the
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have

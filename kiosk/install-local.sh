@@ -198,6 +198,21 @@ start() {
         permitted ALLOW_MIC || echo '/^KIOSK_VOICE="\{0,1\}1"\{0,1\}$/d; /^INTERCOM_MIC="\{0,1\}1"\{0,1\}$/d'
         if envdeny ALLOW_MIC; then permitted ALLOW_CAMERA; else permitted ALLOW_MIC; fi ||
             echo '/^KIOSK_CAPTURE="\{0,1\}1"\{0,1\}$/d'
+        # What kiosk.env has on for when the other goes on takes its permission too, unless that is
+        # locked or overrides.env turned it off (permissions() there): the intercom's microphone,
+        # and Capture's camera.
+        if own_on INTERCOM_MIC && ! turned_off INTERCOM_MIC && ! permitted ALLOW_MIC && ! envdeny ALLOW_MIC; then
+            echo '/^KIOSK_INTERCOM="\{0,1\}1"\{0,1\}$/d'
+        fi
+        if own_on CAPTURE_VIDEO && ! turned_off CAPTURE_VIDEO && ! permitted ALLOW_CAMERA && ! envdeny ALLOW_CAMERA; then
+            echo '/^KIOSK_CAPTURE="\{0,1\}1"\{0,1\}$/d'
+        fi
+    }
+    # own_on VAR: kiosk.env itself has it on. turned_off VAR: overrides.env sets it to something else than 1.
+    own_on() { [ "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" 2>/dev/null | tail -n 1 | tr -d '\"\047 \r')" = 1 ]; }
+    turned_off() {
+        grep -q "^$1=" "$STATE/overrides.env" 2>/dev/null &&
+            [ "$(sed -n "s/^$1=//p" "$STATE/overrides.env" | tail -n 1 | tr -d '\"\047 \r')" != 1 ]
     }
     settings() {
         cat "$DEST/kiosk.env" 2>/dev/null || true; echo
@@ -236,7 +251,8 @@ start() {
         systemctl disable --now ha-kiosk-intercom.service 2>/dev/null || true
     fi
     # Voice/video capture API: opt-in, KIOSK_CAPTURE=1 (camera only with CAPTURE_VIDEO=1 as well).
-    if envflag KIOSK_CAPTURE && { ! envdeny ALLOW_MIC || { envflag CAPTURE_VIDEO && ! envdeny ALLOW_CAMERA; }; }; then
+    # The capture service has camera code for the i.MX6 only: on an i350 (aarch64) the camera does not count.
+    if envflag KIOSK_CAPTURE && { ! envdeny ALLOW_MIC || { envflag CAPTURE_VIDEO && ! envdeny ALLOW_CAMERA && [ "$(uname -m)" != aarch64 ]; }; }; then
         systemctl enable ha-kiosk-capture.service; systemctl restart ha-kiosk-capture.service
         log "capture enabled (KIOSK_CAPTURE=1$(envflag CAPTURE_VIDEO && echo ', video on' || echo ', audio only')$(envdeny ALLOW_MIC && echo ', mic locked')$(envdeny ALLOW_CAMERA && echo ', camera locked'))"
     else

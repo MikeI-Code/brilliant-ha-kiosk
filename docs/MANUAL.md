@@ -302,7 +302,9 @@ What each of them restarts is in the table; those that say nothing about it (the
 from **Screensaver** to **Smart dimming**, **Day brightness**, the night hours, **Text size**,
 and **Tab names**) restart the display service. Restarting the display service wakes the screen;
 restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
-service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
+service with it, so the panel's entities are unavailable for a moment. Changes that come within a few seconds of each other are
+collected: the first restarts its service at once, and the others restart it once together, about
+three seconds later. Turning something off never waits. A value the panel cannot
 use (a text that is not a light or one of its loads, a number that is not a number, a night
 hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
 stays, and **Last settings change** says so; a number outside its range is set to the nearest
@@ -326,8 +328,18 @@ than that: the panel's own `kiosk.env` has to allow them first.
 The way back never needs one: the microphone or the camera off, a folder inside the one in
 `kiosk.env`, or updates allowed again. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
 its voice satellite, and the switch works both ways. With the microphone locked (`ALLOW_MIC=0`),
-**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead. Without the
-permission a change is refused
+**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead.
+
+The permission counts for what a change turns on, not only for the one switch. If `kiosk.env` has
+`INTERCOM_MIC=1` but leaves the intercom off, turning **Intercom** on would turn the microphone on
+with it, so it needs `ALLOW_MIC=1`. In the same way, **Capture** needs `ALLOW_CAMERA=1` as well
+where `kiosk.env` has `CAPTURE_VIDEO=1`. Without the permission, turn **Intercom microphone** or
+**Capture camera** off first: then the intercom only receives, and Capture records sound only.
+These five switches also ignore a command that the broker kept (a retained one), so an old "on"
+cannot come back by itself after you turned something off. An i350 panel has no **Capture camera**
+switch, because Capture cannot use the camera there yet.
+
+Without the permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the

@@ -49,6 +49,7 @@ def mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> types.ModuleType:
         module, "subprocess", types.SimpleNamespace(run=lambda cmd, **_: calls.append(cmd))
     )
     module.restarts = calls
+    module.RESTART_GAP = 0.0  # each change restarts at once: no timer thread is left behind
     return module
 
 
