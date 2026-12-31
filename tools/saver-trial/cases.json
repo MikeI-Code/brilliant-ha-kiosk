@@ -13,6 +13,10 @@
     {"name": "bands", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "bands"}},
     {"name": "waves 10", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_RATE": "10"}},
     {"name": "waves 30", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_RATE": "30"}},
+    {"name": "rain", "env": {"SCREENSAVER_BACKGROUND": "rain"}},
+    {"name": "rain, many in strong wind", "env": {"SCREENSAVER_BACKGROUND": "rain", "SCREENSAVER_RAIN_COUNT": "many", "SCREENSAVER_RAIN_WIND": "strong_right"}},
+    {"name": "snow", "env": {"SCREENSAVER_BACKGROUND": "snow"}},
+    {"name": "snow, many in light wind", "env": {"SCREENSAVER_BACKGROUND": "snow", "SCREENSAVER_SNOW_COUNT": "many", "SCREENSAVER_SNOW_WIND": "light_left"}},
     {"name": "photos, again", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "gradient"}}
   ],
   "long": [
@@ -30,6 +34,10 @@
     {"name": "areas", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "areas"}},
     {"name": "bands", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_GRADIENT_LOOK": "bands"}},
     {"name": "waves, shadow", "env": {"SCREENSAVER_BACKGROUND": "moving_gradient", "SCREENSAVER_SHADE": "shadow"}},
-    {"name": "photos, shadow", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "shadow"}}
+    {"name": "photos, shadow", "env": {"SCREENSAVER_BACKGROUND": "photos", "SCREENSAVER_SHADE": "shadow"}},
+    {"name": "rain", "env": {"SCREENSAVER_BACKGROUND": "rain"}},
+    {"name": "rain, many in strong wind", "env": {"SCREENSAVER_BACKGROUND": "rain", "SCREENSAVER_RAIN_COUNT": "many", "SCREENSAVER_RAIN_WIND": "strong_right"}},
+    {"name": "snow", "env": {"SCREENSAVER_BACKGROUND": "snow"}},
+    {"name": "snow, many in light wind", "env": {"SCREENSAVER_BACKGROUND": "snow", "SCREENSAVER_SNOW_COUNT": "many", "SCREENSAVER_SNOW_WIND": "light_left"}}
   ]
 }

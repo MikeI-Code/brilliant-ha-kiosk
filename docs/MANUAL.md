@@ -281,9 +281,10 @@ so they have no effect with the kiosk installed.
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
 | **Screensaver clock**, **Screensaver weather**, **Screensaver clock position**, **Screensaver weather position** | `SCREENSAVER_CLOCK` and `SCREENSAVER_WEATHER` show or hide them. `SCREENSAVER_CLOCK_POSITION` and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
 | **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the clock and the weather), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
-| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, `color` (no photos: the clock and weather on the **Screensaver color**), `moving_gradient` (colors that flow into each other), or `starfield` (stars that fly toward you). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
+| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, `color` (no photos: the clock and weather on the **Screensaver color**), `moving_gradient` (colors that flow into each other), `starfield` (stars that fly toward you), `rain`, or `snow`. `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For `moving_gradient`. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
 | **Screensaver stars trails**, **Screensaver stars speed**, **Screensaver stars number**, **Screensaver stars color**, **Screensaver stars frame rate** | For `starfield`. `SCREENSAVER_STARS_TRAILS`: `off`, `short`, `medium`, or `long`. `SCREENSAVER_STARS_SPEED`: `slow`, `normal`, or `fast`. `SCREENSAVER_STARS_COUNT`: `few`, `normal`, or `many`. `SCREENSAVER_STARS_COLOR`: a color such as `#6fb7ff`. `SCREENSAVER_STARS_RATE`: 10, 15, 20, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
+| **Screensaver rain speed**, **Screensaver rain wind**, **Screensaver rain number**, **Screensaver rain color**, **Screensaver rain frame rate**, **Screensaver snow speed**, **Screensaver snow wind**, **Screensaver snow number**, **Screensaver snow color**, **Screensaver snow frame rate** | For `rain` and `snow`. `SCREENSAVER_RAIN_WIND`, `SCREENSAVER_SNOW_WIND`: `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The others are as for the stars: `SCREENSAVER_RAIN_SPEED`, `SCREENSAVER_RAIN_COUNT`, `SCREENSAVER_RAIN_COLOR`, `SCREENSAVER_RAIN_RATE`, and `SCREENSAVER_SNOW_SPEED`, `SCREENSAVER_SNOW_COUNT`, `SCREENSAVER_SNOW_COLOR`, `SCREENSAVER_SNOW_RATE`. Nothing is restarted (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
@@ -1120,6 +1121,13 @@ color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many 
 or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
 `normal`, and 15.
 
+**Rain and snow.** With `SCREENSAVER_BACKGROUND=rain`, rain falls on a black screen and splashes at the bottom, and every 30
+to 90 seconds soft lightning brightens the background for about a second. With `snow`, flakes sway down, and a
+layer of snow slowly grows at the bottom, melts, and starts again: at normal speed about every 13 minutes. `SCREENSAVER_RAIN_WIND`
+and `SCREENSAVER_SNOW_WIND` are `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The speed, number, color,
+and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but rain is
+light blue (`#a9c8f0`) unless you choose a color.
+
 **The widgets in the foreground.** The clock and the weather are widgets. Each has a place, `SCREENSAVER_CLOCK_POSITION` and
 `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
 one at the edge, then `middle`, and `inner` is nearest the middle of the screen. Each row has a `left`, a `center`, and a
@@ -1209,7 +1217,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
 | `PHOTO_LEVEL` | `12` | Screensaver brightness |
 | `PHOTO_SECS` | `15` | Seconds per photo |
-| `SCREENSAVER_BACKGROUND` | `photos` | What the screensaver shows: `photos`, `color` = no photos, but `SCREENSAVER_COLOR`, `moving_gradient` = colors that flow into each other, or `starfield` = stars that fly toward you |
+| `SCREENSAVER_BACKGROUND` | `photos` | What the screensaver shows: `photos`, `color` = no photos, but `SCREENSAVER_COLOR`, `moving_gradient` = colors that flow into each other, `starfield` = stars that fly toward you, `rain`, or `snow` |
 | `SCREENSAVER_PHOTOS` | `fallback` | For `SCREENSAVER_BACKGROUND=photos`: `fallback` = your photos, or Brilliant's preloaded art while there are none, `only_mine` = only your photos, `mix` = both, `only_stock` = only Brilliant's art |
 | `SCREENSAVER_COLOR` | `#000000` | For `SCREENSAVER_BACKGROUND=color`: a color, two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes), or `theme`: the background of the panel's own screens |
 | `SCREENSAVER_GRADIENT_LOOK` | `waves` | For `SCREENSAVER_BACKGROUND=moving_gradient`: `bands`, `waves`, or `areas` |
@@ -1221,6 +1229,16 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_STARS_COUNT` | `normal` | How many stars: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_STARS_COLOR` | `#ffffff` | The stars' color, in quotes |
 | `SCREENSAVER_STARS_RATE` | `15` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_RAIN_SPEED` | `normal` | How fast the rain falls: `slow`, `normal`, or `fast` |
+| `SCREENSAVER_RAIN_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
+| `SCREENSAVER_RAIN_COUNT` | `normal` | How much rain: `few` (60), `normal` (120), or `many` (300) |
+| `SCREENSAVER_RAIN_COLOR` | `#a9c8f0` | The color of the rain, in quotes |
+| `SCREENSAVER_RAIN_RATE` | `15` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_SNOW_SPEED` | `normal` | How fast the snow falls: `slow`, `normal`, or `fast` |
+| `SCREENSAVER_SNOW_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
+| `SCREENSAVER_SNOW_COUNT` | `normal` | How much snow: `few` (60), `normal` (120), or `many` (300) |
+| `SCREENSAVER_SNOW_COLOR` | `#ffffff` | The color of the snow, in quotes |
+| `SCREENSAVER_SNOW_RATE` | `15` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
 | `PHOTO_SYNC_MINS` | `30` | How often to sync photos from HA (`0` = off) |
 | `PHOTO_DIRS` | — | Advanced: show exactly these panel folders, ignoring the rules above |

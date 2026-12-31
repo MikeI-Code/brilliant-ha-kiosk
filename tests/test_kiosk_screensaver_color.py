@@ -235,7 +235,7 @@ def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> No
     colors, said = _saver("look(); return [colors, said];", [case])[0]
     assert colors == []
     assert said == [  # once, not at every look
-        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, showing photos: {bad}"
+        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, rain, snow, showing photos: {bad}"
     ]
 
 
@@ -382,6 +382,8 @@ def test_only_the_background_that_is_chosen_exists_and_only_while_the_screensave
     assert saver.index("SaverForeground {") > saver.index("id: back\n"), "the foreground is on top"
     for file in re.findall(r'"(Saver\w+\.qml)"', saver):
         text = _native(file)
+        if "\nSaverField {" in text:  # which has both for the starfield, the rain, and the snow
+            text = _native("SaverField.qml")
         assert re.search(r"^    function read\(settings\) \{", text, re.M), file
         assert re.search(r"^    function ink\(x, y\) \{", text, re.M), file
 

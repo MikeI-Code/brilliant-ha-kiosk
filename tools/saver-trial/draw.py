@@ -94,6 +94,8 @@ def spin(secs):
 
 saver = root.findChild(QObject, "ss")
 for case in json.loads((HERE / "cases.json").read_text())["quick"]:
+    if len(sys.argv) > 3 and not re.search(sys.argv[3], case["name"]):
+        continue
     measure.show(case)
     saver.setProperty("active", True)
     spin(1)
@@ -106,7 +108,7 @@ for case in json.loads((HERE / "cases.json").read_text())["quick"]:
     view.grabFramebuffer().save(str(out / (re.sub(r"\W+", "-", case["name"]) + ".png")))
     saver.setProperty("active", False)
     spin(0.3)
-    left = [o.metaObject().className() for o in saver.findChildren(QObject) if re.match("Saver(Stars|Drift|Photos|Color)", o.metaObject().className())]
+    left = [o.metaObject().className() for o in saver.findChildren(QObject) if re.match("Saver(Stars|Rain|Snow|Drift|Photos|Color)", o.metaObject().className())]
     idle, _ = spin(0.5)
     print(f"   after the screensaver ended: {len(left)} of its objects left, {idle} pictures drawn")
     problems = sorted({x for x in lines if re.search(r"Error|Cannot|Unable|hader|not a type|Binding loop", x)})
