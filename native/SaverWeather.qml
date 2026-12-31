@@ -1,6 +1,6 @@
 // The current weather on the screensaver: icon and temperature, and under them the condition and today's high
 // and low. From the layout's weather entity; SCREENSAVER_WEATHER=0 hides it.
-// What an item of the foreground is: see SaverForeground.qml.
+// What a widget of the foreground is: see SaverForeground.qml.
 import QtQuick 2.15
 import "."
 
