@@ -167,10 +167,20 @@ def test_on_linux_a_written_file_is_told(
     changes: Any,
     tmp_path: Path,
 ) -> None:
-    watch = bridge.FileWatch(changes)
+    # The watcher's loop never ends by itself. Here it is ended after the test: once `stop` is set,
+    # its next turn (the next written file) leaves the thread, so none is left behind for the next test.
+    stop = threading.Event()
+
+    def source(name: str, telling: bool) -> None:
+        if stop.is_set():
+            raise SystemExit
+        changes.source(name, telling)
+
+    watch = bridge.FileWatch(types.SimpleNamespace(mark=changes.mark, source=source))
     watch.WATCHED = {str(tmp_path): {"state": "display"}}
     changes.source("files", False)
-    threading.Thread(target=watch.run, daemon=True).start()
+    thread = threading.Thread(target=watch.run, daemon=True)
+    thread.start()
     seen = changes.wait({}, ("display",), 5, 5)
     deadline = time.monotonic() + 5
     while not changes.told("display") and time.monotonic() < deadline:
@@ -180,6 +190,10 @@ def test_on_linux_a_written_file_is_told(
     )  # a folder that is newly watched counts as changed
     (tmp_path / "state").write_text("awake\n")
     assert changes.wait(seen, ("display",), 5, 5)["display"] == seen["display"] + 1
+    stop.set()
+    (tmp_path / "state").write_text("photos\n")
+    thread.join(5)
+    assert not thread.is_alive()
 
 
 # ---------- the bus ----------
