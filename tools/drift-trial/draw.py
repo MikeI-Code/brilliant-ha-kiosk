@@ -4,6 +4,7 @@
   draw.py look <out>                   each look with several gradients: contrast of the texts over the whole way,
                                        and the largest change from one picture to the next at speed 3 and 15 a second
   draw.py saver <out>                  the screensaver with its settings, and what is left when it ends
+  GRADIENT=<name> draw.py shade <out>  drawing commands with each SCREENSAVER_SHADE
   LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, RATE (5) a second of the clip
 """
 import json
@@ -186,6 +187,20 @@ elif what == "saver":
         ss.setProperty("active", False)
         spin(0.3)
         print("   after it ended: exists", drift() is not None, "| covers", ss.property("covers"), "| pictures in 1 s:", spin(1)[0])
+elif what == "shade":
+    # What the foreground adds to each picture. A text changes at most once a minute.
+    for shade in ("gradient", "shadow", "nothing"):
+        ss = screensaver(GRADIENTS[os.environ.get("GRADIENT", "default")], f"SCREENSAVER_SHADE={shade}")
+        spin(1.5)
+        del lines[:]
+        n = spin(3)[0]
+        found = re.findall(r"-> (?:Opaque|Alpha): \d+ nodes in (\d+) batches", "\n".join(lines))
+        print(f"{shade}: {n / 3:.1f} pictures a second, {sum(map(int, found)) / n:.2f} commands and "
+              f"{len(found) / 2 / n:.2f} passes for each picture")
+        grab(f"shade-{shade}")
+        ss.setProperty("active", False)
+        spin(0.3)
+        print("   after it ended: pictures in 1 s:", spin(1)[0])
 elif what == "clip":
     screensaver(GRADIENTS[os.environ.get("GRADIENT", "default")])
     d = drift()

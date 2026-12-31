@@ -280,7 +280,7 @@ so they have no effect with the kiosk installed.
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
 | **Screensaver clock**, **Screensaver weather**, **Screensaver clock position**, **Screensaver weather position** | `SCREENSAVER_CLOCK` and `SCREENSAVER_WEATHER` show or hide them. `SCREENSAVER_CLOCK_POSITION` and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
-| **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the clock and the weather), `shadow` (a drop shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
+| **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the clock and the weather), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
 | **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, `color` (no photos: the clock and weather on the **Screensaver color**), or `moving_gradient` (colors that flow into each other). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For `moving_gradient`. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
@@ -1119,8 +1119,8 @@ takes no space. Two items at the same place stand one below the other. Where the
 side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken first, and if that is not enough
 they stand one below the other. What is too high for the screen is left out, from the inner rows first.
 
-`SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a drop
-shadow, and `nothing` leaves both out. With the last two, the texts are black on a light `SCREENSAVER_COLOR`; over photos
+`SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
+soft shadow, and `nothing` leaves both out. With the last two, the texts are black on a light `SCREENSAVER_COLOR` or on light gradient colors; over photos
 they are always white. `SCREENSAVER_CLOCK=0` and `SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off`
 everything.
 
@@ -1194,7 +1194,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_WEATHER` | `1` | Show current weather on the screensaver (`0` hides it) |
 | `SCREENSAVER_CLOCK` | `1` | Show the time and the date on the screensaver (`0` hides them) |
 | `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
-| `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a drop shadow, `nothing` |
+| `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
 | `SCREENSAVER_FOREGROUND` | `panel` | `off` = only the background, with nothing on top |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |

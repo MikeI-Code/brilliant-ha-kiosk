@@ -15,7 +15,6 @@ Item {
     readonly property bool has: on && w !== null && w.state !== "unavailable"
     property color ink: "#ffffff"
     property color faint: ink
-    property color shadow: "transparent"
     property string side: "right"
     property int step: 0
     property int lines: 0
@@ -69,16 +68,13 @@ Item {
             x: weather.side === "right" ? parent.width - width : weather.side === "center" ? (parent.width - width) / 2 : 0
             spacing: 8 * Theme.u
             Icon { size: 44; color: weather.ink; anchors.verticalCenter: parent.verticalCenter
-                   name: weather.w ? (weather.condIcon[weather.w.state] || "weather-cloudy") : "weather-cloudy"
-                   SaverShadow { shadow: weather.shadow } }
+                   name: weather.w ? (weather.condIcon[weather.w.state] || "weather-cloudy") : "weather-cloudy" }
             Label { size: 48; font.weight: Theme.clockWeight; color: weather.ink
-                    text: weather.w && weather.w.attributes.temperature !== undefined ? Math.round(weather.w.attributes.temperature) + "°" : ""
-                    SaverShadow { shadow: weather.shadow } }
+                    text: weather.w && weather.w.attributes.temperature !== undefined ? Math.round(weather.w.attributes.temperature) + "°" : "" }
         }
         Label { id: line; width: parent.width; elide: Text.ElideNone
                 horizontalAlignment: weather.side === "right" ? Text.AlignRight : weather.side === "center" ? Text.AlignHCenter : Text.AlignLeft
                 size: 16; color: weather.faint
-                text: (weather.footLines === 2 ? weather.sky + "\n" + weather.highLow : whole.text) + "\n".repeat(Math.max(0, weather.lines - weather.footLines))
-                SaverShadow { shadow: weather.shadow } }
+                text: (weather.footLines === 2 ? weather.sky + "\n" + weather.highLow : whole.text) + "\n".repeat(Math.max(0, weather.lines - weather.footLines)) }
     }
 }

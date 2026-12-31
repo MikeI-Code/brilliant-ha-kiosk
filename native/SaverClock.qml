@@ -14,7 +14,6 @@ Item {
     readonly property bool has: on
     property color ink: "#ffffff"
     property color faint: ink
-    property color shadow: "transparent"
     property string side: "left"
     property int step: 0
     property int lines: 0
@@ -37,12 +36,10 @@ Item {
         width: parent.width
         Label { id: time; width: parent.width; horizontalAlignment: clock.align; elide: Text.ElideNone
                 size: 64; font.weight: Theme.clockWeight; color: clock.ink
-                text: Qt.formatTime(clock.now, "h:mm AP").replace(/\s*[AP]M$/i, "")
-                SaverShadow { shadow: clock.shadow } }
+                text: Qt.formatTime(clock.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
         Label { id: date; width: parent.width; horizontalAlignment: clock.align; elide: Text.ElideNone
                 size: 16; color: clock.faint
                 // Empty lines keep the time level with the temperature beside it.
-                text: (clock.footLines === 2 ? day.text + "\n" + month.text : whole.text) + "\n".repeat(Math.max(0, clock.lines - clock.footLines))
-                SaverShadow { shadow: clock.shadow } }
+                text: (clock.footLines === 2 ? day.text + "\n" + month.text : whole.text) + "\n".repeat(Math.max(0, clock.lines - clock.footLines)) }
     }
 }
