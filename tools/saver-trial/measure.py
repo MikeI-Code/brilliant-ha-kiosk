@@ -324,9 +324,9 @@ def main():
         restore()
         say("RESTORED", sums())
         return
-    how_long = int(sys.argv[2]) if len(sys.argv) > 2 else {"quick": 0, "long": 900, "wake": 8}[what]
+    how_long = int(sys.argv[2]) if len(sys.argv) > 2 else {"quick": 0, "long": 900, "wake": 8, "look": 300}[what]
     with open(RUN + "/cases.json") as f:
-        cases = json.load(f)["quick" if what == "quick" else "long"]
+        cases = json.load(f)[what if what in ("quick", "look") else "long"]
     for case in [c for c in cases if c["file"] and not os.path.exists(f"{RUN}/files/{c['file']}")]:
         say(f"left out, its file was not sent: {case['name']}")
         cases.remove(case)
@@ -338,9 +338,15 @@ def main():
     def stop(*_):
         raise SystemExit("stopped")
     signal.signal(signal.SIGTERM, stop)
-    measure = {"quick": quick, "long": long(how_long), "wake": wake(how_long)}[what]
+    measure = {"quick": quick, "long": long(how_long), "wake": wake(how_long), "look": None}[what]
     try:
         start(cases)
+        if what == "look":          # for the eyes only: twice through, nothing measured, touches do not matter
+            for case in cases * 2:
+                say("shows", case["name"], "| utc", time.strftime("%H:%M:%S", time.gmtime()))
+                show(case)
+                time.sleep(how_long)
+            return
         time.sleep(120)              # the screen program loads much in its first minutes: not a fair baseline
         for case in cases:
             result = tries(case, measure)

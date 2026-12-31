@@ -1,5 +1,5 @@
 #!/bin/bash
-# run.sh <panel number> quick | long [secs] | wake [times] | log | stop | restore
+# run.sh <panel number> quick | long [secs] | wake [times] | look [secs] | log | stop | restore
 # Sends the trial to a panel's memory disk and starts it there as a unit of its own (saver-trial), so that a lost
 # connection does not stop it. "log" shows what it wrote. "stop" ends it, and it puts the panel back.
 # AT_NIGHT=1: also in the panel's night hours; the screen is then lit until the trial ends.
@@ -13,7 +13,7 @@ case "$WHAT" in
 log) exec "$P" "$PANEL" 'cat /run/saver-trial/log; systemctl is-active saver-trial' ;;
 stop) exec "$P" "$PANEL" 'systemctl stop saver-trial; tail -3 /run/saver-trial/log' ;;
 restore) exec "$P" "$PANEL" "systemctl stop saver-trial 2>/dev/null; $PY /run/saver-trial/measure.py restore" ;;
-quick|long|wake) ;;
+quick|long|wake|look) ;;
 *) echo "unknown: $WHAT"; exit 1 ;;
 esac
 case "$*" in *[!0-9]*) echo "not a number: $*"; exit 1 ;; esac

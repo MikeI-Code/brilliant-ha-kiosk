@@ -3,7 +3,7 @@
 Not part of a release. To be removed, with `tests/test_saver_trial.py`, before a pull request.
 
 - `draw.py`: draws the cases off screen on a computer with PyQt5 5.15, and counts drawing commands.
-- `run.sh <77|69|87> quick|long|wake|log|stop|restore`: measures on a panel. `measure.py` is what runs there.
+- `run.sh <77|69|87> quick|long|wake|look|log|stop|restore`: measures on a panel. `measure.py` is what runs there.
 - `cases.json`: the cases. Rate, number of stars, and speed are in `set`.
 - `StarsImages.qml`, `StarsParticles.qml`: the two other ways to draw the stars, for comparison only.
 
@@ -22,6 +22,7 @@ a case that was interrupted starts again.
 | `quick` | each of 16 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 22 minutes |
 | `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
 | `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
+| `look` | for the eyes only: stars at 15, gradient at 2 and at 5 pictures a second, 5 minutes each, twice | about 32 minutes |
 
 Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 13, 32, and 13 minutes. To add another
 background later, add its file and its cases in `cases.json`; nothing in `measure.py` changes.
