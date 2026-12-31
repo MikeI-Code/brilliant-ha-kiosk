@@ -19,7 +19,7 @@
   ],
   "long": [
     {"name": "photos", "file": ""},
-    {"name": "stars", "file": "SaverStars.qml", "set": {"rate": 20}, "cover": true},
+    {"name": "stars", "file": "SaverStars.qml", "set": {"rate": 15}, "cover": true},
     {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true}
   ]
 }
