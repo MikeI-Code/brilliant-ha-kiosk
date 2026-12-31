@@ -949,18 +949,25 @@ class KioskMqtt:
     def _hold(self, unit):
         """Whether a restart of ``unit`` waits: it was restarted from here less than RESTART_GAP
         seconds ago. It is then restarted once, for all the changes that came meanwhile
-        (_restart_waiting). Six restarts in ten seconds are more than systemd starts."""
+        (_restart_waiting, by a timer). Six restarts in ten seconds are more than systemd starts."""
         now = time.monotonic()
         with self.restarts:
-            if now - self.restarted.get(unit, -RESTART_GAP) < RESTART_GAP:
+            since = now - self.restarted.get(unit, -RESTART_GAP)
+            if since < RESTART_GAP:
                 self.waiting.add(unit)
+                # A timer of its own, set once per wait: nothing looks for this every second, and
+                # it does not depend on how often the poll loop comes round.
+                timer = threading.Timer(RESTART_GAP - since, self._restart_waiting)
+                timer.daemon = True
+                timer.start()
                 return True
             self.restarted[unit] = now
             self.waiting.discard(unit)
             return False
 
     def _restart_waiting(self, every=False):
-        """Restart the units that waited long enough (_hold); ``every``: all that wait, now."""
+        """Restart the units that waited long enough (_hold's timer calls it); ``every``: all that
+        wait, now."""
         now = time.monotonic()
         with self.restarts:
             due = {unit for unit in self.waiting
@@ -1273,7 +1280,6 @@ class KioskMqtt:
     def _poll_loop(self):
         while True:
             try:
-                self._restart_waiting()
                 self._poll()
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)

@@ -601,7 +601,7 @@ hand-written until they became its first lines, and these:
   `systemctl reset-failed <unit>` first (its result is not reported: it fails for a unit that
   never ran), and a unit that was restarted from here less than 3 s ago (`RESTART_GAP`) is not
   restarted again at once: it is restarted once, 3 s after that restart, for all the changes
-  that came meanwhile. The values are written at once, and `settings_change` says `applied` at
+  that came meanwhile (a timer set for that moment, not the poll loop). The values are written at once, and `settings_change` says `applied` at
   once; `restart_failed` can follow. A unit that is to stop is stopped at once, and a restart of
   the UI first restarts what still waits. A service that keeps failing by itself still stops at
   its limit.

@@ -34,6 +34,18 @@ def panel(mqtt_mod: types.ModuleType, tmp_path: Path, monkeypatch: pytest.Monkey
     k.mod.RESTART_GAP = 3.0
     k.clock = [1000.0]
     monkeypatch.setattr(k.mod.time, "monotonic", lambda: k.clock[0])
+    k.timers = []  # (seconds, what to call) for each timer that was set; the test fires them
+
+    class Timer:
+        daemon = False
+
+        def __init__(self, seconds: float, call: Any) -> None:
+            self.set = (seconds, call)
+
+        def start(self) -> None:
+            k.timers.append(self.set)
+
+    monkeypatch.setattr(k.mod.threading, "Timer", Timer)
     return k
 
 
@@ -83,20 +95,22 @@ def test_one_change_is_applied_at_once_and_so_is_the_next_after_the_gap(panel: A
     assert not panel.waiting
 
 
-def test_the_poll_loop_restarts_what_waits(panel: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without a connection to the broker too: the settings are written already."""
+def test_a_timer_of_its_own_restarts_what_waits(panel: Any) -> None:
+    """Not the poll loop: that waits for Brilliant's bus, as long as it likes. One timer per
+    restart that waits, for what is left of the gap."""
+    assert panel.timers == []
     _send(panel, "dim_level", "3")
+    assert panel.timers == []  # applied at once: nothing to wait for
+    panel.clock[0] += 1
     _send(panel, "dim_level", "4")
-    panel.clock[0] += 3
-    panel.c.is_connected = lambda: False
-
-    def stop(_seconds: float) -> None:
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(panel.mod.time, "sleep", stop)
-    with pytest.raises(KeyboardInterrupt):
-        panel._poll_loop()
+    assert [seconds for seconds, _ in panel.timers] == [2.0]
+    assert panel.mod.restarts == DISPLAY
+    panel.clock[0] += 2
+    panel.timers[0][1]()  # the timer fires
     assert panel.mod.restarts == DISPLAY * 2
+    source = Path(panel.mod.__file__).read_text(encoding="utf-8")
+    loop = source[source.index("def _poll_loop") : source.index("def _pub_gangbox")]
+    assert "_restart_waiting" not in loop
 
 
 def test_turning_something_off_never_waits(panel: Any) -> None:
