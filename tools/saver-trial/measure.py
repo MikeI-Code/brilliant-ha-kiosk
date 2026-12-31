@@ -31,6 +31,7 @@ KEEP = ["/var/lib/ha-kiosk/overrides.env", "/etc/ha-kiosk/kiosk.env", "/var/lib/
         "/etc/ha-kiosk/VERSION", "/var/lib/ha-kiosk/state", DISPLAY]
 UNITS = ["ha-kiosk", "ha-kiosk-display", "ha-kiosk-bridge", "message_bus"]
 IDLE = 30
+AT_NIGHT = os.environ.get("AT_NIGHT") == "1"     # only when the user asked for a run at night: the screen is lit then
 HZ = os.sysconf("SC_CLK_TCK")
 
 
@@ -77,7 +78,8 @@ def patch_main(text):
 
 
 def patch_display(text):
-    return once(text, r"^SLEEP_START=.*\n", rf"\g<0>IDLE_DIM_SECS={IDLE}; MOTION_ENDS_SCREENSAVER=0" "\n")
+    night = "; NIGHT_MODE=0" if AT_NIGHT else ""
+    return once(text, r"^SLEEP_START=.*\n", rf"\g<0>IDLE_DIM_SECS={IDLE}; MOTION_ENDS_SCREENSAVER=0{night}" "\n")
 
 
 def change(path, patch):
@@ -164,10 +166,13 @@ def wait_idle(limit):
     while time.time() < end:
         if read(STATE) == "photos":
             return True
-        if read(STATE) == "asleep":
+        if read(STATE) == "asleep" and not AT_NIGHT:
             raise SystemExit("it is night for this panel (SLEEP_START): stopping")
         time.sleep(0.5)
     return False
+
+
+speed_seen = []         # (time, MHz), once a second: an i.MX6 keeps no statistics of its clock speeds
 
 
 def rest(secs):
@@ -176,6 +181,9 @@ def rest(secs):
     while time.time() < end:
         if read(STATE) != "photos":
             raise Interrupted
+        now = [int(read(p)) for p in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq")]
+        if now:
+            speed_seen.append((time.time(), sum(now) / len(now) / 1000))
         time.sleep(min(1, max(0, end - time.time())))
 
 
@@ -208,11 +216,13 @@ def use(a, b):
     spent = [y - x for x, y in zip(a["all"], b["all"])]
     speeds = {key: value - a["speeds"].get(key, 0) for key, value in b["speeds"].items()}
     total = sum(speeds.values())
+    seen = [mhz for at, mhz in speed_seen if a["at"] < at <= b["at"]]
     return {"ui": round(100 * (b["ui"] - a["ui"]) / HZ / secs, 1),
             "threads": {k: round(100 * (v - a["threads"].get(k, 0)) / HZ / secs, 1) for k, v in b["threads"].items()
                         if v - a["threads"].get(k, 0) > HZ * secs / 500},
             "panel": round(100 - 100 * (spent[3] + spent[4]) / sum(spent), 1),
-            "mhz": round(sum(khz * v for (_, khz), v in speeds.items()) / total / 1000) if total else None}
+            "mhz": round(sum(khz * v for (_, khz), v in speeds.items()) / total / 1000) if total
+            else round(sum(seen) / len(seen)) if seen else None}
 
 
 def temperatures():
@@ -320,7 +330,7 @@ def main():
     for case in [c for c in cases if c["file"] and not os.path.exists(f"{RUN}/files/{c['file']}")]:
         say(f"left out, its file was not sent: {case['name']}")
         cases.remove(case)
-    if read(STATE) == "asleep":
+    if read(STATE) == "asleep" and not AT_NIGHT:
         raise SystemExit("it is night for this panel: nothing done")
     before = sums()
     say("before", before, "| utc", time.strftime("%H:%M:%S", time.gmtime()), "|", temperatures())

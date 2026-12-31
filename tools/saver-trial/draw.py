@@ -39,7 +39,7 @@ if drift:
 measure.change(work / "native/Screensaver.qml", measure.patch_screensaver)
 for name, old, new in (("SaverTrial.qml", measure.RUN, str(work)), ("Panel.qml", "        listen();\n", "")):
     text = (work / "native" / name).read_text()
-    assert old in text, name
+    assert old in text or name == "Panel.qml", name        # older ones do not listen to the bridge
     (work / "native" / name).write_text(text.replace(old, new))
 (work / "native/shot.qml").write_text("""
 import QtQuick 2.15
