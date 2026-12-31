@@ -206,15 +206,28 @@ Rectangle {
 
     // Clock over a soft gradient so it reads on bright photos.
     Rectangle {
+        id: shade
         visible: !ss.plain
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 220 * Theme.u
+        // With cards it reaches above them, and is as dark behind the first one as at the bottom.
+        height: cards.has ? ss.height - cards.y + 90 * Theme.u : 220 * Theme.u
         gradient: Gradient {
             GradientStop { position: 0.0; color: "#00000000" }
+            GradientStop { position: cards.has ? 90 * Theme.u / shade.height : 1; color: "#99000000" }
             GradientStop { position: 1.0; color: "#99000000" }
         }
     }
+    SaverCards {
+        id: cards
+        readonly property real below: Math.max(clock.height, ss.weatherShown ? weather.height : 0) + 44 * Theme.u
+        x: 24 * Theme.u; width: parent.width - 2 * x
+        y: ss.height - below - height
+        active: ss.active
+        room: ss.height - below - 24 * Theme.u
+        inkFor: function (at) { return ss.plain ? ss.inkAt(0.3, (cards.y + at) / ss.height) : "#ffffff"; }
+    }
     Column {
+        id: clock
         anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
         Label { size: 64; font.weight: Theme.clockWeight; color: ss.inkLeft
                 text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
@@ -223,6 +236,7 @@ Rectangle {
                 text: ss.split === 2 ? Qt.formatDate(ss.now, "dddd\nMMMM d") : wholeDate.text + (ss.split ? "\n" : "") }
     }
     Column {
+        id: weather
         visible: ss.weatherShown
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
         spacing: 2 * Theme.u
