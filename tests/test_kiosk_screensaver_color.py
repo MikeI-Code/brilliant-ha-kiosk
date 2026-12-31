@@ -337,9 +337,11 @@ def test_clock_and_weather_can_be_read_on_the_color_behind_them(
 def test_the_screensaver_draws_the_color_over_the_photos_and_loads_none() -> None:
     saver = (NATIVE / "Screensaver.qml").read_text(encoding="utf-8")
     assert (
-        "GradientFill { anchors.fill: parent; visible: ss.plain; colors: ss.colors; angle: ss.angle }"
-        in saver
+        "GradientFill { anchors.fill: parent; visible: ss.plain && !drift.item; "
+        "colors: ss.colors; angle: ss.angle }" in saver
     )
+    # The moving gradient exists only while the screensaver shows it.
+    assert "active: ss.active && ss.moving && ss.colors.length > 1" in saver
     assert saver.index("id: imgB") < saver.index("GradientFill {") < saver.index("Qt.formatTime")
     assert 'var list = plain ? [] : Ha.readFile("/run/ha-kiosk-display/photos.txt")' in saver
     assert (

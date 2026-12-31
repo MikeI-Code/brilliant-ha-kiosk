@@ -26,8 +26,9 @@ Rectangle {
     property int angle: 180
     property var refused: null           // the SCREENSAVER_COLOR that was last reported as no color
     readonly property bool plain: colors.length > 0
-    readonly property string inkLeft: plain ? inkAt(0.2, 0.88) : "#ffffff"     // of the clock
-    readonly property string inkRight: plain ? inkAt(0.8, 0.88) : "#ffffff"    // of the weather
+    property bool moving: false          // the gradient slowly moves (no setting yet)
+    readonly property string inkLeft: drift.item ? drift.item.ink(0) : plain ? inkAt(0.2, 0.88) : "#ffffff"     // of the clock
+    readonly property string inkRight: drift.item ? drift.item.ink(1) : plain ? inkAt(0.8, 0.88) : "#ffffff"    // of the weather
     readonly property var condIcon: ({
         "clear-night": "weather-night", "cloudy": "weather-cloudy", "exceptional": "alert-circle-outline",
         "fog": "weather-fog", "hail": "weather-hail", "lightning": "weather-lightning",
@@ -184,7 +185,13 @@ Rectangle {
         onStatusChanged: ss.swapIfReady(imgB)
     }
 
-    GradientFill { anchors.fill: parent; visible: ss.plain; colors: ss.colors; angle: ss.angle }
+    GradientFill { anchors.fill: parent; visible: ss.plain && !drift.item; colors: ss.colors; angle: ss.angle }
+    Loader {
+        id: drift
+        anchors.fill: parent
+        active: ss.active && ss.moving && ss.colors.length > 1
+        sourceComponent: SaverDrift { colors: ss.colors; angle: ss.angle }
+    }
 
     // Clock over a soft gradient so it reads on bright photos.
     Rectangle {
