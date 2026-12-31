@@ -14,6 +14,7 @@ import importlib
 import importlib.util
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -256,6 +257,9 @@ def _ui(
         "DRM_CLASS_DIR": str(tmp_path / "drm"),
         "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         "QMLSCENE": str(qmlscene),
+        "KIOSK_PYTHON": sys.executable,
+        "GST_V4L2_PLUGIN": str(tmp_path / "libgstvideo4linux2.so"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
         **extra,
     }
     out = _sh("", env, file=KIOSK / "ha-kiosk-ui.sh").splitlines()

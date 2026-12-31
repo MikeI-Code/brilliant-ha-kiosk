@@ -290,6 +290,7 @@ for its own `kiosk.env` writes, so they never interleave with a setup run.
 | `/var/lib/ha-kiosk/mqtt_base` | `<MQTT_BASE>/<node>` of the last MQTT connection | | bridge |
 | `/var/lib/ha-kiosk/overrides.env` | Runtime overrides from MQTT (0.12) | | bridge |
 | `/var/lib/ha-kiosk/ha-photos/`, `security.json` | HA photo mirror; firmware on which a panel disarm last worked | | bridge |
+| `/var/lib/ha-kiosk/gstreamer/` | i350 only: `plugins/`, a corrected copy of the panel's video decoder plugin, and GStreamer's `registry.bin` for it. Only the kiosk's screen loads them | | `ha-kiosk-ui.sh` |
 | `/var/lib/ha-kiosk-keep/` | `overrides.env` and `photos/` kept by `uninstall`, restored by the next `install`, deleted by `purge` | 0700 | setup |
 | `/var/lib/ha-kiosk-swap/swapfile` | Swap file (`SWAP_MB`) | 0600 | `ha-kiosk-swap.sh` |
 | `/etc/ha-kiosk/` | The **running copy**: code (`native/`, `*.py`, `*.sh`), `kiosk.env` (0600), `token` (0600), `VERSION`, `install-local.sh`, `photos/` | | `install-local.sh` |

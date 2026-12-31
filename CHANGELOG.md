@@ -81,6 +81,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Live video froze soon after it started on i350 panels.** The panel's video chip stops when a camera
   changes the size of its picture, and Ring cameras can do that in the first seconds. Now the video
   plays on.
+- **Each live view that closed kept about 15 MB of memory on i350 panels**, until the screen restarted.
+  The video decoder in Brilliant's software never gives back the memory of its pictures. The kiosk now
+  uses its own corrected copy of it, and leaves Brilliant's as it is. If a firmware update changes the
+  decoder, the kiosk uses the panel's own again and says so in its log.
 - **Live video that stopped sending stayed on its last picture, still marked LIVE.** That picture now
   gets its age after 4 seconds, and the panel opens the stream again after 10. It stays up until the
   video is back, because the still can be hours old.
