@@ -341,6 +341,7 @@ def main():
     measure = {"quick": quick, "long": long(how_long), "wake": wake(how_long)}[what]
     try:
         start(cases)
+        time.sleep(120)              # the screen program loads much in its first minutes: not a fair baseline
         for case in cases:
             result = tries(case, measure)
             if result:

@@ -19,9 +19,9 @@ a case that was interrupted starts again.
 
 | Part | What it measures | Time |
 |---|---|---|
-| `quick` | each of 15 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 19 minutes |
-| `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 48 minutes |
-| `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 19 minutes |
+| `quick` | each of 16 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 22 minutes |
+| `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 50 minutes |
+| `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 21 minutes |
 
 Without `SaverDrift.qml` the gradient's cases are left out, and the parts take about 13, 32, and 13 minutes. To add another
 background later, add its file and its cases in `cases.json`; nothing in `measure.py` changes.

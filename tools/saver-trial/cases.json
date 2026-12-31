@@ -14,7 +14,8 @@
     {"name": "gradient 2", "file": "SaverDrift.qml", "set": {"rate": 2}, "cover": true},
     {"name": "gradient 5", "file": "SaverDrift.qml", "set": {"rate": 5}, "cover": true},
     {"name": "gradient 15", "file": "SaverDrift.qml", "set": {"rate": 15}, "cover": true},
-    {"name": "gradient 5, turned by Qt, no shader", "file": "SaverDrift.qml", "set": {"rate": 5, "way": "turn"}, "cover": true}
+    {"name": "gradient 5, turned by Qt, no shader", "file": "SaverDrift.qml", "set": {"rate": 5, "way": "turn"}, "cover": true},
+    {"name": "photos, again", "file": ""}
   ],
   "long": [
     {"name": "photos", "file": ""},
