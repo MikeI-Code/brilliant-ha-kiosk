@@ -508,6 +508,68 @@ def test_a_home_without_locks_is_asked_for_them_once_a_minute(
     assert watch.locks[0]["state"] == "locked"
 
 
+def test_brilliant_locks_off_never_asks_the_bus_for_locks(
+    bridge: types.ModuleType,  # noqa: F811
+    monkeypatch: Any,
+    capsys: Any,
+) -> None:
+    watch = bridge.RingWatch()
+    asked: list[str] = []
+    lock = types.SimpleNamespace(
+        peripheral_type=1, variables={"locked": types.SimpleNamespace(value="1")}
+    )
+
+    def device(name: str) -> Any:
+        asked.append(name)
+        return types.SimpleNamespace(peripherals={"9": lock})
+
+    monkeypatch.setattr(bridge.control, "device", device)
+    settings: dict[str, str] = {}
+    monkeypatch.setattr(bridge.common, "read_settings", lambda: settings)
+    watch._read_locks()  # the default: on
+    assert asked == ["schlage"] and len(watch.locks) == 1
+    assert watch.next_lock <= time.time() + bridge.RingWatch.LOCK_SECS
+    assert "Brilliant's locks" not in capsys.readouterr().out  # the default is not news
+    settings["BRILLIANT_LOCKS"] = "0"
+    watch.follow()  # the settings file was written
+    assert watch.next_lock == 0  # read at the next turn of the loop
+    watch._read_locks()
+    assert asked == ["schlage"]  # not asked again
+    assert watch.locks == [] and watch.next_lock == float("inf")
+    assert "off (BRILLIANT_LOCKS=0)" in capsys.readouterr().out
+    settings["BRILLIANT_LOCKS"] = "1"
+    watch.follow()
+    watch._read_locks()
+    assert asked == ["schlage", "schlage"] and len(watch.locks) == 1
+    assert "read again" in capsys.readouterr().out
+
+    def broken() -> dict[str, str]:
+        raise OSError("no settings")
+
+    monkeypatch.setattr(bridge.common, "read_settings", broken)
+    watch.follow()
+    assert watch.want_locks is True  # unreadable settings: the default
+    assert "ring.follow()" in BRIDGE  # follow_settings calls it when a settings file is written
+
+
+def test_the_brilliant_locks_switch_is_on_by_default_and_restarts_nothing(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    kiosk: Any,  # noqa: F811
+) -> None:
+    k = kiosk(_gangs())
+    k.publish_discovery()
+    assert _published(k, f"homeassistant/switch/{k.node}/brilliant_locks/config")
+    type(k)._poll_display(k)
+    state = f"{k.base}/brilliant_locks"
+    assert _published(k, state) == ["ON"]
+    message = types.SimpleNamespace(topic=f"{state}/set", payload=b"OFF", retain=False)
+    k._on_message(None, None, message)
+    assert mqtt_mod.parse_env(Path(mqtt_mod.OVERRIDES).read_text())[0] == {"BRILLIANT_LOCKS": "0"}
+    assert mqtt_mod.restarts == []  # the bridge is notified that the file was written
+    type(k)._poll_display(k)
+    assert _published(k, state) == ["ON", "OFF"]
+
+
 def test_the_ui_is_told_when_its_answer_about_security_has_changed(
     bridge: types.ModuleType,  # noqa: F811
     changes: Any,

@@ -749,6 +749,32 @@ class RingWatch:
         self.dings = {}                      # peripheral id -> last_ding seen
         self.owner = False                   # this panel hosts the Ring integration (publishes to HA)
         self.view = None                     # what GET /ring last answered (tell_security)
+        self.want_locks = None               # BRILLIANT_LOCKS; None: not read yet (follow)
+        self.next_lock = 0.0                 # when the locks are read next
+
+    def follow(self):
+        """BRILLIANT_LOCKS, at the start and whenever a settings file is written. Never raises.
+        With "0" the bus is never asked for Brilliant's lock integration, and no lock is shown."""
+        try:
+            want = common.read_settings().get("BRILLIANT_LOCKS", "1").strip() != "0"
+        except Exception:                    # noqa: BLE001 - unreadable settings: as the default
+            want = True
+        if want != self.want_locks:
+            if self.want_locks is not None or not want:
+                print(f"bridge: Brilliant's locks are {'read again' if want else 'off (BRILLIANT_LOCKS=0)'}", flush=True)
+            self.want_locks = want
+        self.next_lock = 0.0
+
+    def _read_locks(self):
+        """Reads the locks if BRILLIANT_LOCKS allows it, and sets when they are read next."""
+        if self.want_locks is None:
+            self.follow()
+        if self.want_locks:
+            self.next_lock = time.time() + (self.LOCK_SECS if self._scan_locks() else self.NO_LOCK_SECS)
+            return
+        with self.lock:
+            self.locks = []
+        self.next_lock = float("inf")        # until the setting changes (follow)
 
     def status(self):
         """What this panel may see (SECURITY_ACCESS / SECURITY_DEVICES)."""
@@ -783,15 +809,15 @@ class RingWatch:
             self.owner = self.lock_owner = False
 
     def run(self):
-        next_owner = next_lock = 0
+        next_owner = 0
         reader = changes.reader(("ring",))
         while True:
             try:
                 if time.time() > next_owner:
                     self._check_owner()
                     next_owner = time.time() + 600
-                if time.time() > next_lock:
-                    next_lock = time.time() + (self.LOCK_SECS if self._scan_locks() else self.NO_LOCK_SECS)
+                if time.time() > self.next_lock:
+                    self._read_locks()
                 dev = control.device("ring_virtual_device")
                 if not dev or not dev.peripherals:
                     tell_security()
@@ -801,7 +827,7 @@ class RingWatch:
                 tell_security()
                 if found:                    # a press or a new mode: was there a notification for it?
                     reader.found("ring")
-                reader.wait(max(0.2, min(self.QUIET_SECS, next_lock - time.time())), self.BLIND_SECS)
+                reader.wait(max(0.2, min(self.QUIET_SECS, self.next_lock - time.time())), self.BLIND_SECS)
             except Exception as e:
                 print(f"ring: {e}", flush=True)
                 time.sleep(15)
@@ -1263,11 +1289,13 @@ def bus_notices():
 
 
 def follow_settings():
-    """What the bridge itself does when a settings file is written: BLUETOOTH_SCAN_LESS."""
+    """What the bridge itself does when a settings file is written: BLUETOOTH_SCAN_LESS and
+    BRILLIANT_LOCKS."""
     reader = changes.reader(("settings",))
     while True:
         reader.wait(3600, 60)
         bluetooth_scan.follow()
+        ring.follow()
 
 
 def watch_motion():

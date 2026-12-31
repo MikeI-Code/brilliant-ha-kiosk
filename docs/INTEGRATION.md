@@ -380,7 +380,7 @@ DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLO
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
@@ -463,6 +463,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF`; `<key>/attributes` JSON `{explanation, stored, blocked_by}` | `<key>/set` `ON`/`OFF` |
 | `switch/camera_wifi_first` (config) | kiosk, only on an i350 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `switch/bluetooth_scan_less` (config) | kiosk, only on an i.MX6 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
+| `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
@@ -531,6 +532,7 @@ nothing:
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
 | `<base>/bluetooth_scan_less/set` | `ON`/`OFF` | `BLUETOOTH_SCAN_LESS="1"`/`"0"`; nothing is restarted (the bridge is told when the settings file is written) |
+| `<base>/brilliant_locks/set` | `ON`/`OFF` | `BRILLIANT_LOCKS="1"`/`"0"`; nothing is restarted (the bridge is notified when the settings file is written) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/text_scale/set` | `1.0`/`1.15`/`1.25`/`1.5` | `TEXT_SCALE="<option>"`; the state is the option nearest the value in the files |
 | `<base>/tab_labels/set` | `auto`/`on`/`off` | `TAB_LABELS="<option>"` |
