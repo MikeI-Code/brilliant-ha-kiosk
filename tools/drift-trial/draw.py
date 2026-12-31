@@ -1,8 +1,9 @@
 """Draws the moving gradient off screen on this computer (needs PyQt5 5.15). Not part of a release.
 
-  draw.py cost <out>                   each way: drawing commands and time of a picture, at rest and after
-  draw.py look <out>                   the screensaver with several gradients, at five times of the movement
-  draw.py clip <out> <secs> <speed>    pictures for a clip, 5 a second of the clip
+  draw.py cost <out>                   each look: drawing commands and time of a picture, at rest and after
+  draw.py look <out>                   each look with several gradients: contrast of the texts over the whole way,
+                                       and the largest change from one picture to the next at 5 a second
+  LOOK=<look> GRADIENT=<name> draw.py clip <out> <secs> <speed>    pictures for a clip, 5 a second of the clip
 """
 import json
 import os
@@ -18,6 +19,7 @@ if "-NSTreatUnknownArgumentsAsOpen" not in sys.argv:     # else macOS may crash,
 os.environ.update(QML_XHR_ALLOW_FILE_READ="1", QSG_RENDERER_DEBUG="render", QML_DISABLE_DISK_CACHE="1",
                   QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM="1")
 from PyQt5.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl, qInstallMessageHandler  # noqa: E402
+from PyQt5.QtGui import QImage  # noqa: E402
 from PyQt5.QtQuickWidgets import QQuickWidget  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 
@@ -26,6 +28,7 @@ GRADIENTS = {
     "two-blues": "#1b2a41 #5b7fa6 180",
     "dark-to-light": "#101820 #f2d9a0 180",
     "light": "#fde2c8 #f7b7a3 #cfe3f5 135",
+    "evening": "#1b1147 #7a1f5c #b8432f #14506b 160",
     "four": "#0f2027 #203a43 #2c5364 #7b4397 150",
 }
 lines = []
@@ -51,13 +54,10 @@ import "."
 Item { width: 720; height: 1280
     property string kind: ""
     property var colors: ["#0b1d3a", "#1f5f8b", "#6a3d7c"]
-    Loader { anchors.fill: parent; sourceComponent: ({ still: still, fill: fill, turn: turn, shader: shader, "no noise": plain })[parent.kind] }
+    property string look: "areas"
+    Loader { anchors.fill: parent; sourceComponent: ({ still: still, drift: moving })[parent.kind] }
     Component { id: still; GradientFill { colors: ["#0b1d3a", "#1f5f8b", "#6a3d7c"] } }
-    Component { id: turn; SaverDrift { objectName: "drift"; way: "turn"; rate: 15 } }
-    Component { id: shader; SaverDrift { objectName: "drift"; rate: 15 } }
-    Component { id: plain; SaverDrift { objectName: "drift"; rate: 15; levels: 0 } }
-    Component { id: fill; Item { SaverDrift { id: way; objectName: "drift"; rate: 15; visible: false; anchors.fill: parent }
-        GradientFill { anchors.fill: parent; colors: way.colors; angle: way.turned } } }
+    Component { id: moving; SaverDrift { objectName: "drift"; look: parent.parent.look; rate: 5 } }
     Screensaver { objectName: "ss"; anchors.fill: parent; active: false; moving: true; visible: active
         onActiveChanged: { w = { state: "partlycloudy", attributes: { temperature: 71.6 } }; today = { temperature: 75, templow: 58 }; } } }
 """)
@@ -100,7 +100,7 @@ def grab(name):
 
 
 def drift():
-    return next((o for o in root.findChildren(QObject) if o.metaObject().indexOfProperty("slid") >= 0), None)
+    return next((o for o in root.findChildren(QObject) if o.metaObject().indexOfProperty("textTop") >= 0), None)
 
 
 def screensaver(gradient):
@@ -111,45 +111,75 @@ def screensaver(gradient):
     return ss
 
 
+LOOKS = ("bands", "waves", "areas")
+
+
+def pixels():
+    image = view.grabFramebuffer().convertToFormat(QImage.Format_RGB888)
+    data = image.constBits().asstring(image.byteCount())
+    rows = [data[y * image.bytesPerLine():][:3 * image.width()] for y in range(0, image.height(), 16)]
+    return [[tuple(row[3 * x:3 * x + 3]) for x in range(0, image.width(), 16)] for row in rows]
+
+
+def light(color):
+    one, two, three = (c / 255 / 12.92 if c <= 10 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in color)
+    return 0.2126 * one + 0.7152 * two + 0.0722 * three
+
+
 if what == "cost":
-    for kind in ("still", "fill", "turn", "shader", "no noise"):
-        root.setProperty("kind", kind)
-        spin(0.5)
+    for kind in ("still", *LOOKS):
+        root.setProperty("kind", "")
+        root.setProperty("look", kind)
+        root.setProperty("kind", "still" if kind == "still" else "drift")
+        spin(1)
         del lines[:]
         n, spent = spin(3)
         batches = re.findall(r"-> (Opaque|Alpha): (\d+) nodes in (\d+) batches", "\n".join(lines))
         print(f"{kind}: {n / 3:.1f} pictures a second, commands {batches[-2:]}, {1000 * spent / n if n else 0:.2f} ms each to draw")
         if drift():
             drift().setProperty("running", False)
-            for t in (0, 60, 200):
-                drift().setProperty("t", t)
-                spin(0.1)
-                grab(f"{kind.replace(' ', '-')}-{t}")
+            spin(0.2)
             print("   standing still:", spin(1)[0], "pictures in a second")
-        else:
-            grab(kind)
     root.setProperty("kind", "")
 elif what == "look":
-    for name, gradient in GRADIENTS.items():
-        ss = screensaver(gradient)
-        d = drift()
-        d.setProperty("running", False)
-        inks = set()
-        for t in range(0, 3120, 13):
-            d.setProperty("t", t)
-            inks.add((ss.property("inkLeft"), ss.property("inkRight")))
-        for t in (0, 60, 100, 180, 290):
-            d.setProperty("t", t)
-            spin(0.1)
-            grab(f"{name}-{t}")
-        print(json.dumps({"gradient": name, "amount": round(d.property("amount"), 2), "inks": sorted(inks)}))
-        ss.setProperty("active", False)
-        spin(0.3)
-        print("   after it ended: exists", drift() is not None, "| pictures in 1 s:", spin(1)[0])
+    root.setProperty("kind", "drift")
+    for look in LOOKS:
+        root.setProperty("look", look)
+        for name, gradient in GRADIENTS.items():
+            *colors, angle = gradient.split()
+            d = drift()
+            d.setProperty("running", False)
+            d.setProperty("levels", 0)
+            d.setProperty("colors", colors)
+            d.setProperty("angle", float(angle))
+            writing = d.property("writing").toVariant()
+            least, most = 99, 0
+            for t in range(0, 3120, 39):
+                d.setProperty("t", t)
+                spin(0.02)
+                one = pixels()
+                for row in one[int(0.81 * len(one)) + 1:]:
+                    for color in row:
+                        own = light(color)
+                        least = min(least, (1.05 / (own + 0.05)) if writing["to"] == 0 else (own + 0.05) / 0.05)
+                d.setProperty("t", t + 0.2)
+                spin(0.02)
+                two = pixels()
+                most = max(most, *(abs(a - b) for r, s in zip(one, two) for p, q in zip(r, s) for a, b in zip(p, q)))
+            print(f"{look}, {name}: ink {writing['ink']}, shade {writing['shade']:.2f}, "
+                  f"least contrast {least:.2f}, largest step {most} of 255")
+    root.setProperty("kind", "")
+    ss = screensaver(GRADIENTS["default"])
+    spin(1)         # a new window draws at the full rate at first
+    print("screensaver on: exists", drift() is not None, "| pictures in 2 s:", spin(2)[0])
+    ss.setProperty("active", False)
+    spin(0.3)
+    print("after it ended: exists", drift() is not None, "| pictures in 1 s:", spin(1)[0])
 elif what == "clip":
     screensaver(GRADIENTS[os.environ.get("GRADIENT", "default")])
     d = drift()
     d.setProperty("running", False)
+    d.setProperty("look", os.environ.get("LOOK", "areas"))
     for frame in range(int(float(sys.argv[3]) * 5)):
         d.setProperty("t", frame / 5 * float(sys.argv[4]))
         spin(0.02)
