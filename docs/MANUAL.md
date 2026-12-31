@@ -1094,7 +1094,8 @@ widgets (clock and weather), on the color or gradient of `SCREENSAVER_COLOR` (bl
 written as `#1b2a41`. A gradient is two to four colors and its direction in degrees, as in CSS, with
 one space between them and in quotes: `SCREENSAVER_COLOR="#1b2a41 #5b7fa6 180"` (180 runs from top to
 bottom, 90 from left to right). `SCREENSAVER_COLOR=theme` takes the background of the panel's own
-screens, and follows it when it changes. On a light color the clock and weather are black. What is not a
+screens, and follows it when it changes. The clock and weather are white over a
+soft dark gradient, as over photos, so a dark color is the easiest to read them on. What is not a
 color or gradient shows as black, and the log says so (`journalctl -u ha-kiosk`, a line with
 `SCREENSAVER_COLOR`). A `SCREENSAVER_BACKGROUND` other than `photos` and `color` counts as
 `photos`, and the same log says so. `SCREENSAVER_PHOTOS` keeps its value meanwhile, for when photos are chosen again.

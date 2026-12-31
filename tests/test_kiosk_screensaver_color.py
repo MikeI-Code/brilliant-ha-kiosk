@@ -187,7 +187,7 @@ def _saver(script: str, cases: list[tuple[str, str]], theme: str = '{ bg: "#0e10
         "var colors = [], angle = 180, refused = null, unknown = null, width = 480, height = 800, said = [];\n"
         "console.log = function (line) { said.push(line); };\n"
         + "\n".join(
-            [_function("Screensaver.qml", name) for name in ("readColor", "themeColor", "inkAt")]
+            [_function("Screensaver.qml", name) for name in ("readColor", "themeColor")]
             + [_function("GradientFill.qml", name) for name in ("stopColor", "stopPlace")]
         )
         + "\nreadColor(); var plain = colors.length > 0;\n"
@@ -342,23 +342,17 @@ def test_the_gradient_spreads_its_colors_evenly_over_the_screen() -> None:
     ]
 
 
-@needs_node
-@pytest.mark.parametrize(
-    ("color", "clock", "weather"),
-    [
-        ("#1b2a41", "#ffffff", "#ffffff"),
-        ("#ffe9a8", "#000000", "#000000"),
-        ("#000000 #ffffff 180", "#000000", "#000000"),  # light at the bottom, where both stand
-        ("#000000 #ffffff 0", "#ffffff", "#ffffff"),
-        ("#000000 #ffffff 90", "#ffffff", "#000000"),
-        ("#000000 #ffffff 270", "#000000", "#ffffff"),
-    ],
-)
-def test_clock_and_weather_can_be_read_on_the_color_behind_them(
-    color: str, clock: str, weather: str
-) -> None:
-    case = ("", f'SCREENSAVER_BACKGROUND=color\nSCREENSAVER_COLOR="{color}"')
-    assert _saver("return [inkAt(0.2, 0.88), inkAt(0.8, 0.88)];", [case]) == [[clock, weather]]
+def test_the_background_does_not_change_the_widgets() -> None:
+    """The clock and the weather have the same colors and the same dark gradient on every background."""
+    saver = _native("Screensaver.qml")
+    widgets = saver[
+        saver.index("GradientFill {") : saver.index("    Timer { interval: ss.photoSecs")
+    ]
+    widgets = widgets.split("\n", 1)[1]  # what is drawn on top of the background
+    assert "Qt.formatTime" in widgets and "wholeSky.text" in widgets
+    assert not re.search(r"\b(plain|colors|angle|photos)\b", re.sub(r"//.*", "", widgets))
+    shade = {'"#00000000"', '"#99000000"'}
+    assert set(re.findall(r"\bcolor: ([^\s;]+)", widgets)) == {'"#ffffff"', '"#e0e0e0"', *shade}
 
 
 def test_the_screensaver_draws_the_color_over_the_photos_and_loads_none() -> None:

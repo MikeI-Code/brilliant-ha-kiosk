@@ -27,8 +27,6 @@ Rectangle {
     property var refused: null           // the SCREENSAVER_COLOR that was last reported as no color
     property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     readonly property bool plain: colors.length > 0
-    readonly property string inkLeft: plain ? inkAt(0.2, 0.88) : "#ffffff"     // of the clock
-    readonly property string inkRight: plain ? inkAt(0.8, 0.88) : "#ffffff"    // of the weather
     readonly property var condIcon: ({
         "clear-night": "weather-night", "cloudy": "weather-cloudy", "exceptional": "alert-circle-outline",
         "fog": "weather-fog", "hail": "weather-hail", "lightning": "weather-lightning",
@@ -122,20 +120,6 @@ Rectangle {
         readColor();
         if (plain !== was) start();
     }
-    // Black or white, whichever is easier to read on the color at this place (0 to 1, from the top left).
-    function inkAt(x, y) {
-        var a = angle * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
-        var across = Math.abs(width * sin) + Math.abs(height * cos);
-        var along = across > 0 ? 0.5 + ((x - 0.5) * width * sin - (y - 0.5) * height * cos) / across : 0;
-        var at = Math.max(0, Math.min(1, along)) * (colors.length - 1), i = Math.floor(at);
-        var from = colors[i], to = colors[Math.min(i + 1, colors.length - 1)], light = 0;
-        [0.2126, 0.7152, 0.0722].forEach(function (share, k) {
-            var one = parseInt(from.substr(1 + 2 * k, 2), 16), two = parseInt(to.substr(1 + 2 * k, 2), 16);
-            var c = (one + (two - one) * (at - i)) / 255;
-            light += share * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-        });
-        return light > 0.179 ? "#000000" : "#ffffff";
-    }
     function load() {
         // Home Assistant can set both ("Seconds per photo", "Screensaver weather"): it writes them to
         // overrides.env, where a value wins over kiosk.env. Read each time the screensaver starts.
@@ -204,9 +188,8 @@ Rectangle {
 
     GradientFill { anchors.fill: parent; visible: ss.plain; colors: ss.colors; angle: ss.angle }
 
-    // Clock over a soft gradient so it reads on bright photos.
+    // Clock and weather are white over a soft dark gradient, the same on every background.
     Rectangle {
-        visible: !ss.plain
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 220 * Theme.u
         gradient: Gradient {
@@ -216,9 +199,9 @@ Rectangle {
     }
     Column {
         anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
-        Label { size: 64; font.weight: Theme.clockWeight; color: ss.inkLeft
+        Label { size: 64; font.weight: Theme.clockWeight; color: "#ffffff"
                 text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
-        Label { id: dateLine; size: 16; color: ss.plain ? ss.inkLeft : "#e0e0e0"
+        Label { id: dateLine; size: 16; color: "#e0e0e0"
                 // An empty second line keeps the clock level with the temperature.
                 text: ss.split === 2 ? Qt.formatDate(ss.now, "dddd\nMMMM d") : wholeDate.text + (ss.split ? "\n" : "") }
     }
@@ -228,13 +211,13 @@ Rectangle {
         spacing: 2 * Theme.u
         Row {
             anchors.right: parent.right; spacing: 8 * Theme.u
-            Icon { size: 44; color: ss.inkRight; anchors.verticalCenter: parent.verticalCenter
+            Icon { size: 44; color: "#ffffff"; anchors.verticalCenter: parent.verticalCenter
                    name: ss.w ? (ss.condIcon[ss.w.state] || "weather-cloudy") : "weather-cloudy" }
-            Label { size: 48; font.weight: Theme.clockWeight; color: ss.inkRight
+            Label { size: 48; font.weight: Theme.clockWeight; color: "#ffffff"
                     text: ss.w && ss.w.attributes.temperature !== undefined ? Math.round(ss.w.attributes.temperature) + "°" : "" }
         }
         Label { id: skyLine; anchors.right: parent.right; horizontalAlignment: Text.AlignRight
-                size: 16; color: ss.plain ? ss.inkRight : "#e0e0e0"
+                size: 16; color: "#e0e0e0"
                 text: ss.split ? ss.sky + "\n" + ss.highLow : wholeSky.text }
     }
 
