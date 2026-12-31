@@ -12,6 +12,7 @@ Small things every reader and publisher needs to agree on:
   service accepts for the night hours and the touch sliders.
 * ``explained``: the sentence that says what a setting does, added to its entity in Home Assistant
   as the attribute ``explanation``.
+* ``FirmwareUpdates``: Brilliant's firmware updates: allowed, or blocked in one of two ways.
 * ``DiscoveryTopics``: the record of the retained Home Assistant MQTT discovery configs this panel
   published (``/var/lib/ha-kiosk/mqtt-discovery-topics``, one topic per line), so ``ha-kiosk-setup``
   can withdraw every one of them on disable, uninstall and purge.
@@ -21,12 +22,14 @@ Small things every reader and publisher needs to agree on:
 Python 3.10 compatible (the panel's Python). Load it by path, like the other kiosk modules:
 ``importlib.util.spec_from_file_location("ha_kiosk_common", <dir of this script>/ha-kiosk-common.py)``.
 """
+import contextlib
 import json
 import os
 import re
 import subprocess
 import tempfile
 import threading
+import time
 
 try:
     import fcntl
@@ -115,6 +118,7 @@ TURNS_ON_WITH = {
     "KIOSK_CAPTURE": "CAPTURE_VIDEO",                   # Capture that was given the camera
 }
 GUARDED = frozenset(PERMISSIONS) | frozenset(TURNS_ON_WITH)
+FIRMWARE_PERMISSION = "ALLOW_FIRMWARE_BLOCK"            # blocking Brilliant's updates (FirmwareUpdates)
 
 
 def permitted(base, permission):
@@ -232,6 +236,164 @@ def explained(state_topic, text):
     MQTT discovery has no field for a description. The attribute comes with every message on the
     state topic, from a template that ignores the message, so nothing more has to be published."""
     return {"json_attributes_topic": state_topic, "json_attributes_template": json.dumps({"explanation": text})}
+
+
+# ---------- Brilliant's firmware updates ----------
+UPDATER = "update_manager.service"
+UPDATER_WANTED = f"/etc/systemd/system/multi-user.target.wants/{UPDATER}"
+UPDATES_OFF = "/var/lib/ha-kiosk/firmware-updates-off"      # the block that is to stay
+UPDATE_SWITCH = "software_update_enabled"                   # of hardware_peripheral
+
+
+class FirmwareUpdates:
+    """Brilliant's firmware updates, and two ways to block them ("" is no block).
+
+    ``lighter`` is Brilliant's own switch for them. Its software starts and stops the updater when
+    the switch *changes*, and that is all: the updater starts again with the panel, and what the
+    switch says is read once at that time, maybe before the updater runs. So the choice is kept in a
+    file and ``keep_off`` applies it again. The updater waits 5 minutes before its first look, and
+    never restarts the panel by itself. ``stronger`` also disables the updater's service, so nothing
+    starts it with the panel, whether the kiosk runs or not.
+    """
+
+    def __init__(self, control):
+        self.control = control              # variables(peripheral), set(peripheral, values)
+        self.lock = threading.RLock()       # a command and the look after a restart, one at a time
+        self.chosen = threading.Event()     # a block was chosen: there is something to keep off now
+        self.changed = False                # keep_off had to act: whoever shows the state reads it again
+
+    def switch(self):
+        """What Brilliant's switch says ("0" or "1"), None on a panel without it."""
+        return self.control.variables("hardware_peripheral").get(UPDATE_SWITCH)
+
+    @staticmethod
+    def _look():
+        """Whether the updater runs, also while it is being started again, and whether it has run
+        since the panel started. One call for both: it may start at any moment."""
+        done = subprocess.run(["systemctl", "show", UPDATER, "-p", "ActiveState",
+                               "-p", "ActiveEnterTimestampMonotonic"],
+                              capture_output=True, text=True, timeout=20, check=False)
+        said = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+        return (said.get("ActiveState") in ("active", "activating", "reloading"),
+                said.get("ActiveEnterTimestampMonotonic", "0") != "0")
+
+    def running(self):
+        return self._look()[0]
+
+    @staticmethod
+    def kept():
+        """The block that is to stay, "" for none."""
+        try:
+            with open(UPDATES_OFF, encoding="utf-8") as f:
+                return "stronger" if f.read().strip() == "stronger" else "lighter"
+        except FileNotFoundError:
+            return ""
+
+    @staticmethod
+    def _service(on):
+        """Whether systemd starts the updater with the panel. Disabled also stops it now."""
+        if os.path.lexists(UPDATER_WANTED) is not on:
+            subprocess.run(["systemctl", "enable", UPDATER] if on else ["systemctl", "disable", "--now", UPDATER],
+                           timeout=60, check=False)
+        return os.path.lexists(UPDATER_WANTED) is on
+
+    def state(self):
+        """The block in force now, "" for none, and "starting" while nothing keeps the updater off but
+        the panel has not come to it yet; None on a panel without Brilliant's switch. An updater that
+        stopped by itself is not blocked: Brilliant's switch is still on, and nothing was chosen."""
+        switch = self.switch()
+        if switch is None:
+            return None
+        runs, ran = self._look()
+        if runs:
+            return ""
+        if not os.path.lexists(UPDATER_WANTED):
+            return "stronger"
+        if self.kept() or (ran and switch == "0"):
+            return "lighter"
+        return "" if ran else "starting"
+
+    def _switch_to(self, on):
+        """Set Brilliant's switch; whether the updater then does as it says."""
+        want, other = ("1", "0") if on else ("0", "1")
+        if self.switch() == want:
+            if self.running() is on:
+                return True
+            self.control.set("hardware_peripheral", {UPDATE_SWITCH: other})     # it only acts on a change
+            time.sleep(1)
+        self.control.set("hardware_peripheral", {UPDATE_SWITCH: want})
+        end = time.monotonic() + 5
+        while self.running() is not on:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.25)
+        return True
+
+    def _put(self, on):
+        """Start or stop the updater with Brilliant's switch. Its software is not ready for that until
+        up to two minutes after a restart ("No client available", "Check-and-set timestamp stale"):
+        then without it, however long it takes. When it starts, it takes over what it finds."""
+        try:
+            if self._switch_to(on):
+                return True
+            why = "the updater did not follow"
+        except Exception as e:  # noqa: BLE001 - whatever it is, the updater can do without
+            why = e
+        verb = "start" if on else "stop"
+        print(f"firmware updates: {verb} the updater directly, not with Brilliant's setting: {why}", flush=True)
+        subprocess.run(["systemctl", verb, UPDATER], timeout=60, check=False)
+        return self.running() is on
+
+    def block(self, block):
+        """Put the block ``block`` in force, and keep it. Where that does not work, everything goes
+        back to what it was: the block that was kept, or updates that were allowed.
+
+        The choice is written before anything changes, so a full disk stops it there, and takes the
+        place of the old one only once the block works: what was refused cannot come after a restart."""
+        with self.lock:
+            before, ran, done = self.kept(), self.running(), False
+            new = UPDATES_OFF + ".tmp"
+            try:
+                if block != before:
+                    with open(new, "w", encoding="utf-8") as f:
+                        f.write(f"{block}\n")
+                        f.flush()
+                        os.fsync(f.fileno())
+                if self._put(False) and self._service(block == "lighter"):
+                    if block != before:
+                        os.replace(new, UPDATES_OFF)
+                    done = True
+            finally:
+                if done:
+                    self.chosen.set()
+                else:
+                    with contextlib.suppress(OSError):
+                        os.remove(new)
+                    if ran and not before:
+                        with contextlib.suppress(Exception):    # the first failure is the one to tell
+                            self._on()
+        return done
+
+    def _on(self):
+        return self._service(True) and self._put(True)
+
+    def allow(self):
+        """Updates as Brilliant delivers them, also where the updater was disabled by hand."""
+        with self.lock:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(UPDATES_OFF)
+            return self._on()
+
+    def keep_off(self):
+        """Apply the block again after a restart; True when it had to."""
+        with self.lock:
+            block = self.kept()
+            if not block or not (self.running() or (block == "stronger" and os.path.lexists(UPDATER_WANTED))):
+                return False
+            try:
+                return self.block(block)
+            finally:                # also where it failed, and updates run although a block is kept
+                self.changed = True
 
 
 def locked(name, env):

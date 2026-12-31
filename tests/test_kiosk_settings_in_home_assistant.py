@@ -21,6 +21,7 @@ from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from tests.test_kiosk_discovery_withdraw import NODE
+from tests.test_kiosk_firmware_updates import with_updater
 from tests.test_kiosk_ha_settings import OFFICE, UNSET, _overrides, _panel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -181,3 +182,51 @@ async def test_home_assistant_checks_a_text_by_the_panels_pattern_first(
             )
     assert await _to_panel(hass, mqtt_mock, panel) == []
     assert json.loads(panel.last["settings_change/attributes"])["entity"] is None
+
+
+async def test_what_home_assistant_shows_for_a_firmware_block_without_the_permission(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    panel: Any,
+    mod: types.ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brilliant = with_updater(panel, tmp_path, monkeypatch)
+
+    async def look() -> Any:
+        panel.next_updates = 0.0
+        panel._poll_display()
+        await _deliver(hass, panel)
+        return hass.states.get(_entity(hass, "select", "firmware_update_block"))
+
+    await look()
+    panel.last.clear()  # a broker keeps all of these for the new entity; there is none here
+    panel.said = None
+    panel.c.publish(f"{BASE}/availability", "online", retain=True)
+    state = await look()
+    assert state.state == "allowed"
+    assert state.attributes["options"] == ["allowed", "lighter block", "stronger block"]
+    assert state.attributes["needs_permission"] == "ALLOW_FIRMWARE_BLOCK"
+    text = state.attributes["explanation"]
+    assert "gets no security fixes from Brilliant until you choose allowed again" in text
+    assert "Removing the kiosk asks" in text
+
+    async def choose(option: str) -> tuple[str, str, str | None]:
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": state.entity_id, "option": option},
+            blocking=True,
+        )
+        await _to_panel(hass, mqtt_mock, panel)
+        change = hass.states.get(_entity(hass, "sensor", "settings_change"))
+        return (await look()).state, change.state, change.attributes["reason"]
+
+    assert await choose("stronger block") == ("allowed", "refused", "not_allowed_on_this_panel")
+    assert brilliant.runs is True
+    panel.kiosk_env.write_text("ALLOW_FIRMWARE_BLOCK=1\n")
+    assert await choose("stronger block") == ("stronger block", "applied", None)
+    assert (await look()).attributes["needs_permission"] == ""
+    assert await choose("allowed") == ("allowed", "applied", None)
+    assert brilliant.runs is True
