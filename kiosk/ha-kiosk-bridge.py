@@ -44,6 +44,8 @@ common = _load_common()
 
 LOAD = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
 PORT = int(os.environ.get("BRIDGE_PORT", "8765"))
+MESH_DEVICE = "ble_mesh"           # the bus device that holds the Smart Dimmers and Smart Plugs
+SMART_PLUG = 83                    # Brilliant's type for its Smart Plug; a Smart Dimmer is a light, 27
 
 
 class LoadControl:
@@ -85,6 +87,26 @@ class LoadControl:
 
     def my_id(self):
         return self._with_bus(lambda b: b.device_id)
+
+    def mesh(self):
+        """Brilliant's Smart Dimmers and Smart Plugs. They belong to no panel:
+        every panel reaches them over Bluetooth mesh. {id: {variable: value}} of those that can be
+        switched, with "is_plug" added. Read-only: nothing is sent to the devices."""
+        dev = self.device(MESH_DEVICE)
+        found = {name: {**{k: x.value for k, x in (p.variables or {}).items()},
+                        "is_plug": p.peripheral_type == SMART_PLUG}
+                 for name, p in ((dev.peripherals if dev else None) or {}).items() if p}
+        return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
+
+    def apply_mesh(self, req, switch):
+        """Switch or dim one of them (its id), with the requests apply() takes."""
+        v = self.mesh()[switch]
+        top = common.mesh_level_max(v)
+        cur = {"on": v["on"] == "1", "brightness": round(100 * int(v.get("intensity") or 0) / top),
+               "has_level": "intensity" in v, "max_level": top}
+        values = self._values(req, cur)
+        if values:
+            self.set_on(MESH_DEVICE, switch, values)
 
     def set_on(self, device_id, peripheral, values):
         """Check-and-set write to a peripheral of another bus device (as Brilliant's own UI does).
@@ -137,8 +159,10 @@ class LoadControl:
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
-    def apply(self, req, peripheral=LOAD):
-        cur = self.state(peripheral)
+    @staticmethod
+    def _values(req, cur):
+        """What a request ({"on"}, {"toggle"}, {"brightness": %} or {"step": %}) writes to a load
+        whose state is ``cur``."""
         values = {}
         if "toggle" in req:
             values["on"] = "0" if cur["on"] else "1"
@@ -156,6 +180,10 @@ class LoadControl:
                 if cur["has_level"]:
                     values["intensity"] = str(int(round(min(100.0, pct) * cur["max_level"] / 100)))
                 values["on"] = "1"
+        return values
+
+    def apply(self, req, peripheral=LOAD):
+        values = self._values(req, self.state(peripheral))
         if values:
             self._with_bus(lambda b: b.set(peripheral, values))
         return self.state(peripheral)

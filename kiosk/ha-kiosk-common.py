@@ -358,6 +358,13 @@ def level_max(variables):
     return 1000 if int(variables.get("intensity") or 0) > 100 else 100
 
 
+def mesh_level_max(variables):
+    """The top of a Smart Dimmer's `intensity` scale. A Smart Dimmer reports no
+    `max_intensity_value` and uses 0-1000 (read on one: levels of 750 and 800, dim range 167-1000),
+    so a low level there is not taken for the 0-100 scale, as level_max would."""
+    return int(variables.get("max_intensity_value") or 0) or 1000
+
+
 def valid_topic(topic):
     """A discovery config topic: <prefix>/<component>/<node>/<key>/config, no wildcards or blanks."""
     return bool(_TOPIC.fullmatch(topic)) and topic.count("/") >= 4 and "//" not in topic
