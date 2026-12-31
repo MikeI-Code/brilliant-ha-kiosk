@@ -255,10 +255,16 @@ Window {
         z: 70
         visible: (!Ha.connected || Ha.waiting) && win.displayState !== "asleep" && win.displayState !== "photos"
         height: 34 * Theme.u; width: bannerText.width + 28 * Theme.u; radius: height / 2
-        readonly property color tint: Ha.connected ? Theme.amber : Theme.red
-        color: Ha.connected ? Theme.amberSoft : "#3a1f1f"; border.color: tint
+        // Fixed colors, not the theme's: yellow = waiting, red = disconnected.
+        readonly property color tint: Ha.connected ? "#ffd84d" : "#ff7b7b"
+        color: Ha.connected ? "#2b2410" : "#2e1414"; border.color: tint
         Label {
-            id: bannerText; anchors.centerIn: parent; size: 13; color: parent.tint
+            id: bannerText; anchors.centerIn: parent; size: 14; color: parent.tint
+            font.weight: Font.DemiBold
+            // A long text gets smaller rather than cut off (TEXT_SCALE can be up to 1.6).
+            width: Math.min(Math.ceil(bannerSize.advanceWidth) + 2, win.width - 40 * Theme.u)
+            fontSizeMode: Text.HorizontalFit; horizontalAlignment: Text.AlignHCenter
+            TextMetrics { id: bannerSize; font: bannerText.font; text: bannerText.text }
             text: {
                 if (Ha.connected) return "Waiting for Home Assistant to respond";
                 var secs = Ha.downSince ? Math.max(0, Math.round((win.now - Ha.downSince) / 1000)) : 0;

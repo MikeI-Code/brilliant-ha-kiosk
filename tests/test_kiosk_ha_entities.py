@@ -346,6 +346,27 @@ def test_the_banner_says_waiting_in_the_background_too() -> None:
     assert "visible: (!Ha.connected || Ha.waiting) &&" in main
 
 
+def _contrast(a: str, b: str) -> float:
+    def light(color: str) -> float:
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b_ = (p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b_
+
+    low, high = sorted((light(a), light(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_the_banners_are_yellow_and_red_in_every_theme_and_easy_to_read() -> None:
+    main = (NATIVE / "main.qml").read_text(encoding="utf-8")
+    color = r'Ha\.connected \? "(#\w{6})" : "(#\w{6})"'
+    found = re.search(rf"color tint: {color}\n\s+color: {color}; border\.color: tint", main)
+    assert found
+    yellow, red, behind_yellow, behind_red = found.groups()
+    # WCAG asks for 4.5 for text of this size.
+    assert _contrast(yellow, behind_yellow) > 10
+    assert _contrast(red, behind_red) > 6.5
+
+
 def test_a_quiet_connection_stays_open_when_the_ping_is_answered() -> None:
     got = _panel(f"""{LOOKS} connect(); rest();
         const seen = [];
