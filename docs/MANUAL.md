@@ -281,7 +281,7 @@ so they have no effect with the kiosk installed.
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
 | **Screensaver clock**, **Screensaver weather**, **Screensaver clock position**, **Screensaver weather position** | `SCREENSAVER_CLOCK` and `SCREENSAVER_WEATHER` show or hide them. `SCREENSAVER_CLOCK_POSITION` and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
 | **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the widgets), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
-| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, or `color` (no photos: the widgets on the **Screensaver color**). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
+| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: **Still Photos** (`photos`), or **Still Color/Gradient** (`color`; no photos: the widgets on the **Screensaver color**, one color or a gradient that does not move). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
@@ -1087,7 +1087,7 @@ so phone-camera originals are fine.
 
 `SCREENSAVER_PHOTOS` chooses something else than that (`fallback`): `mix` always adds Brilliant's stock
 art (its four preloaded libraries: featured, nature, still art, animals) to your photos, `only_mine` never
-shows it, so that the screensaver is black while there are no photos, and `only_stock` shows nothing but
+shows it, so that the background is black while there are no photos, and `only_stock` shows nothing but
 it. The stock images are used in place from the panel's firmware and are never copied.
 `PHOTO_DIRS` (advanced) names exact panel folders to use instead of all of the above.
 
@@ -1191,7 +1191,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
 | `PHOTO_LEVEL` | `12` | Screensaver brightness |
 | `PHOTO_SECS` | `15` | Seconds per photo |
-| `SCREENSAVER_BACKGROUND` | `photos` | What fills the screen behind the widgets: `photos`, or `color` = no photos, but `SCREENSAVER_COLOR` |
+| `SCREENSAVER_BACKGROUND` | `photos` | What fills the screen behind the widgets: `photos` = still photos, or `color` = no photos, but the still color or gradient of `SCREENSAVER_COLOR` |
 | `SCREENSAVER_PHOTOS` | `fallback` | For `SCREENSAVER_BACKGROUND=photos`: `fallback` = your photos, or Brilliant's preloaded art while there are none, `only_mine` = only your photos, `mix` = both, `only_stock` = only Brilliant's art |
 | `SCREENSAVER_COLOR` | `#000000` | For `SCREENSAVER_BACKGROUND=color`: a color, two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes), or `theme`: the background of the panel's own screens |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
