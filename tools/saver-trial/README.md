@@ -1,0 +1,42 @@
+# Trial: what do moving screensaver backgrounds cost?
+
+Not part of a release. To be removed, with `tests/test_saver_trial.py`, before a pull request.
+
+- `draw.py`: draws the cases off screen on a computer with PyQt5 5.15, and counts drawing commands.
+- `run.sh <77|69|87> quick|long|wake|log|stop|restore`: measures on a panel. `measure.py` is what runs there.
+- `cases.json`: the cases. Rate, number of stars, and speed are in `set`.
+- `StarsImages.qml`, `StarsParticles.qml`: the two other ways to draw the stars, for comparison only.
+
+## What happens on a panel
+
+Only between the end of the night (`SLEEP_END`) and its start. Nothing is installed and no setting is changed. The screen
+and display services restart once with changed copies from memory (`/run`), and once more at the end with their own
+files. The script then compares checksums of the settings, version, and screen files, and that `message_bus` was not
+restarted. A restart of the panel ends the trial as well.
+
+During the trial the panel can be used. The screensaver returns 30 s after the last touch, movement does not end it, and
+a case that was interrupted starts again.
+
+| Part | What it measures | Time |
+|---|---|---|
+| `quick` | each of 11 cases: processor use of the screen program (with its threads) and of the whole panel, clock speed, pictures a second | about 14 minutes |
+| `long` | photos, stars, and gradient, 15 minutes each: temperature (mean of the last 3 minutes), memory, processor use | about 48 minutes |
+| `wake` | photos, stars, and gradient, 8 wakes each: from the request until the state is "awake", and until the next two pictures | about 19 minutes |
+
+Set the rates of the `long` cases from the results of `quick` first. Both panels can run at the same time.
+
+## What counts as acceptable
+
+On the 1st generation, against the photos measured in the same visit:
+- the screen program under 15 % of one core,
+- at most 3 degrees warmer after 15 minutes,
+- the median wake at most 0.05 s later,
+- memory within 5 MB, and no picture rate below the one asked for.
+
+If the 1st generation misses it: a lower rate, then moving for some minutes and standing still after that (standing still
+costs nothing), then only on the 2nd generation.
+
+## A moving background's file
+
+An `Item` that fills its parent, with `property bool running` and, if it has one, `property int rate` (pictures a second).
+It exists only while the screensaver shows. `run.sh` takes `SaverDrift.qml` from the `saver-gradient` worktree, or from `DRIFT=`.
