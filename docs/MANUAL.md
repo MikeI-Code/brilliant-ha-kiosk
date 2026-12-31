@@ -304,7 +304,9 @@ What each of them restarts is in the table; those that say nothing about it (the
 from **Screensaver** to **Smart dimming**, **Day brightness**, the night hours, **Text size**,
 and **Tab names**) restart the display service. Restarting the display service wakes the screen;
 restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
-service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
+service with it, so the panel's entities are unavailable for a moment. Changes that come within a few seconds of each other are
+collected: the first restarts its service at once, and the others restart it once together, about
+three seconds later. Turning something off never waits. A value the panel cannot
 use (a text that is not a light or one of its loads, a number that is not a number, a night
 hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
 stays, and **Last settings change** says so; a number outside its range is set to the nearest
@@ -327,8 +329,18 @@ than that: the panel's own `kiosk.env` has to allow them first.
 The way back never needs one: the microphone or the camera off, or a folder inside the one in
 `kiosk.env`. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
 its voice satellite, and the switch works both ways. With the microphone locked (`ALLOW_MIC=0`),
-**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead. Without the
-permission a change is refused
+**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead.
+
+The permission counts for what a change turns on, not only for the one switch. If `kiosk.env` has
+`INTERCOM_MIC=1` but leaves the intercom off, turning **Intercom** on would turn the microphone on
+with it, so it needs `ALLOW_MIC=1`. In the same way, **Capture** needs `ALLOW_CAMERA=1` as well
+where `kiosk.env` has `CAPTURE_VIDEO=1`. Without the permission, turn **Intercom microphone** or
+**Capture camera** off first: then the intercom only receives, and Capture records sound only.
+These five switches also ignore a command that the broker kept (a retained one), so an old "on"
+cannot come back by itself after you turned something off. An i350 panel has no **Capture camera**
+switch, because Capture cannot use the camera there yet.
+
+Without the permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
@@ -339,6 +351,30 @@ A switch with a privacy lock shows off while the lock is set, whatever the setti
 `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with (the microphone
 locked and the camera off). The switch's attributes `stored` and `blocked_by` say what is kept
 for later, and why.
+
+**Smart Dimmers and Smart Plugs.** These Brilliant devices have no Wi-Fi. They talk to the
+panels over Bluetooth mesh, and a panel passes Home Assistant's commands on to them. They belong
+to the home and not to one panel, so they get a device of their own in Home Assistant, **Brilliant
+Smart Switches**:
+
+| Entity | What it does |
+|---|---|
+| **Add \<name\>** | One switch for each device the panels find, off at first. Turn it on to add that device to Home Assistant, and off to take it out again. Finding only reads Brilliant's own list: nothing is sent to the device |
+| **\<name\>** (light) | A Smart Dimmer you added: on/off and brightness |
+| **\<name\>** (switch) | A Smart Plug you added, as an outlet. Not yet tried on a real Smart Plug |
+
+- A device has to be set up in the Brilliant app first. The name is the one it has there.
+- One panel serves all of them. The panels settle among themselves which one, and another takes
+  over within about 20 seconds when it goes offline. Nothing has to be set up for this.
+- Your choices are kept on the MQTT broker for the whole home, and each panel keeps a copy.
+- Without Home Assistant: publish `ON` or `OFF` to `<MQTT_BASE>/mesh/<id>/added/set`. The retained
+  `<MQTT_BASE>/mesh/<id>/added` topics show what was found.
+- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds.
+- `MESH_LIGHTS=off` in a panel's `kiosk.env` keeps that panel out of it, for example one that is
+  too far from the devices. With `KIOSK_MQTT=kiosk`, a panel takes no part: brilliant-mqtt
+  publishes these devices itself.
+- When you remove the kiosk from your last panel, delete the **Brilliant Smart Switches** device in
+  Home Assistant. That also clears what the broker kept for it.
 
 The kiosk also publishes two retained topics for other software: `<MQTT_BASE>/<node>/kiosk_state`
 (`active`; `ha-kiosk-setup` leaves `disabled`, `not_installed` or `failed` there when the kiosk
@@ -1196,6 +1232,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_USER` / `MQTT_PASSWORD` | — | Broker login (`kiosk.env` is root-only on the panel) |
 | `MQTT_BASE` | `brilliant_kiosk` | Topic prefix for state and commands (`<MQTT_BASE>/<node>/...`). A custom prefix stops the Home Assistant integration's discovery; add such a panel by hand |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
+| `MESH_LIGHTS` | `on` | Brilliant's Smart Dimmers and Smart Plugs in Home Assistant (section 2.7). `off` = this panel takes no part in finding and serving them. Which devices are added is chosen in Home Assistant, not here |
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |

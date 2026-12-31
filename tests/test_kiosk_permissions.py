@@ -211,6 +211,146 @@ def test_a_microphone_that_was_never_allowed_is_dropped_when_the_kiosk_starts(
     assert len(_overrides(panel)) == 4
 
 
+# (the switch, what kiosk.env has on for when it goes on, that one's entity, the permission)
+WITH = [
+    ("kiosk_intercom", "INTERCOM_MIC=1\n", "intercom_mic", "ALLOW_MIC"),
+    ("kiosk_capture", "CAPTURE_VIDEO=1\nALLOW_MIC=1\n", "capture_video", "ALLOW_CAMERA"),
+]
+
+
+@pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
+def test_what_goes_on_with_it_takes_its_permission_too(
+    panel: Any, key: str, env: str, other: str, permission: str
+) -> None:
+    """The permission counts against what comes of a change: an intercom that kiosk.env gave a
+    microphone and left off is not turned on from Home Assistant without ALLOW_MIC, and neither
+    is Capture that was given the camera without ALLOW_CAMERA."""
+    panel.kiosk_env.write_text(env)
+    for _ in range(3):
+        _send(panel, key, "ON")
+        assert _change(panel) == ("refused", key, "not_allowed_on_this_panel")
+    assert (_state(panel, key), _overrides(panel), panel.mod.restarts) == ("OFF", {}, [])
+    assert json.loads(panel.last[f"{key}/attributes"])["needs_permission"] == permission
+    # A line that is in overrides.env all the same does not count, and is dropped at the next start.
+    Path(panel.mod.OVERRIDES).write_text(f'{_var(panel, key)}="1"\n')
+    assert _state(panel, key) == "OFF"
+    panel.mod.drop_not_allowed()
+    assert _overrides(panel) == {}
+    # With the permission it goes on.
+    panel.kiosk_env.write_text(f"{env}{permission}=1\n")
+    _send(panel, key, "ON")
+    assert _change(panel) == ("applied", key, None)
+    assert _state(panel, key) == "ON"
+    assert json.loads(panel.last[f"{key}/attributes"])["needs_permission"] == ""
+
+
+@pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
+def test_without_that_permission_it_goes_on_once_the_other_is_off(
+    panel: Any, key: str, env: str, other: str, permission: str
+) -> None:
+    """Turning the microphone or the camera off never takes a permission, and then the intercom
+    or Capture goes on without it. Turning it back on is what takes the permission."""
+    panel.kiosk_env.write_text(env)
+    _send(panel, other, "OFF")
+    assert _change(panel) == ("applied", other, None)
+    _send(panel, key, "ON")
+    assert _change(panel) == ("applied", key, None)
+    assert (_state(panel, key), _state(panel, other)) == ("ON", "OFF")
+    _send(panel, other, "ON")
+    assert _change(panel) == ("refused", other, "not_allowed_on_this_panel")
+    assert _state(panel, other) == "OFF"
+
+
+@pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
+def test_the_service_itself_reads_it_the_same_way(
+    panel: Any, tmp_path: Path, key: str, env: str, other: str, permission: str
+) -> None:
+    """The intercom and Capture take their settings from overrides.env themselves (service_env).
+    Found on a panel: the intercom was turned on with its microphone off, started, and left again,
+    because it did not see that the microphone was off."""
+    common = panel.mod.common
+    environ = common.parse_env(env)[0]
+    var, with_it = _var(panel, key), _var(panel, other)
+    file = tmp_path / "overrides.env"
+    file.write_text(f'{var}="1"\n{with_it}="0"\n')
+    took = common.service_env(environ, (var, with_it), str(file))
+    assert (took[var], took[with_it]) == ("1", "0")
+    file.write_text(
+        f'{var}="1"\n'
+    )  # the microphone or the camera still on: not without the permission
+    assert var not in common.service_env(environ, (var, with_it), str(file))
+    assert common.service_env({**environ, permission: "1"}, (var, with_it), str(file))[var] == "1"
+
+
+def test_a_change_is_said_at_once(panel: Any) -> None:
+    """Not at the poll loop's next look, which can be a while away."""
+    panel.c.published.clear()
+    _send(panel, "idle_dim_secs", "44")
+    said = {
+        topic.removeprefix(panel.base + "/"): payload for topic, payload, _ in panel.c.published
+    }
+    assert (said["idle_dim_secs"], said["settings_change"]) == ("44", "applied")
+
+
+@pytest.mark.parametrize(("key", "env", "other", "permission"), WITH)
+def test_a_lock_or_the_panels_own_choice_needs_none(
+    panel: Any, key: str, env: str, other: str, permission: str
+) -> None:
+    """A locked microphone or camera stays off whatever is turned on, so nothing is asked for it;
+    and what kiosk.env turns on itself keeps working."""
+    panel.kiosk_env.write_text(f"{env}{permission}=0\n")
+    _send(panel, key, "ON")
+    assert _change(panel) == ("applied", key, None)
+    Path(panel.mod.OVERRIDES).unlink()
+    panel.kiosk_env.write_text(f"{env}{_var(panel, key)}=1\n")
+    assert _state(panel, key) == "ON"
+    _send(panel, key, "OFF")
+    _send(panel, key, "ON")  # back to what its own file says
+    assert _change(panel) == ("applied", key, None)
+    assert _state(panel, key) == "ON"
+
+
+@pytest.mark.parametrize(
+    "key", ["kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video"]
+)
+def test_a_command_the_broker_kept_turns_no_microphone_or_camera_on(
+    panel: Any, key: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A retained command comes again at every reconnect, and would undo an "off" that came
+    since. For these switches only a fresh command counts, in both directions."""
+    panel.kiosk_env.write_text("ALLOW_MIC=1\nALLOW_CAMERA=1\nKIOSK_INTERCOM=1\nKIOSK_CAPTURE=1\n")
+    before = _state(panel, key)
+    for payload in ("ON", "OFF"):
+        _send(panel, key, payload, retain=True)
+        assert (_state(panel, key), _overrides(panel), panel.mod.restarts) == (before, {}, [])
+    assert _change(panel) == ("none", None, None)
+    assert "a retained command is ignored" in capsys.readouterr().out
+    _send(panel, key, "OFF" if before == "ON" else "ON")  # a fresh one counts
+    assert _change(panel) == ("applied", key, None)
+
+
+def test_a_panel_without_camera_code_offers_no_camera_switch(panel: Any) -> None:
+    """The capture service has camera code for the i.MX6 only: on an i350 the switch would show
+    on while the service turned video off, and Capture would show on with nothing to record with."""
+    assert "capture_video" in panel.offered
+    topic = f"homeassistant/switch/{panel.node}/capture_video/config"
+    assert topic in panel.mod.common.read_topics(panel.mod.topics.path)
+    panel.mod.CAMERA_HERE = False
+    assert "capture_video" not in panel.offered
+    panel.c.published.clear()
+    panel.publish_discovery()  # the switch an earlier build offered is taken back
+    assert (topic, "", True) in panel.c.published
+    assert ("switch", "capture_video") not in {k for k, v in _configs(panel).items() if v}
+    base = {"ALLOW_MIC": "0", "ALLOW_CAMERA": "1"}
+    cfg = {**base, "KIOSK_CAPTURE": "1", "CAPTURE_VIDEO": "1"}
+    assert panel.mod.unit_wanted(panel.mod.CAPTURE_UNIT, base, cfg) is False
+    panel.kiosk_env.write_text("ALLOW_MIC=0\nALLOW_CAMERA=1\nCAPTURE_VIDEO=1\n")
+    _send(panel, "kiosk_capture", "ON")
+    assert _change(panel) == ("refused", "kiosk_capture", "microphone_locked_and_camera_off")
+    panel.mod.CAMERA_HERE = True
+    assert panel.mod.unit_wanted(panel.mod.CAPTURE_UNIT, base, cfg) is True
+
+
 def test_what_was_never_allowed_is_dropped_when_the_kiosk_starts(
     panel: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
