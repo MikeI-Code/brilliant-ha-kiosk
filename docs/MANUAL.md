@@ -281,7 +281,7 @@ so they have no effect with the kiosk installed.
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
 | **Screensaver clock**, **Screensaver weather**, **Screensaver clock position**, **Screensaver weather position** | `SCREENSAVER_CLOCK` and `SCREENSAVER_WEATHER` show or hide them. `SCREENSAVER_CLOCK_POSITION` and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
 | **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the clock and the weather), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
-| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, `color` (no photos: the clock and weather on the **Screensaver color**), or `moving_gradient` (colors that flow into each other). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
+| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: `photos`, `color` (no photos: the widgets on the **Screensaver color**), or `moving_gradient` (colors that flow into each other). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For `moving_gradient`. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
@@ -1103,26 +1103,27 @@ color or gradient shows as black, and the log says so (`journalctl -u ha-kiosk`,
 `photos`, and the same log says so. `SCREENSAVER_PHOTOS` keeps its value meanwhile, for when photos are chosen again.
 If it is none of its four choices, it counts as `fallback`, and the log of `ha-kiosk-display` says so.
 
-**A gradient that moves.** With `SCREENSAVER_BACKGROUND=moving_gradient` the colors flow into each other all the
-time. `SCREENSAVER_GRADIENT_LOOK` chooses how: `bands` are straight and slowly turn, `waves` are bent like cloth in the
-wind, and `areas` are large and soft, and wander. `SCREENSAVER_GRADIENT_COLOR` is two to four colors and their
-direction, written as above, or `theme`; a theme with a single color stands still. `SCREENSAVER_GRADIENT_SPEED` is 1
-(slow) to 6 (fast), and costs the panel nothing. `SCREENSAVER_GRADIENT_RATE` is how many pictures are drawn a second,
-10, 15, or 30: more looks smoother, and makes the panel work harder and get warmer. What is none of the choices counts
-as the default: `waves`, blue and purple, 3, and 15.
+**A moving gradient instead of photos.** With `SCREENSAVER_BACKGROUND=moving_gradient` the screensaver background is
+colors that flow into each other all the time. `SCREENSAVER_GRADIENT_LOOK` chooses how: `bands` are straight and
+slowly turn, `waves` are bent like cloth in the wind, and `areas` are large and soft, and wander.
+`SCREENSAVER_GRADIENT_COLOR` is two to four colors and their direction, written as above, or `theme`; a theme with a
+single color stands still. `SCREENSAVER_GRADIENT_SPEED` is 1 (slow) to 6 (fast), and costs the panel nothing.
+`SCREENSAVER_GRADIENT_RATE` is how many pictures are drawn a second, 10, 15, or 30: more looks smoother, and makes the
+panel work harder and get warmer. What is none of the choices counts as the default: `waves`, blue and purple, 3, and
+15.
 
-**What stands on top.** The clock and the weather each have a place, `SCREENSAVER_CLOCK_POSITION` and
+**The widgets in the foreground.** The clock and the weather are widgets. Each has a place, `SCREENSAVER_CLOCK_POSITION` and
 `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
 one at the edge, then `middle`, and `inner` is nearest the middle of the screen. Each row has a `left`, a `center`, and a
 `right` place. The three words are joined, such as `top_outer_center` or `bottom_middle_left`. A row with nothing in it
-takes no space. Two items at the same place stand one below the other. Where the items of a row are too wide to stand
+takes no space. Two widgets at the same place stand one below the other. Where the widgets of a row are too wide to stand
 side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken first, and if that is not enough
 they stand one below the other. What is too high for the screen is left out, from the inner rows first.
 
 `SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
 soft shadow, and `nothing` leaves both out. With the last two, the texts are black on a light `SCREENSAVER_COLOR` or on light gradient colors; over photos
 they are always white. `SCREENSAVER_CLOCK=0` and `SCREENSAVER_WEATHER=0` hide one of them, and `SCREENSAVER_FOREGROUND=off`
-everything.
+hides all widgets.
 
 `STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
 means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,
@@ -1195,12 +1196,12 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_CLOCK` | `1` | Show the time and the date on the screensaver (`0` hides them) |
 | `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
 | `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
-| `SCREENSAVER_FOREGROUND` | `panel` | `off` = only the background, with nothing on top |
+| `SCREENSAVER_FOREGROUND` | `panel` | `panel` = the widgets that are switched on, `off` = only the background |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
 | `PHOTO_LEVEL` | `12` | Screensaver brightness |
 | `PHOTO_SECS` | `15` | Seconds per photo |
-| `SCREENSAVER_BACKGROUND` | `photos` | What the screensaver shows: `photos`, `color` = no photos, but `SCREENSAVER_COLOR`, or `moving_gradient` = colors that flow into each other |
+| `SCREENSAVER_BACKGROUND` | `photos` | What fills the screen behind the widgets: `photos`, `color` = no photos, but `SCREENSAVER_COLOR`, or `moving_gradient` = colors that flow into each other |
 | `SCREENSAVER_PHOTOS` | `fallback` | For `SCREENSAVER_BACKGROUND=photos`: `fallback` = your photos, or Brilliant's preloaded art while there are none, `only_mine` = only your photos, `mix` = both, `only_stock` = only Brilliant's art |
 | `SCREENSAVER_COLOR` | `#000000` | For `SCREENSAVER_BACKGROUND=color`: a color, two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes), or `theme`: the background of the panel's own screens |
 | `SCREENSAVER_GRADIENT_LOOK` | `waves` | For `SCREENSAVER_BACKGROUND=moving_gradient`: `bands`, `waves`, or `areas` |

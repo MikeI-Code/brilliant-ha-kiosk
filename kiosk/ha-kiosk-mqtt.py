@@ -194,17 +194,17 @@ def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, s
 # STOCK_ART, the old name of SCREENSAVER_PHOTOS, and what its values are called now (ha-kiosk-display.sh).
 OLD_STOCK_ART = {"fallback": "fallback", "mix": "mix", "off": "only_mine"}
 SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
-# The places of the screensaver's items: three rows at each edge of the screen (outer: at the edge), and three
+# The places of the screensaver's widgets: three rows at each edge of the screen (outer: at the edge), and three
 # places in each. SaverForeground.qml reads them.
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
 
 
-def _saver_place(item, name, icon, default):
-    return _select(f"screensaver_{item}_position", f"SCREENSAVER_{item.upper()}_POSITION",
+def _saver_place(widget, name, icon, default):
+    return _select(f"screensaver_{widget}_position", f"SCREENSAVER_{widget.upper()}_POSITION",
                    f"Screensaver {name} position", icon, SAVER_PLACES, default, (),
                    says=(f"Where the {name} stands on the screensaver: at the top or the bottom, in the outer (at the "
-                         "edge), middle, or inner row, and left, center, or right. Two items can share a place."))
+                         "edge), middle, or inner row, and left, center, or right. Two widgets can share a place."))
 
 
 SETTINGS = (
@@ -300,17 +300,17 @@ SETTINGS = (
     _saver_place("clock", "clock", "mdi:clock-outline", "bottom_outer_left"),
     _select("screensaver_foreground", "SCREENSAVER_FOREGROUND", "Screensaver foreground", "mdi:layers-outline",
             ("panel", "off"), "panel", (),
-            says=("What stands on top of the background. panel: what is switched on for this panel, such as the clock "
-                  "and the weather. off: nothing.")),
+            says=("The widgets in front of the background. panel: those switched on for this panel, such as the clock "
+                  "and the weather. off: none.")),
     # Not "none": Home Assistant takes that for a select without a value.
     _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
             ("gradient", "shadow", "nothing"), "gradient", (),
-            says=("What helps to read the clock and the other items on the background. gradient: it is darker behind "
+            says=("What helps to read the widgets on the background. gradient: it is darker behind "
                   "them. shadow: the texts have a large, soft shadow. nothing: only the texts.")),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color", "moving_gradient"), "photos", (),
-            says=("What fills the screen behind the clock and weather. photos: the pictures chosen in Screensaver "
+            says=("What fills the screen behind the widgets. photos: the pictures chosen in Screensaver "
                   "photos. color: the Screensaver color. moving_gradient: colors that slowly flow into each other, "
                   "as chosen in the Screensaver gradient settings.")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.

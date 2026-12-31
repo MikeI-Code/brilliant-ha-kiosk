@@ -1,4 +1,4 @@
-// Background of the screensaver: a gradient that is never still. Its colors turn into each other while they move.
+// Screensaver background: a gradient that is never still. Its colors turn into each other while they move.
 // What a background is: see Screensaver.qml. SCREENSAVER_GRADIENT_LOOK:
 //   bands   straight bands that turn, and grow wide and narrow
 //   waves   the same bands, bent like cloth in the wind
@@ -56,7 +56,7 @@ Item {
         return Qt.rgba(one[0] + (two[0] - one[0]) * f, one[1] + (two[1] - one[1]) * f, one[2] + (two[2] - one[2]) * f, 1);
     }
 
-    // Any mix of the colors can come under a text at some time. So the texts keep one ink all the time: the one
+    // Any mix of the colors can come under a widget at some time. So the widgets keep one ink all the time: the one
     // that is easier to read on the worst of the mixes.
     readonly property string best: bestInk()
     function ink(x, y) { return best; }

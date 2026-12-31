@@ -1,4 +1,4 @@
-"""The moving gradient of the screensaver (``SaverDrift.qml``): its settings, its movement, and its ink."""
+"""The moving gradient, a screensaver background (``SaverDrift.qml``): its settings, its movement, and its ink."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def test_the_end_of_the_way_meets_its_start_and_no_color_jumps() -> None:
         (["#ffffff"], "#000000"),
     ],
 )
-def test_the_texts_have_one_ink_for_all_colors_that_can_come_under_them(
+def test_the_widgets_have_one_ink_for_all_colors_that_can_come_under_them(
     colors: list[str], ink: str
 ) -> None:
     assert _run("return bestInk();", colors) == ink
