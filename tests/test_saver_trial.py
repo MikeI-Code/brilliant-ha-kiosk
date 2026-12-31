@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -91,10 +90,9 @@ def clean(m):
 def test_it_measures_every_case_and_puts_the_panel_back(panel, capsys):
     run(panel, "quick")
     said = capsys.readouterr().out
-    names = [
-        c["name"] for c in json.loads((ROOT / "tools/saver-trial/cases.json").read_text())["quick"]
-    ]
-    drift = [name for name in names if re.match("gradient|waves|areas|bands", name)]
+    cases = json.loads((ROOT / "tools/saver-trial/cases.json").read_text())["quick"]
+    names = [c["name"] for c in cases]
+    drift = [c["name"] for c in cases if c["file"] == "SaverDrift.qml"]
     assert drift and all(f"left out, its file was not sent: {name}" in said for name in drift)
     assert all(f"## {name}: {{" in said for name in names if name not in drift)
     assert "RESTORED, the same as before: True" in said
