@@ -4,6 +4,7 @@ import "."
 
 Flickable {
     id: page
+    readonly property real scrolled: Theme.step(contentY, height)     // for Theme.inView
     property var spec: ({})
     property var weatherEntity: ""
     property var insideEntity: ""
@@ -69,8 +70,17 @@ Flickable {
                     Repeater {
                         model: sec.s.items || []
                         Loader {
+                            id: place
                             readonly property int n: page.cols[modelData.size || "half"] || 2
                             readonly property bool shown: item ? item.shown : false
+                            // Qt draws what has scrolled out of the page's window too. So a tile that is
+                            // more than a quarter of the window away from it is switched off: a long page
+                            // then costs no more to draw than a short one, and a camera tile that is out
+                            // of sight loads no pictures. The tile, not this Loader, which keeps its place
+                            // in the Flow.
+                            readonly property real fromTop: y + flow.y + sec.y + body.y
+                            readonly property bool inView: Theme.inView(fromTop, height, page.scrolled, page.height)
+                            Binding { target: place.item; property: "visible"; value: place.inView; when: place.item !== null }
                             width: (flow.width - (n - 1) * Theme.gap) / n
                             height: item ? item.height : 0
                             visible: shown

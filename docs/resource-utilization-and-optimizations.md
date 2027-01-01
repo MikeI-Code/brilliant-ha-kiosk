@@ -86,6 +86,32 @@ dropping late frames on a live stream.
 * The GC880 is the real limit for the UI: no translucent overlays over scrolling content, and the
   original slider feel was kept. Video overlays (title bar, LIVE badge) are solid for the same reason. The animated sky (section 4 E)
   is the one place where this budget is knowingly spent.
+* **Drawing commands, measured 2026-12-30 on an i.MX6 panel:** the frame time follows the number of
+  drawing commands, at about 0.45 ms each in the Vivante driver (172 commands: 65 to 105 ms; 88: 37 ms;
+  no text at all: 9 ms). The graphics clock makes no difference. Qt groups items into one command only
+  when nothing drawn between them overlaps, and each card draws its background before its text, so
+  every text on every card is a command of its own. Every clip is drawn apart from the rest too, and Qt
+  draws what has scrolled out of a page's window as well: a page of light cards was about 85 commands,
+  and the Music page with a hundred favorites 429. An i350 draws 128 commands in 2 ms. Two things keep
+  the number down:
+  * A tile or favorite outside the page's window is not drawn (`Theme.inView`, in `Page.qml` and
+    `MusicPage.qml`). A page is then 30 to 55 commands, whatever its length, and a camera tile that
+    is out of sight loads no pictures.
+  * What is seen of a page is a picture of it (the `ShaderEffectSource` in `main.qml`). It follows the
+    page while that stands on the screen, and stays as it is while the pages are swiped: a frame of a
+    swipe is then 6 commands. A page that is swiped in shows as it last stood there until the pages
+    pause for 0.1 s (a finger that rests halfway, or the end of the slide) or the swipe is over. While a page itself scrolls it is drawn directly: its picture would change with every
+    step, and the picture and then the screen are two drawing passes for each. Qt 5.15 cannot keep the picture of a page that is not visible up to date (what changes
+    in such a page does not reach it), so none is taken off screen.
+
+  Pictures are the other cost of a swipe: fetching and decoding them takes both processors, and
+  what began to load while the pages moved made the swipe jerky or kept it from showing at all. So a
+  picture (`Picture.qml`: camera stills, album art, favorites) begins to load only while the pages
+  stand still (`Panel.sliding`), top of the screen first, and the favorites of the Music page are
+  made as they come into sight, not a hundred at once.
+
+  To count the commands of a frame, start the UI with `QSG_RENDERER_DEBUG=render`;
+  `QSG_RENDER_TIMING=1` logs the time of each.
 
 ### D. Framebuffer buffering (unverified)
 * The framebuffer has room for three buffers (720×3840). Nothing in the kiosk sets
@@ -139,6 +165,46 @@ With ~260 MB available there is currently no memory pressure that needs trimming
 **Where to change it**: `/data/switch-embedded` is part of the OSTree OS image and is replaced by
 updates. Make changes with systemd drop-ins or files in `/etc` (as the display drop-in does), not by
 editing `/data`.
+
+**Bluetooth listening** is the largest single cost of Brilliant's software on an idle i.MX6 panel
+after its message bus. The kernel scans 11.25 of every 22.5 ms, passively and without filtering
+repeats, and starts that scan anew every 10 seconds; `bluetoothd` passes every report on over D-Bus.
+Measured in a kitchen with 58 devices in range (2026-12-30, screen off, 396 MHz): 57 to 59 reports a
+second, `bluetoothd` 7 to 8 % and `dbus-daemon` 4 to 5 % of a core. With `BLUETOOTH_SCAN_LESS=1`
+(10 of every 100 ms): 12 reports a second from the same 58 devices, and 2.2 % and 1.4 %. The setting
+changes only the kernel's two scan values (Bluetooth management), which the kernel uses at its next
+scan; the bridge gives them back when it stops. Whether a screenless switch reacts more slowly has
+not been measured, which is why it is off by default.
+
+### Polling replaced by change notifications (2026-12-30)
+
+What the kiosk used to do every second on an idle panel, and what it does now:
+
+| Who | Before | Now |
+|---|---|---|
+| MQTT service | each second: the wired loads and the faceplate from the bus, two settings files, three state files | when the bridge notifies of a change; fallback poll every 10 s |
+| Bridge, movement | the faceplate from the bus each second | on the bus's movement notification; fallback poll every 2 s |
+| Bridge, Ring | the whole Ring device (33,000 characters) each second | on the bus's notification of a press or a new alarm mode; fallback poll every 5 s |
+| Bridge, locks | every 5 s, also in a home without a lock integration | there every 60 s |
+| Screen | the display's state every 300 ms, the settings every 5 s, `/ring` every 1.5 s, `/load` every 3 s | one long poll to the bridge (`GET /changes`), answered when one of them changes |
+| Clocks | every second | at the full minute |
+
+**Waking.** The display service waits for a touch two seconds at a time (`touched_within`), and
+checks the motion file and the wake request between two waits. The idle screen's wait is marked
+(`KIOSK_WAIT=idle` in the environment of its `timeout`), and `nudge_display` in `ha-kiosk-common.py`
+interrupts it with SIGALRM, the signal `timeout` gets when its time is up. It does so when a movement
+begins (`watch_motion`) and when a wake is requested (`wake_screen`). The lit screen's wait is not
+marked, because it measures how long the screen has gone unused. Only a `timeout` of GNU coreutils is
+interrupted, because BusyBox's would leave the wait without a time limit. For 0.4 s after a touch has
+woken the screen, further touches are ignored, so a double tap presses nothing. `set_state awake` sets the awake CPU
+governor first and writes "awake" without a pause.
+
+**Fallback polling.** Each notification source keeps a slower poll as a fallback, because the
+notifications have not yet been checked against real doorbell presses and light switches over a longer
+time. If a poll finds a change that no notification announced, the bridge logs
+`missed notification for <kind>` and polls that kind every second for the next hour. A change found
+while the source is disconnected does not count as missed. Without the bus
+subscription, or without inotify, everything polls as it did before.
 
 ---
 

@@ -17,6 +17,7 @@ Enabled when MQTT_HOST is set in kiosk.env. One HA device per panel ("<room> Bri
   text    Night start, Night end, Photo folder, Light sensor
                                     the display, screensaver, capture, voice and intercom settings
                                     (SETTINGS below: one line per entity)
+  select  Firmware updates          Brilliant's own: allowed, or blocked in one of two ways
   text / select  Slider <n> controls / gang / feed   what each physical touch slider does (SLIDER_*_<n>)
   sensor  Last settings change      applied / unchanged / refused, and why (diagnostic)
   button  Wake screen
@@ -39,10 +40,12 @@ folder outside the one in kiosk.env, also takes a permission in the panel's own 
 (common.PERMISSIONS).
 
 Apart from switching and dimming those loads and the Smart Dimmers and Smart Plugs that were added,
-everything here only reads Brilliant's bus: no calibration, HomeKit or BLE variable is ever written.
+and Brilliant's own switch for its firmware updates (common.FirmwareUpdates), everything here only
+reads Brilliant's bus: no calibration, HomeKit or BLE variable is ever written.
 """
 import functools
 import json
+import math
 import os
 import re
 import subprocess
@@ -364,10 +367,29 @@ SETTINGS = (
             says=("On: the panel listens for Bluetooth devices less while live camera video is open, so that the "
                   "video gets more of the Wi-Fi. Turn it off if Bluetooth switches or sensors react too slowly "
                   "meanwhile.")),
+    # Nothing to restart for the next three: the bridge and this service read them when the settings
+    # file is written (FileWatch in the bridge).
+    _switch("bluetooth_scan_less", "BLUETOOTH_SCAN_LESS", "Reduce Bluetooth scanning", "mdi:bluetooth-settings", (),
+            says=("On: the panel scans for Bluetooth devices a tenth of the time instead of half, which frees "
+                  "about a tenth of one of its two processor cores. A Brilliant dimmer's light is not affected, "
+                  "and its on and off presses reach this panel just as fast. While one is dimmed, this panel "
+                  "receives fewer of its level updates. Turn it off if Bluetooth switches or sensors react too "
+                  "slowly.")),
+    _switch("brilliant_locks", "BRILLIANT_LOCKS", "Brilliant locks", "mdi:lock-check", (),
+            default="1",
+            says=("On: the panel shows the Schlage locks of the Brilliant app on its Security tab, and checks once "
+                  "a minute whether there are any. Off: it never asks for them. Locks from Home Assistant are not "
+                  "affected.")),
+    _number("load_poll_secs", "LOAD_POLL_SECS", "Load poll interval", "mdi:timer-sync-outline",
+            1, 60, 10, "s", (),
+            says=("How often a wired light is read while nothing is switched or dimmed. A switched or dimmed light "
+                  "is always reported at once. Lower it if you use the power sensor for monitoring.")),
 )
 SETTING_BY_KEY = {s.key: s for s in SETTINGS}
 # Wi-Fi and Bluetooth get in each other's way on the i350's radio only: an i.MX6 does not offer it.
 I350_ONLY = ("camera_wifi_first",)
+# Handling every Bluetooth report is only felt on the i.MX6's two processor cores: an i350 does not offer it.
+IMX6_ONLY = ("bluetooth_scan_less",)
 # The capture service has camera code for the i.MX6 only (CAM_SUPPORTED there): an i350 does not
 # offer the camera's switch, and Capture does not count on the camera there.
 CAMERA_HERE = os.uname().machine != "aarch64"
@@ -379,6 +401,14 @@ FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", 
 # sooner are collected, and it restarts once for all of them (Service._hold).
 RESTART_GAP = 3.0
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
+# Brilliant's firmware updates (common.FirmwareUpdates). Not a line of SETTINGS: no setting is written.
+FIRMWARE_KEY = "firmware_update_block"
+# What Home Assistant shows and sends: the block of FirmwareUpdates it stands for.
+UPDATE_OPTIONS = {"allowed": "", "lighter block": "lighter", "stronger block": "stronger"}
+FIRMWARE_SAYS = ("Lighter block: turns Brilliant's updates off with its own setting, again after each restart. "
+                 "Stronger block: also keeps the update service off, even without the kiosk. With either one the panel "
+                 "gets no security fixes from Brilliant until you choose allowed again, which puts everything back. "
+                 "Removing the kiosk asks whether to turn updates on again.")
 SLIDER_KEY = re.compile(r"slider_(target|gang|feed)_([1-9])")     # SLIDER_TARGET_<n>, ... (1-9)
 MAX_STRIPS = 9
 # What each touch slider entity does, for its attribute "explanation".
@@ -614,7 +644,20 @@ def lan_ip(sock, mqtt_host):
 
 
 class KioskMqtt:
-    def __init__(self, env, control, bus_info):
+    # Poll intervals for the panel's state. QUIET_SECS: the default of LOAD_POLL_SECS, the fallback
+    # poll while the bridge sends change notifications (its Changes: a wired load, a movement, the
+    # display's state, a settings file).
+    # BLIND_SECS: without notifications, as before. A notification triggers a read immediately (a tap
+    # on the wall). Notifications that follow within GATHER_SECS are debounced (dimming sends 5 to 6 a
+    # second). SETTLE_SECS after a notification there is one more read, for values that lag behind: the
+    # power after dimming, the backlight after a new display state.
+    QUIET_SECS, BLIND_SECS, GATHER_SECS, SETTLE_SECS = 10, 1, 0.3, 2
+    KINDS = ("load", "motion", "display", "settings")
+    reader = None                       # no notifications without the bridge's Changes: poll every second
+    look_again = last_word = 0.0
+    load_poll = ""                      # LOAD_POLL_SECS as the settings files have it (_poll_display)
+
+    def __init__(self, env, control, bus_info, changes=None):
         self.env, self.control = env, control
         self.dev_id = bus_info["device_id"]
         self.room_name = bus_info.get("room") or None   # None when Brilliant has no name for it
@@ -632,6 +675,8 @@ class KioskMqtt:
         # (wired load, power, motion, diagnostics); we publish only what the kiosk owns and join
         # that integration's HA device through MQTT_DEVICE_ID.
         self.kiosk_only = str(env.get("KIOSK_MQTT", "1")).strip().lower() == "kiosk"
+        if changes:
+            self.reader = changes.reader(("display", "settings") if self.kiosk_only else self.KINDS)
         self.device_id = str(env.get("MQTT_DEVICE_ID", "")).strip()
         try:
             drop_not_allowed()
@@ -856,7 +901,8 @@ class KioskMqtt:
                                         "json_attributes_topic": f"{b}/privacy/attributes"})
         self.last = {}   # force a full state publish
         self.said = None
-        self.next_diag = 0.0
+        self.next_diag = self.next_updates = 0.0
+        self.updates_offered = False
         self.resend_at = time.time() + RESEND_SECS
         self.publish_privacy()
 
@@ -883,8 +929,7 @@ class KioskMqtt:
     def offered(self):
         """The lines of SETTINGS this panel has, by key."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
-        if common.backlight_max(BL) <= common.LEVEL_MAX:    # an i.MX6
-            without += I350_ONLY
+        without += I350_ONLY if common.is_imx6(BL) else IMX6_ONLY
         if not CAMERA_HERE:
             without += NEEDS_CAMERA
         return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
@@ -1141,11 +1186,13 @@ class KioskMqtt:
     def _setting_command(self, key, topic, payload):
         """Handle a command for the entity ``key`` when that is one of SETTINGS or a touch slider."""
         slider = SLIDER_KEY.fullmatch(key)
-        if not (key in self.offered or slider):
+        if not (key in self.offered or slider or (key == FIRMWARE_KEY and self.updates)):
             return
         self.command_key = key
         try:
-            if slider:
+            if key == FIRMWARE_KEY:
+                outcome, why = self._set_updates(payload)
+            elif slider:
                 outcome, why = self._set_slider(slider.group(1), int(slider.group(2)), payload)
             else:
                 outcome, why = self._set_setting(self.offered[key], payload)
@@ -1156,10 +1203,60 @@ class KioskMqtt:
         self.change = (outcome, key, why)
         self.last.pop(key, None)            # say the value again, also after a refusal
         self.said = None
+        if key == FIRMWARE_KEY:
+            self.next_updates = 0.0
         try:                                # now, not at the poll loop's next look
             self._poll_settings()
         except Exception as e:  # noqa: BLE001 - the next look says it
             print(f"mqtt: {topic}: {e}", flush=True)
+
+    # ---------- Brilliant's firmware updates ----------
+    updates = None                      # the bridge's common.FirmwareUpdates
+    next_updates = 0.0                  # the next look at them; math.inf: when something changes them
+    updates_offered = False             # whether the entity was announced since the last discovery
+
+    def _set_updates(self, payload):
+        wanted = UPDATE_OPTIONS.get(payload)
+        if wanted is None:
+            return "refused", "not_an_option"
+        if wanted and not common.permitted(read_env(KIOSK_ENV), common.FIRMWARE_PERMISSION):
+            return "refused", NOT_ALLOWED
+        try:
+            state = self.updates.state()
+            if state is None:
+                return "refused", "no_updater"
+            if state == wanted == self.updates.kept() and (wanted or self.updates.running()):
+                return "unchanged", ""
+            done = self.updates.block(wanted) if wanted else self.updates.allow()
+        except Exception as e:  # noqa: BLE001 - the bus, systemctl, or the disk: said like any refusal
+            print(f"mqtt: firmware updates: {e}", flush=True)
+            done = False
+        return ("applied", "") if done else ("refused", "updater_did_not_follow")
+
+    def _poll_updates(self):
+        """What is in force, read when the kiosk may have changed it: after a discovery, a command, or
+        a block that was applied again. Not all the time, for something that hardly ever changes.
+        Offered only where Brilliant has its switch; the attributes come with the settings
+        (_publish_settings)."""
+        if self.updates and (self.updates.changed or time.time() >= self.next_updates):
+            self.updates.changed, self.next_updates = False, math.inf   # first: a change during the look counts
+            try:
+                state = self.updates.state()
+            except Exception as e:  # noqa: BLE001 - must not stop the poll: at the next look
+                print(f"mqtt: firmware updates: {e}", flush=True)
+                state = None
+            if state in (None, "starting"):         # no answer yet
+                self.next_updates = time.time() + int(whole(self.env.get("DIAG_SECS"), 60, 1, 86400))
+            if state is not None:
+                if not self.updates_offered:
+                    self.updates_offered, self.said = True, None
+                    b = f"{self.base}/{FIRMWARE_KEY}"
+                    self._cfg("select", FIRMWARE_KEY, {
+                        "name": "Firmware updates (experimental)", "icon": "mdi:cloud-off-outline",
+                        "options": list(UPDATE_OPTIONS), "entity_category": "config", "state_topic": b,
+                        "json_attributes_topic": f"{b}/attributes", "command_topic": f"{b}/set"})
+                if state != "starting":             # else what was said before stays, until it is known
+                    self._pub(FIRMWARE_KEY, next(o for o, block in UPDATE_OPTIONS.items() if block == state))
 
     def _publish_change(self):
         state, entity, why = self.change
@@ -1195,6 +1292,11 @@ class KioskMqtt:
                 self._pub(f"{s.key}/attributes", json.dumps(switch_said(s, cfg, base)))
             elif s.var in common.PERMISSIONS:
                 self._pub(f"{s.key}/attributes", json.dumps({"explanation": s.says, **permission_said(s, base, cfg)}))
+        if self.updates_offered:
+            given = common.permitted(base, common.FIRMWARE_PERMISSION)
+            self._pub(f"{FIRMWARE_KEY}/attributes", json.dumps({
+                "explanation": FIRMWARE_SAYS,
+                "needs_permission": "" if given else common.FIRMWARE_PERMISSION}))
         for n in range(1, self.strips + 1):
             for part in ("target", "feed") if self.gangs else ("target",):
                 value = str(cfg.get(f"SLIDER_{part.upper()}_{n}", "")).strip()
@@ -1538,7 +1640,8 @@ class KioskMqtt:
 
     def _on_message(self, client, userdata, msg):
         topic, payload = msg.topic, msg.payload.decode(errors="replace").strip()
-        if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/")):
+        if msg.retain and topic.startswith((f"{self.base}/load", f"{self.base}/wake/",
+                                            f"{self.base}/{FIRMWARE_KEY}/")):
             return      # a retained command is an old one, replayed at every reconnect
         if msg.retain and topic in {f"{self.base}/{key}/set" for key in FRESH_ONLY}:
             print(f"mqtt: {topic}: a retained command is ignored", flush=True)
@@ -1650,13 +1753,53 @@ class KioskMqtt:
         if name in GESTURES:
             self.c.publish(f"{self.base}/gesture", json.dumps({"event_type": name}))
 
+    # Changes a read can find that were not announced: the kind, and the prefix of its keys in self.last.
+    FOUND = (("load", "load"), ("display", "display_state"))
+
     def _poll_loop(self):
         while True:
+            before = dict(self.last)
             try:
                 self._poll()
             except Exception as e:
                 print(f"mqtt: poll: {e}", flush=True)
-            time.sleep(1)
+            if self.reader:
+                # A copy: the MQTT thread adds and removes keys meanwhile.
+                for kind in self._found(before, dict(self.last)):
+                    self.reader.found(kind)
+            if self._wait():
+                self.look_again = time.time() + self.SETTLE_SECS
+                if time.time() - self.last_word < self.GATHER_SECS:
+                    time.sleep(self.GATHER_SECS)
+                self.last_word = time.time()
+
+    @classmethod
+    def _found(cls, before, after):
+        """The kinds of which a state that was known has changed between two looks."""
+        return [kind for kind, key in cls.FOUND
+                if any(k.startswith(key) and k.endswith("state") and before.get(k) not in (None, v)
+                       for k, v in after.items())]
+
+    def _quiet_secs(self):
+        """LOAD_POLL_SECS: the fallback poll interval while the bridge sends change notifications,
+        1 to 60 seconds (default QUIET_SECS). It is also how often a load's power is read while
+        nothing is switched or dimmed."""
+        try:
+            secs = float(self.load_poll or getattr(self, "env", {}).get("LOAD_POLL_SECS", self.QUIET_SECS))
+        except (TypeError, ValueError):
+            return float(self.QUIET_SECS)
+        return max(1.0, min(60.0, secs)) if secs == secs else float(self.QUIET_SECS)
+
+    def _wait(self):
+        """Blocks until the bridge notifies of a change, or the fallback poll is due. True if notified."""
+        if not self.reader:
+            time.sleep(self.BLIND_SECS)
+            return False
+        quiet = self._quiet_secs()
+        for moment in (self.motion_until, self.look_again):   # the movement is said to be over at the first
+            if moment > time.time():
+                quiet = max(0.2, min(quiet, moment - time.time()))
+        return self.reader.wait(quiet, self.BLIND_SECS)
 
     def _pub_gangbox(self, n, v):
         sfx = gb_suffix(n)[0]
@@ -1707,9 +1850,9 @@ class KioskMqtt:
         if self.kiosk_only:
             self._poll_display()
             return
-        # Loads are read every second, so a tap on the wall and its power show up in HA at once; the
-        # diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes power changes above
-        # ~40 W / 10 %, temperature is effectively poll-only).
+        # Loads are read when the bus notifies of a change (see _wait), so a tap on the wall and its power
+        # show up in HA at once; the diagnostics are polled every DIAG_SECS (Brilliant's bus only pushes
+        # power changes above ~40 W / 10 %, temperature is effectively poll-only).
         if self.has_load():
             try:                        # it can become always-on, or go: _look_for_loads sees to that
                 v = self.control.variables()
@@ -1755,12 +1898,14 @@ class KioskMqtt:
         # The two settings files are read once a look, for all that goes by them.
         base = read_env(KIOSK_ENV)
         cfg = common.with_overrides(base, read_env(OVERRIDES))
+        self.load_poll = cfg.get("LOAD_POLL_SECS", "")      # _quiet_secs: followed without a restart
         self._pub("display_state", read(f"{STATE_DIR}/state", "unknown"))
         self._pub("backlight", backlight_level(read(f"{BL}/brightness"), common.backlight_max(BL)))
         levels = read(f"{STATE_DIR}/levels").split()
         if levels:
             lo, hi = int(whole(cfg.get("MIN_LEVEL"), 5, 0, 15)), int(whole(cfg.get("DAY_LEVEL"), 15, 0, 15))
             self._pub("room_light", str(round(100 * (int(levels[0]) - lo) / max(1, hi - lo))))
+        self._poll_updates()
         self._poll_settings(cfg, base)
 
 

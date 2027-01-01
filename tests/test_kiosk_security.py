@@ -433,7 +433,11 @@ def test_the_doorbell_and_the_alarm_do_not_wait_for_mqtt(
     )
     home.main()
     assert {target.__qualname__ for target in home.checks} == {
+        "FileWatch.run",
+        "bus_notices",
+        "follow_settings",
         "watch_motion",
+        "watch_updates",
         "RingWatch.run",
         "SecurityHealth.run",
     }

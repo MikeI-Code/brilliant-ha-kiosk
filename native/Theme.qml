@@ -13,6 +13,19 @@ QtObject {
     // Large text (1.25 and up): views drop secondary words so the essentials fit.
     readonly property bool compact: textScale >= 1.25
     function grow(px) { return Math.round((textScale - 1) * px * 1.4 * u); }
+    // Whether something `height` high at `top` of a scrolling page is in its window, which shows
+    // `window` pixels from `scrolled` on, or within a quarter of a window of it (so that it is there
+    // before it scrolls into sight). Qt draws what is outside too, and the graphics driver of the
+    // i.MX6 panels takes about half a millisecond for every drawing command.
+    function inView(top, height, scrolled, window) {
+        return top + height > scrolled - window / 4 && top < scrolled + window * 1.25;
+    }
+    // `scrolled` in steps of an eighth of the window, to give to inView: the tiles of a page are then
+    // asked whether they are in sight at each step, not at each pixel of a scroll. A step is within
+    // inView's margin.
+    function step(scrolled, window) {
+        return window > 0 ? Math.floor(scrolled * 8 / window) * window / 8 : scrolled;
+    }
 
     readonly property color bg: "#0e1013"
     readonly property color card: "#181b21"
