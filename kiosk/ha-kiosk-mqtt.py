@@ -1098,12 +1098,13 @@ class KioskMqtt:
                                           "icon": "mdi:brightness-6", "entity_category": "diagnostic"})
         self._cfg("sensor", "room_light", {"name": "Room light level", "state_topic": f"{b}/room_light",
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
-        self._look_for_pages(read_env(KIOSK_ENV))
-        offered = self.offered
-        for s in offered.values():
-            self._cfg(s.kind, s.key, setting_config(s, b))
-        if self.pages is not None:      # those that went while this service was not running
-            self._withdraw_recorded("switch", PAGE_KEY, offered)
+        with self.paging:
+            self._look_for_pages(read_env(KIOSK_ENV))
+            offered = self.offered
+            for s in offered.values():
+                self._cfg(s.kind, s.key, setting_config(s, b))
+            if self.pages is not None:      # those that went while this service was not running
+                self._withdraw_recorded("switch", PAGE_KEY, offered)
         if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
             self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
         self._publish_sliders()
@@ -1140,6 +1141,7 @@ class KioskMqtt:
     on_written = None                   # the bridge's: called with the settings a command wrote
     night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
     pages = None                        # {name: (title, kind)} of the dashboard's pages; None: not known yet
+    paging = threading.Lock()           # held while the pages are looked for and said: two threads do that
     pages_seen = None                   # the file they are from, as it was then (_look_for_pages)
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
@@ -1551,8 +1553,14 @@ class KioskMqtt:
             for key in [key for key, value in self.last.items() if value == "" or key == "start_tab"]:
                 del self.last[key]
             self.said = None
-        if self._look_for_pages(base):
-            self._publish_pages()
+        if not self.paging.acquire(blocking=False):     # every entity is being said: after that
+            self.look_again = time.time() + self.BLIND_SECS
+        else:
+            try:
+                if self._look_for_pages(base):
+                    self._publish_pages()
+            finally:
+                self.paging.release()
         # This runs once a second. The states come from the two files alone: with the same settings
         # as at the last look, and nothing to say again, there is nothing to work out.
         seen = (cfg, base, self.strips, self.gangs)

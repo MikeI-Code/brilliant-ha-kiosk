@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import types
 from pathlib import Path
 from typing import Any
@@ -195,6 +196,42 @@ def test_a_page_that_went_while_the_service_was_off_loses_its_switch(panel: Any)
     assert said.pop(KITCHEN) == {}
     assert set(said) == {"page_home", "page_garden"}
     assert all(said.values())
+
+
+@pytest.mark.parametrize(
+    "during", ["music_tab", "photo_secs"]
+)  # before Start tab is said, and after
+@pytest.mark.parametrize("before", [None, {"home": "Home", "pool": "Pool"}])
+def test_pages_that_come_while_everything_is_announced_get_their_switches(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    before: dict[str, str] | None,
+    during: str,
+) -> None:
+    """At the first start of a new version, the screen writes its pages while the connection to MQTT
+    is made, and that thread says every entity. The other one looks for pages once a second."""
+    k = _with_pages(mqtt_mod, tmp_path, before)
+    k.c.published.clear()
+    config = k._cfg
+
+    def cfg(component: str, key: str, extra: dict[str, Any]) -> None:
+        config(component, key, extra)
+        if key == during:
+            k.dashboard.write({"home": "Home", "garden": "Garden"})
+            k._poll_settings()
+            assert 0 < k.look_again - time.time() <= 1  # soon, and not when something else happens
+
+    k._cfg = cfg
+    k.publish_discovery()
+    del k._cfg
+    k._poll_settings()
+    start = [p for topic, p, _ in k.c.published if topic.endswith("/start_tab/config")][-1]
+    assert json.loads(start)["options"] == ["First tab", "Home", "Garden", "Security", "Capture"]
+    said = _published(k)
+    assert said.pop("page_pool", {}) == {}
+    assert set(said) == {"page_home", "page_garden"}
+    assert all(said.values())
+    assert k.last["page_garden"] == "ON"
 
 
 def test_a_panel_without_a_dashboard_has_no_page_switches(panel: Any) -> None:
