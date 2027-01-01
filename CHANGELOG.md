@@ -9,6 +9,28 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
+Nothing yet.
+
+## [v1.8.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.8.0) — 2027-01-01 — Smoother screens, steadier live video, and many more settings in Home Assistant
+
+Updating is recommended for everyone. Thanks to @jamescobalt, who wrote much of this
+([#41](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/41),
+[#44](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/44),
+[#47](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/47),
+[#48](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/48),
+[#49](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/49),
+[#50](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/50)), and to @eddiekloesel-lang and @reuter
+for their ideas and reports.
+
+**Good to know:**
+- A Smart Plug has not been tried on a real one yet. The last Smart Dimmer or Smart Plug you remove in
+  the Brilliant app can stay in Home Assistant.
+- On 2nd generation (i350) panels, each live view keeps about 15 MB of memory until the screen restarts,
+  and a camera stream that breaks off can freeze the screen. Both were there before, and a fix is being
+  reviewed ([#55](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/55)).
+- The new screensaver backgrounds and widgets are not in this release. They are on the nightly channel,
+  and their settings can still change.
+
 ### Added
 - **Reduce Bluetooth scanning**, a setting for the 1st generation (i.MX6) panels. It is off by default. Brilliant's software has every Bluetooth packet of every device in range reported, 58 a second in our kitchen, and handling them took 11 to 13 % of one of the panel's two processor cores. With the setting on, the panel listens a tenth of the time instead of half, and that falls to under 4 %. Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Turn it on with the panel's switch in Home Assistant, or with `BLUETOOTH_SCAN_LESS=1`.
 - **Brilliant locks**, a switch for homes without Schlage locks in the Brilliant app (`BRILLIANT_LOCKS`, on by default). Switched off, the panel never asks Brilliant's software for locks and shows none of them on the Security tab. Locks from Home Assistant are not affected.
@@ -30,7 +52,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
 - **The integration creates the dashboard for the panels' screens** when there is none yet, with your
   weather, climate, lights by room and speakers. A **Create default dashboard** button does the same
-  later, or fills an empty one. In integration 0.5.12, which still installs kiosk v1.7.8
+  later, or fills an empty one. In integration 0.5.12 and later
   ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
 - **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
   `CAMERA_POPUP_PAUSE`).
@@ -86,7 +108,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 - **`PHOTO_SECS` did nothing on a panel installed from Home Assistant.** The setup tool writes every setting in quotes, and the screensaver only read the number without them, so each photo stayed 15 seconds. It now reads both. Where `kiosk.env` has the setting twice, the last line now counts, as for the other settings.
-- **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This needs a new release of `pybrilliantkiosk`.
+- **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This part needs integration 0.5.13 or later.
 
 ## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
 
