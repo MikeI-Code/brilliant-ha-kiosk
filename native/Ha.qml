@@ -74,6 +74,9 @@ Item {
     //  * After a service call: a ping after 3 s, "waiting" after 5 s, a reconnect after 20 s. The ping is
     //    needed because a script can take longer than that to finish.
     //  * When the screen wakes (checkNow): a ping at once, "waiting" after 2 s, a reconnect after 17 s.
+    //  * While connecting and signing in: a reconnect after 75 s. No ping, because Home Assistant rejects a
+    //    sign-in when it gets any other message first. Qt itself ends an attempt to open the connection
+    //    after 60 s, but it does not limit the time for the sign-in.
     // "waiting" shows a banner (main.qml), so a busy Home Assistant has time to reply before we reconnect.
     property bool waiting: false         // a ping was not answered yet
     property int _quietChecks: 0         // background checks since the last message
@@ -445,6 +448,7 @@ Item {
     }
     Timer { interval: 30000; running: ha.connected; repeat: true; onTriggered: ha._checkConnection() }
     Timer { id: replyTimer; onTriggered: ha._noReply() }
+    Timer { id: signIn; interval: 75000; running: sock.active && !ha.connected; onTriggered: ha._timedOut() }
     Timer { id: nextGroup; interval: 4000; onTriggered: ha._next() }
     Timer { id: reconnect; interval: 5000; onTriggered: { sock.active = false; sock.active = true; } }
 }

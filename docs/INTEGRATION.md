@@ -364,6 +364,7 @@ and tries to connect every 5 s. The times depend on what started the check:
 | No message, checked every 30 s | 1 to 1.5 min | 1.5 to 2 min | 2 to 2.5 min |
 | A service call without a reply | 3 s | 5 s | 20 s |
 | The screen wakes after at least one check without a message | at once | 2 s | 17 s |
+| Connecting and signing in takes too long | none | none, the red banner is already shown | 75 s |
 
 There is no transaction log and no boot-time recovery: an interruption during activation leaves
 `state=activating`, which `status` reports as `failed`; re-running `install` or `reapply` is safe.

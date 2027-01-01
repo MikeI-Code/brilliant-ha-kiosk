@@ -284,6 +284,48 @@ sock.active = true;
 """
 
 
+def _attempts(qt_gives_up: int, signed_in: int = 0) -> Any:
+    """The seconds at which the UI starts to connect, in 5 minutes. Home Assistant never replies, or its
+    ``auth_ok`` arrives ``signed_in`` seconds into an attempt. Qt reports an error after ``qt_gives_up``."""
+    limit = re.search(
+        r"Timer \{ id: signIn; interval: (\d+); running: (.+?); onTriggered: (.+?) \}\n", HA_QML
+    )
+    again = re.search(
+        r"Timer \{ id: reconnect; interval: (\d+); onTriggered: \{ (.+?) \} \}\n", HA_QML
+    )
+    assert limit and again
+    return _panel(f"""
+        const ha = {{ get connected() {{ return connected; }}, _timedOut: _timedOut }}, attempts = [];
+        let now = 0, active = false, started = 0, due = 0;
+        Object.defineProperty(sock, "active", {{ get: () => active, set: (on) => {{
+          if (on && !active) {{ attempts.push(now); started = now; }}
+          active = on;
+        }} }});
+        reconnect.restart = () => {{ due = now + {again[1]} / 1000; }};
+        sock.active = true;
+        for (now = 1; now <= 300; now++) {{
+          if (now === due) {{ {again[2]} }}
+          const age = now - started;
+          if (active && !connected && age && age === {signed_in}) connect();
+          if (active && !connected && age && age === {qt_gives_up}) _connectionLost();
+          if ({limit[2]} && age === {limit[1]} / 1000) {limit[3]};
+        }}
+        return [attempts, connected];""")
+
+
+def test_a_sign_in_without_a_reply_is_started_again() -> None:
+    """The network fails after the connection is open: Qt reports no error, and no message arrives."""
+    assert _attempts(qt_gives_up=0) == [[0, 80, 160, 240], False]
+
+
+def test_the_time_limit_does_not_end_an_attempt_that_qt_ends_itself() -> None:
+    assert _attempts(qt_gives_up=60) == [[0, 65, 130, 195, 260], False]
+
+
+def test_a_slow_sign_in_is_not_cut_off() -> None:
+    assert _attempts(qt_gives_up=0, signed_in=70) == [[0], True]
+
+
 def test_a_tap_without_a_reply_shows_waiting_and_then_disconnected() -> None:
     got = _panel(f"""{SECONDS} connect(); rest();
         callService("light", "toggle", null, "light.den");
