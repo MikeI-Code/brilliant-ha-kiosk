@@ -123,14 +123,11 @@ function itemsOf(card) {
 }
 
 // Which of the tabs that a setting can hide a page is ("music", "camera", "security", "capture"), else "".
-// The Cameras tab is a view with that URL, or a page that shows cameras and nothing else.
+// Music and Cameras go by the view's URL alone, so what is put on a page never hides it or brings it back.
 function tabKind(page) {
     if (page.type === "music" || page.type === "sonos") return "music";
     if (page.type) return page.type;
-    if (page.path === "cameras" || page.path === "camera") return "camera";
-    var items = [];
-    (page.sections || []).forEach(function (s) { items = items.concat(s.type === "hero" ? s : s.items || []); });
-    return items.length > 0 && items.every(function (it) { return it.type === "camera"; }) ? "camera" : "";
+    return page.path === "cameras" || page.path === "camera" ? "camera" : "";
 }
 
 // What TAB_ORDER, HIDDEN_PAGES, and a gesture's "page:" call a tab by: "Living room" is living-room, and

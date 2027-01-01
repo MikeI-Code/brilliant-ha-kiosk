@@ -1014,7 +1014,7 @@ leave it out: turn off its switch on the panel's Home Assistant device, or set i
 | Switch | Off in `kiosk.env` | What goes, and what stays |
 |---|---|---|
 | **Music tab** | `MUSIC_TAB=0` | The view with the URL `music` or `sonos`. Media tiles on other tabs stay |
-| **Cameras tab** | `CAMERA_TAB=0` | A view with the URL `cameras` or `camera`, and every view that has cameras on it and nothing else. Camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
+| **Cameras tab** | `CAMERA_TAB=0` | The view with the URL `cameras` or `camera`. Other pages with cameras (**Hidden pages** is for those), camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
 | **Security tab** | `SECURITY_TAB=0` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
 | **Capture tab** | `CAPTURE_TAB=0` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
 

@@ -29,7 +29,7 @@ HOME = {"title": "Home", "path": "home", "cards": [_tile("light.kitchen"), _tile
 MUSIC = {"title": "Music", "path": "music", "cards": [_tile("media_player.kitchen")]}
 CAMERAS = {
     "title": "Cameras",
-    "path": "cams",
+    "path": "cameras",
     "cards": [_tile("camera.door"), _tile("camera.yard")],
 }
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
@@ -188,26 +188,7 @@ KINDS: list[tuple[dict[str, Any], str]] = [
     ({**HOME, "path": "Camera"}, "camera"),
     ({"title": "Empty", "cards": []}, ""),
     ({"title": "Sky", "cards": [{"type": "weather-forecast", "entity": "weather.home"}]}, ""),
-    (
-        {
-            "title": "Yard",
-            "cards": [
-                {"type": "heading", "heading": "Outside"},
-                {"type": "picture-entity", "entity": "camera.yard"},
-            ],
-        },
-        "camera",
-    ),
-    (
-        {
-            "title": "Start",
-            "cards": [
-                {"type": "weather-forecast", "entity": "weather.home"},
-                _tile("camera.yard"),
-            ],
-        },
-        "",  # the page with the clock is no Cameras tab
-    ),
+    ({**CAMERAS, "path": "yard"}, ""),  # only cameras, but another URL
 ]
 
 
@@ -262,7 +243,7 @@ def test_a_hidden_capture_tab_is_not_asked_for_recordings() -> None:
             ["Home", "Music", "Security", "Lights", "Cameras", "Capture"],
         ),
         (
-            "TAB_ORDER=' Capture , LIGHTS,,cams '",  # as a person types it
+            "TAB_ORDER=' Capture , LIGHTS,,cameras '",  # as a person types it
             ["Capture", "Lights", "Cameras", "Home", "Music", "Security"],
         ),
         ("TAB_ORDER=attic,lights", ["Lights", "Home", "Music", "Cameras", "Security", "Capture"]),
@@ -292,7 +273,7 @@ def test_home_assistants_order_wins_and_an_empty_one_is_the_dashboards() -> None
 
 
 def test_a_page_that_is_new_in_the_dashboard_is_the_last() -> None:
-    steps = """files["kiosk.env"] = "TAB_ORDER=capture,security,lights,cams,music,home"; readHere();
+    steps = """files["kiosk.env"] = "TAB_ORDER=capture,security,lights,cameras,music,home"; readHere();
       out = titles();"""
     views = [{"title": "New", "path": "new", "cards": []}, *VIEWS]
     assert _screen(steps, views) == [*reversed(ALL), "New"]
@@ -345,7 +326,7 @@ def test_a_tab_that_comes_later_takes_its_place_and_moves_nobody() -> None:
 
 def test_a_gesture_opens_a_tab_by_its_name_or_its_number() -> None:
     steps = """files["kiosk.env"] = "TAB_ORDER=lights,security"; readHere();
-      ["music", "Security", "cams", "3", "0", "99", "attic", "", "-1"].forEach(function (name) {
+      ["music", "Security", "cameras", "3", "0", "99", "attic", "", "-1"].forEach(function (name) {
         current = 2; openTab(name); out.push(open()); });"""
     assert _screen(steps) == [
         "Music", "Security", "Cameras", "Music", "Lights", "Lights", "Lights", "Lights", "Lights",

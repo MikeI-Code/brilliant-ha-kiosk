@@ -367,8 +367,8 @@ SETTINGS = (
             says=("Shows the Music tab on the panel's screen. Off: what plays still shows on Home, where the "
                   "dashboard has a tile for it.")),
     _switch("camera_tab", "CAMERA_TAB", "Cameras tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Cameras tab on the panel's screen: a view of the dashboard with the URL cameras, or "
-                  "one with nothing but cameras on it. Off: doorbell and camera pop-ups stay.")),
+            says=("Shows the Cameras tab on the panel's screen: the view of the dashboard with the URL "
+                  "cameras. Off: doorbell and camera pop-ups stay. For another page with cameras, use Hidden pages.")),
     # Only the tab. What the panel may see and do is SECURITY_ACCESS, in kiosk.env alone.
     _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
             says=("Shows the Security tab on the panel's screen, where Brilliant has an alarm, locks, or doorbells. "
