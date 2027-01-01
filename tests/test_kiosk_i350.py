@@ -14,7 +14,6 @@ import importlib
 import importlib.util
 import re
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -257,9 +256,7 @@ def _ui(
         "DRM_CLASS_DIR": str(tmp_path / "drm"),
         "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         "QMLSCENE": str(qmlscene),
-        "KIOSK_PYTHON": sys.executable,
-        "GST_PLUGIN_DIR": str(tmp_path / "no-plugins"),
-        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "KIOSK_PYTHON": "false",  # no corrected GStreamer plugins: see test_kiosk_gstreamer.py
         **extra,
     }
     out = _sh("", env, file=KIOSK / "ha-kiosk-ui.sh").splitlines()

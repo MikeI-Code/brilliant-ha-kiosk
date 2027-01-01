@@ -77,7 +77,7 @@ def corrected(data: bytes, fix: Fix) -> bytearray:
 def make_copy(original: Path, copy: Path, fix: Fix) -> None:
     """Write the corrected ``copy``, unless it is already there and whole."""
     data = corrected(original.read_bytes(), fix)
-    if copy.is_file() and _sha256(copy.read_bytes()) == fix.fixed:
+    if copy.is_file() and copy.read_bytes() == data:
         return
     copy.parent.mkdir(parents=True, exist_ok=True)
     new = copy.with_suffix(".new")  # not .so: GStreamer must never load a half-written one
