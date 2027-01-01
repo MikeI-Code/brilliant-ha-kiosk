@@ -286,6 +286,17 @@ sock.active = true;
 """
 
 
+def _reconnect() -> re.Match[str]:
+    """The timer that connects again: [1] is its interval, and [2] is what it does."""
+    timer = re.search(
+        r"Timer \{\s+id: reconnect\s+interval: (\d+)\s+onTriggered: \{(.+?)\n        \}\n",
+        HA_QML,
+        re.DOTALL,
+    )
+    assert timer
+    return timer
+
+
 def _attempts(
     qt_gives_up: int, signed_in: int = 0, restarts: tuple[int, ...] = (), down: int = 0
 ) -> Any:
@@ -297,12 +308,8 @@ def _attempts(
     limit = re.search(
         r"Timer \{ id: signIn; interval: (\d+); running: (.+?); onTriggered: (.+?) \}\n", HA_QML
     )
-    again = re.search(
-        r"Timer \{\s+id: reconnect\s+interval: (\d+)\s+onTriggered: \{(.+?)\n        \}\n",
-        HA_QML,
-        re.DOTALL,
-    )
-    assert limit and again
+    again = _reconnect()
+    assert limit
     return _panel(f"""
         const ha = {{ get connected() {{ return connected; }}, _timedOut: _timedOut }}, attempts = [];
         let now = 0, active = false, closed = true, started = 0, due = 0;
@@ -349,6 +356,28 @@ def test_a_proxy_that_answers_for_home_assistant_does_not_start_a_loop(signed_in
     """Three restarts: once Home Assistant is back, one connection is made, and it is left alone."""
     got = _attempts(qt_gives_up=0, signed_in=signed_in, restarts=(50, 130, 210), down=14)
     assert got == [[0, 55, 61, 67, 135, 141, 147, 215, 221, 227], True]
+
+
+def test_a_connection_made_after_http_errors_is_kept() -> None:
+    """A proxy answers 502 while Home Assistant restarts. Qt then reports the socket closed only when the
+    timer deactivates it, so the timer is already running again when the next attempt connects."""
+    again = _reconnect()
+    got = _panel(f"""
+        const stop = () => {{ due = 0; }}, attempts = [];
+        let now = 0, active = true, due = 0;
+        reconnect.restart = () => {{ due = now + {again[1]} / 1000; }};
+        Object.defineProperty(sock, "active", {{ get: () => active, set: (on) => {{
+          if (on === active) return;
+          active = on;
+          if (!on) return _connectionLost();
+          attempts.push(now);
+          if (now < 15) _connectionLost(); else connect();
+        }} }});
+        _connectionLost();
+        for (now = 1; now <= 60; now++) if (now === due) {{ {again[2]}
+        }}
+        return [attempts, connected];""")
+    assert got == [[5, 10, 15], True]
 
 
 def test_a_tap_without_a_reply_shows_waiting_and_then_disconnected() -> None:
