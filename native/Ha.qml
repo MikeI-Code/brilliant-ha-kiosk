@@ -473,5 +473,7 @@ Item {
     Timer { id: replyTimer; onTriggered: ha._noReply() }
     Timer { id: signIn; interval: 75000; running: sock.active && !ha.connected; onTriggered: ha._timedOut() }
     Timer { id: nextGroup; interval: 4000; onTriggered: ha._next() }
-    Timer { id: reconnect; interval: 5000; onTriggered: { sock.active = false; sock.active = true; } }
+    // Only while disconnected: after an HTTP error (502), "active = false" reports the socket closed, which
+    // starts this timer again. It would then close the connection that this attempt opens.
+    Timer { id: reconnect; interval: 5000; onTriggered: { if (!ha.connected) { sock.active = false; sock.active = true; } } }
 }

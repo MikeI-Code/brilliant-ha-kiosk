@@ -27,6 +27,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   it. In integration 0.5.13.
 
 ### Fixed
+- **A panel could close a working connection every 5 seconds after a Home Assistant restart**, until the kiosk was
+  restarted. It happened when a proxy in front of Home Assistant answered with an error such as 502 in the meantime.
+  The panel now leaves a connection that works alone.
 - **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now
   leaves by itself after about 10 minutes.
 - **A panel could show old states for many minutes after it lost Home Assistant.** If Home Assistant's computer lost power or the network failed, the panel did not detect it: there was no banner, and taps had no effect. The panel now checks the connection when a tap gets no reply, when the screen wakes, and after 1 minute without a message. It first shows **Waiting for Home Assistant to respond**, and if there is still no reply, it shows that it is disconnected and reconnects.

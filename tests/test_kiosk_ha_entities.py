@@ -326,6 +326,30 @@ def test_a_slow_sign_in_is_not_cut_off() -> None:
     assert _attempts(qt_gives_up=0, signed_in=70) == [[0], True]
 
 
+def test_a_connection_made_after_http_errors_is_kept() -> None:
+    """A proxy answers 502 while Home Assistant restarts. Qt then reports the socket closed only when the
+    timer deactivates it, so the timer is already running again when the next attempt connects."""
+    again = re.search(
+        r"Timer \{ id: reconnect; interval: (\d+); onTriggered: \{ (.+?) \} \}\n", HA_QML
+    )
+    assert again
+    got = _panel(f"""
+        const ha = {{ get connected() {{ return connected; }} }}, attempts = [];
+        let now = 0, active = true, due = 0;
+        reconnect.restart = () => {{ due = now + {again[1]} / 1000; }};
+        Object.defineProperty(sock, "active", {{ get: () => active, set: (on) => {{
+          if (on === active) return;
+          active = on;
+          if (!on) return _connectionLost();
+          attempts.push(now);
+          if (now < 15) _connectionLost(); else connect();
+        }} }});
+        _connectionLost();
+        for (now = 1; now <= 60; now++) if (now === due) {{ {again[2]} }}
+        return [attempts, connected];""")
+    assert got == [[5, 10, 15], True]
+
+
 def test_a_tap_without_a_reply_shows_waiting_and_then_disconnected() -> None:
     got = _panel(f"""{SECONDS} connect(); rest();
         callService("light", "toggle", null, "light.den");
