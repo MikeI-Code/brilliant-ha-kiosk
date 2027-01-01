@@ -253,7 +253,7 @@
   },
   "exceptions": {
     "dashboard_in_use": {
-      "message": "The dashboard {url} already has cards, so it was not changed. To start over, delete it under Settings > Dashboards and press the button again."
+      "message": "The dashboard {url} already has cards, so it was not changed. Do not delete it unless you want to start over: all panels that show it lose their screens, and it cannot be restored without a backup."
     },
     "dashboard_failed": {
       "message": "The dashboard could not be created here. These steps make it by hand: {help}"

@@ -2079,7 +2079,7 @@ class KioskMqtt:
             except Exception as e:
                 print(f"mqtt: gangbox_peripheral_{n}: {e}", flush=True)
         if time.time() >= self.next_diag:
-            self.next_diag = time.time() + int(self.env.get("DIAG_SECS", "60"))
+            self.next_diag = time.time() + int(whole(self.env.get("DIAG_SECS"), 60, 1, 86400))
             self._look_for_loads()
             self._poll_diagnostics()
 
@@ -2092,7 +2092,7 @@ class KioskMqtt:
         except Exception as e:  # noqa: BLE001 - a bus hiccup must not stop the poll loop
             moved = None
             print(f"mqtt: faceplate motion: {e}", flush=True)
-        clear_secs = int(self.env.get("MOTION_CLEAR_SECS", "60"))
+        clear_secs = int(whole(self.env.get("MOTION_CLEAR_SECS"), 60, 0, 86400))
         self.motion_until, detected = motion_window(moved, time.time(), self.motion_until, clear_secs)
         # Waking the screen is the bridge's job (watch_motion), so it works without MQTT (#28).
         self._pub("motion", "ON" if time.time() < self.motion_until else "OFF")

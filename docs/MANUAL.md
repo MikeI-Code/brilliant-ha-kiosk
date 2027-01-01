@@ -989,7 +989,7 @@ a second. The last layout is cached on each panel, so it boots with your screens
 | A view (tab at the top of the dashboard) | A tab in the bottom bar: the view's title and icon |
 | A view whose **URL** is `music` (or `sonos`) | The Music tab. Every media player on it, from any integration, becomes a speaker in the room picker. |
 | **Heading** card | Starts a titled section |
-| **Tile** card | A tile. Its kind follows the entity: light; switch/input_boolean/automation; fan/humidifier (speed or humidity bar); cover/valve (open, stop, close, position; garage doors and gates need two taps); lock (unlocking needs two taps); number/input_number (bar or -/+); select/input_select (option chips); scene/script/button (tap to run); climate; media player (only the buttons the player supports); sensor; binary sensor; camera. |
+| **Tile** card | A tile. Its kind follows the entity: light; switch/input_boolean/automation; fan/humidifier (speed or humidity bar); cover/valve (open, stop, close, position; garage doors and gates need two taps); lock (unlocking needs two taps); number/input_number (bar or -/+); select/input_select (up to four options as buttons, more as a list that opens with a tap); scene/script/button (tap to run); climate; media player (only the buttons the player supports); sensor; binary sensor; camera. |
 | Tile **width** (Layout → columns 12 / 6 / 4 / 3) | Full / half / third / quarter width |
 | **Weather forecast** card | The clock and weather header with the forecast. A temperature tile next to it becomes "Inside". |
 | **Media control** card | An always-visible player. A media *tile* only shows while something plays. |

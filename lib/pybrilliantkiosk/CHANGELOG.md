@@ -2,20 +2,6 @@
 
 ## Unreleased
 
-- `MESH_LIGHTS` is a known setting: whether a panel takes part in serving Brilliant's Smart Dimmers
-  and Smart Plugs.
-- `CAMERA_LOCKS`, `CAMERA_POPUP` and `CAMERA_POPUP_PAUSE` are known settings: Home Assistant locks on the
-  camera pop-up, and sensors that open it.
-- `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
-- `MUSIC_TAB`, `CAMERA_TAB`, and `CAPTURE_TAB` are accepted: `0` leaves that tab out on a panel, as `SECURITY_TAB=0` does.
-- `TAB_ORDER` and `HIDDEN_PAGES` are accepted: the order of a panel's tabs, and the dashboard pages it leaves out.
-- `START_TAB` is accepted: the tab that is open when a panel wakes.
-- Every key in the panel's `overrides.env` is now treated as a runtime override: `get_settings`
-  and `poll` show it, and `set_env` purges it when that key is set. Before, only the keys
-  listed in `OVERRIDE_KEYS` were, so a setting changed from Home Assistant over MQTT, such as
-  `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
-  wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
-- `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
 - `SCREENSAVER_BACKGROUND` is accepted: the screensaver background, `photos`, `color`, `moving_gradient`, `starfield`, `rain`, or `snow`.
 - `SCREENSAVER_PHOTOS` is accepted: which photos. It replaces `STOCK_ART`, which stays accepted and counts on
   the panel while `SCREENSAVER_PHOTOS` is not set.
@@ -26,6 +12,24 @@
 - `SCREENSAVER_CLOCK`, `SCREENSAVER_DATE`, `SCREENSAVER_SHADE`, and `SCREENSAVER_FOREGROUND` are accepted: whether the screensaver shows the clock and the date, what helps to read the widgets, and whether it shows any.
 - `SCREENSAVER_SHADE_GRADIENT_LEVEL`, `SCREENSAVER_SHADE_SHADOW_LEVEL`, `SCREENSAVER_TINT`, and `SCREENSAVER_TINT_COLOR` are accepted: how dark the gradient and the shadow are, and the level and color of a tint over the whole background.
 - `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_DATE_FORM`, `SCREENSAVER_WEATHER_POSITION`, and `SCREENSAVER_WEATHER_FORM` are accepted: where each widget of the screensaver stands, and how it looks.
+- `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
+- `MUSIC_TAB`, `CAMERA_TAB`, and `CAPTURE_TAB` are accepted: `0` leaves that tab out on a panel, as `SECURITY_TAB=0` does.
+- `TAB_ORDER` and `HIDDEN_PAGES` are accepted: the order of a panel's tabs, and the dashboard pages it leaves out.
+- `START_TAB` is accepted: the tab that is open when a panel wakes.
+
+## 0.1.12
+
+- `MESH_LIGHTS` is a known setting: whether a panel takes part in serving Brilliant's Smart Dimmers
+  and Smart Plugs.
+- `CAMERA_LOCKS`, `CAMERA_POPUP` and `CAMERA_POPUP_PAUSE` are known settings: Home Assistant locks on the
+  camera pop-up, and sensors that open it.
+- `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
+- Every key in the panel's `overrides.env` is now treated as a runtime override: `get_settings`
+  and `poll` show it, and `set_env` purges it when that key is set. Before, only the keys
+  listed in `OVERRIDE_KEYS` were, so a setting changed from Home Assistant over MQTT, such as
+  `TEXT_SCALE`, `TAB_LABELS` or `MOTION_ENDS_SCREENSAVER`, kept winning over the value `set_env`
+  wrote. `OVERRIDE_KEYS` is deprecated and no longer used.
+- `get_settings()` and `poll()` mask a secret that is set in `overrides.env` too.
 - `ALLOW_ANY_PHOTO_FOLDER` is accepted: lets Home Assistant choose a photo folder outside the one
   in `kiosk.env`.
 - `ALLOW_FIRMWARE_BLOCK` is accepted: lets Home Assistant block Brilliant's firmware updates.
@@ -33,7 +37,6 @@
 - `BLUETOOTH_SCAN_LESS` is a known setting: an i.MX6 panel listens for Bluetooth devices less.
 - `LOAD_POLL_SECS` is a known setting: seconds between fallback polls of the wired loads.
 - `BRILLIANT_LOCKS` is a known setting: `0` turns the check for Brilliant's lock integration off.
-- `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
 
 ## 0.1.11
 

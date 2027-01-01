@@ -17,6 +17,12 @@ Flickable {
 
     Connections { target: Panel; function onGoHome() { page.contentY = 0; } }
 
+    // Scrolls down just far enough to show all of a tile that has opened, but not past its top.
+    function showAll(tile) {
+        if (tile.item && tile.item.open)
+            contentY = Math.max(contentY, Math.min(tile.fromTop - Theme.gap, tile.fromTop + tile.height + Theme.gap - height));
+    }
+
     // Scroll hint: a soft fade at the bottom while there is more below.
     Rectangle {
         parent: page
@@ -85,6 +91,7 @@ Flickable {
                             height: item ? item.height : 0
                             visible: shown
                             onShownChanged: flow.recount()
+                            onHeightChanged: if (item && item.open) Qt.callLater(page.showAll, place)   // a list of options
                             Component.onCompleted: setSource(page.files[modelData.type] || "SensorTile.qml",
                                 { entity: modelData.entity || "", name: modelData.name || "", icon: modelData.icon || "", cfg: modelData, width: width })
                             onWidthChanged: if (item) item.width = width
