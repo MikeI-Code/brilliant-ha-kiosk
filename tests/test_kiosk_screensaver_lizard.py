@@ -122,11 +122,16 @@ def test_each_place_has_a_trip_and_everything_on_it_has_a_picture() -> None:
         assert len(one["stand"]) == 2
 
 
+def test_a_lizard_that_the_panel_cannot_draw_is_hidden() -> None:
+    """Qt paints everything purple when the graphics chip refuses a shader."""
+    assert "visible: status !== ShaderEffect.Error" in _native("SaverLizardTrip.qml")
+
+
 @needs_node
 def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> None:
     pictures, sets = _js(SCENES, "return [PICTURES, SETS];", None)
     folder = ROOT / "native" / "lizard"
-    assert sorted(pictures) == sorted(one.name for one in folder.iterdir())
+    assert sorted([*pictures, "coat"]) == sorted(one.name for one in folder.iterdir())
     for place in pictures:
         one = sets[place]
         shown = [one["ride"], *one["move"].values()]
@@ -138,6 +143,8 @@ def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> No
     asked = _js(SCENES, "return input.map(function (n) { return pictureOf('night', n); });", names)
     assert asked == ["lizard/night/van.png", "", "lizard/night/shade.png", "", ""]
     assert _js(SCENES, "return pictureOf('rainy', 'banjo');", None) == ""
+    coats = {f"{place}.png" for place in _js(WALK, "return Object.keys(MOODS);", None)}
+    assert {file.name for file in (folder / "coat").iterdir()} == {*coats, "shape.png"}
     script = (ROOT / "scripts" / "build-bundle.sh").read_text(encoding="utf-8")
     assert 'cp -r "$ROOT"/native/lizard "$B/ha-kiosk/native/"' in script
 

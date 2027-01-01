@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -431,7 +432,7 @@ function fresh() { ops = []; m = [1, 0, 0, 1, 0, 0]; stack = []; path = [];
 cactus = function (c, x, y, h, a, b, flower) { ops.push({ t: "cactus", x: x, y: y, h: h, flower: !!flower }); };
 shadow = function (c, x, y, w) { ops.push({ t: "shadow", x: x, y: y, w: w }); };
 var all = {}; for (var name in THINGS) { fresh(); var t = THINGS[name]; t[5](c); all[name] = { box: t.slice(0, 4), ops: ops }; }
-console.log(JSON.stringify({ things: all, sets: SETS }));
+console.log(JSON.stringify({ things: all, sets: SETS, light: LIGHT }));
 """
 # How a thing feels where it is not plain: how uneven, how much it shines, how round
 FEEL = {
@@ -564,10 +565,130 @@ def thing(name, one, place):
     return s
 
 
+def mix(a, b, t):
+    """Two colors, or two pictures of colors."""
+    t = np.asarray(t, float)[..., None]
+    return a * (1 - t) + b * t
+
+
+def width(part, way):
+    """Half the width of a part of the lizard along its way, as in the shader of SaverLizardTrip.qml."""
+    halfway = np.sqrt(np.clip(1 - (2 * way - 1) ** 2, 0, 1))
+    if part == "body":
+        s = -0.2 + 4.3 * way
+        return 0.5 + 9.3 * smooth(-0.1, 2.25, s) * smooth(-0.9, 1.6, s) + smooth(1.9, 2.5, s) - 3.3 * smooth(2.7, 3.8, s)
+    if part == "head":
+        back = np.minimum(0, (way - 0.36) / 0.36)
+        wide = np.where(way < 0.36, 9.4 * np.sqrt(np.clip(1 + back**3, 0, 1)), 9.4 - 4.7 * smooth(0.36, 0.84, way))
+        return wide * np.sqrt(np.clip((1 - way) * 7, 0, 1))
+    if part == "leg":
+        return 7.4 - 5.2 * smooth(0.05, 0.75, way)
+    if part == "arm":
+        return 4.0 - 2.0 * smooth(0.1, 0.7, way) + 1.5 * smooth(0.80, 0.93, way)
+    return {"foot": 2.5 - 0.6 * way, "jaw": 4.6 * halfway}[part]
+
+
+def scales(part, way, v, skin, band):
+    """The colors of a part, how much of it there is (gaps between the fingers), and where each spot looks to: across, along, to us."""
+    long, size = {"body": (90.3, 2.1), "head": (38, 1.7), "jaw": (33, 1.7), "leg": (28, 1.6), "arm": (28, 1.6), "foot": (17, 1.6)}[part]
+    qx, qy = way * long / size, np.arcsin(v * 0.98) * width(part, way) / size
+    qx = qx + 0.5 * (np.floor(qy) % 2)  # rows that are shifted against each other, each a little round
+    chance = np.sin(np.floor(qx) * 12.99 + np.floor(qy) * 78.23) * 437.6 % 1
+    qx, qy = qx % 1 - 0.5, qy % 1 - 0.5
+    pale, dark = skin * 0.34 + np.array([1.0, 0.93, 0.80]) * 0.66, skin * 0.275 + band * 0.45
+    c = mix(skin * 0.72, skin, smooth(-1.0, -0.2, v))
+    a = np.ones_like(v)
+    if part == "body":
+        s = -0.2 + 4.3 * way
+        c = mix(c, pale, smooth(0.25, 0.80, v) * smooth(0.2, 1.8, s))
+        wave = np.sin(s * 9.6 + 0.9 * np.sin(v * 3.0 + s * 4.0)) + 0.35 * np.sin(s * 23.0 + v * 5.0)  # bands, broken toward the neck
+        bands = smooth(0.15, 0.65, wave) * (1 - smooth(0.0, 0.55 + 0.4 * (1 - smooth(1.0, 2.0, s)), v))
+        c = mix(c, dark, bands * (0.90 - 0.35 * smooth(1.5, 3.2, s)))
+    elif part == "jaw":
+        c = mix(pale * 0.95, pale * 0.95, np.zeros_like(v))
+    elif part == "head":
+        c = mix(c, pale, smooth(0.30, 0.85, v))
+        stripe = smooth(0.22, 0.05, np.abs(v + 0.05 - 0.35 * (0.45 - way))) * (1 - smooth(0.34, 0.42, way))  # from the eye to the neck
+        c = mix(c, dark, 0.75 * stripe)
+        c = mix(c, dark, 0.35 * (chance > 0.72) * (1 - smooth(-0.1, 0.3, v)))
+    else:
+        c = mix(c, dark, 0.45 * (chance > 0.78) * (1 - smooth(0.55, 0.8, way)))
+        toes = {"foot": smooth(0.66, 0.72, way), "arm": smooth(0.90, 0.94, way)}.get(part, np.zeros_like(v))
+        gap = np.abs(v * 1.5 % 1 - 0.5) * 2
+        if part == "arm":
+            a = 1 - toes * smooth(0.62, 0.95, gap)
+        c = c * (1 - 0.30 * toes * smooth(0.65, 0.95, gap))[..., None]
+    c = c * ((1.07 - 0.42 * (qx * qx + qy * qy)) * (0.95 + 0.10 * chance))[..., None]
+    return c, a, np.stack([v + 0.34 * qy, 0.34 * qx, np.sqrt(1.02 - v * v)], -1)
+
+
+def eye(way, v, skin, band, wide_open, right):
+    """Lids, a golden iris, an upright pupil, and the light in it, which comes from the ``right`` (1) or the left (-1)."""
+    x = 2 * way - 1
+    y = v * np.sqrt(np.clip(1 - x * x, 0, 1))
+    r = np.hypot(x, y)
+    pale = skin * 0.34 + np.array([1.0, 0.93, 0.80]) * 0.66
+    lid = np.maximum(smooth(0.72, 0.80, r), smooth(0.74 * wide_open - 0.05, 0.74 * wide_open + 0.05, np.abs(y + 0.05)))
+    iris = mix(np.array([1.0, 0.80, 0.30]), np.array([0.62, 0.30, 0.06]), smooth(0.15, 0.75, r))
+    iris = iris * (0.9 + 0.16 * np.sin(np.arctan2(y, x) * 22))[..., None]
+    iris = mix(iris, np.array([0.03, 0.02, 0.03]), smooth(1.12, 0.90, np.hypot((x - 0.06) / 0.27, y / 0.58)))
+    iris = iris * (0.55 + 0.45 * smooth(-0.75, -0.15, y))[..., None]  # the upper lid shades it
+    c = mix(iris, mix(skin * 0.62, pale, 0.25 * smooth(0.8, 1.0, r)), lid)
+    if wide_open > 0.3:
+        c = mix(c, np.array([0.05, 0.03, 0.05]), 0.7 * smooth(0.10, 0.0, np.abs(r - 0.76)))
+    else:
+        c = mix(c, band * 0.6, smooth(0.09, 0.03, np.abs(y + 0.02)) * (r < 0.8))
+    spot = 1.1 * smooth(0.17, 0.10, np.hypot(x - 0.27 * right, y + 0.30)) + 0.25 * smooth(0.55, 0.0, np.hypot(x + 0.2, y - 0.35))
+    return c + ((1 - lid) * spot)[..., None], np.ones_like(v), np.stack([y, x, np.sqrt(np.clip(1 - r * r, 0.05, 1))], -1)
+
+
+def coat(place, mood):
+    """The lizard laid out flat: its colors at one place, and where each spot looks to."""
+    fine, side = 4, 512
+    source = (ROOT / "SaverLizardTrip.qml").read_text(encoding="utf-8")
+    number = r"(\d+\.0)(?: \+ 72\.0[^,]*)?"
+    rects = {}
+    for line in source.splitlines():
+        found, names = re.findall(rf"vec4\({number}, {number}, {number}, {number}\)", line), line.split("//")[-1].split(":")[0].split(",")
+        if "rect = " in line:
+            rects.update({name.strip(): [float(n) for n in one] for name, one in zip(names, found, strict=True)})
+    for frame in (1, 2, 3):
+        rects[f"eye{frame}"] = [rects["eye"][0] + 72 * frame, *rects["eye"][1:]]
+    skin, band = (np.array([int(mood[name][i : i + 2], 16) for i in (1, 3, 5)]) / 255 for name in ("skin", "band"))
+    right = 1 if mood["right"] else -1
+    out, known = np.zeros((side, side, 7)), np.zeros((side, side), bool)
+    for name, (left, long, middle, half) in rects.items():
+        x0, x1, y0, y1 = int(left), int(left + long), int(middle - half), int(middle + half)
+        way = np.broadcast_to(((np.arange((x1 - x0) * fine) + 0.5) / fine / long)[None], ((y1 - y0) * fine, (x1 - x0) * fine))
+        v = np.broadcast_to((((np.arange((y1 - y0) * fine) + 0.5) / fine - half) / half)[:, None], way.shape)
+        if name == "dark":
+            c, a, n = mix(band * 0.55, band * 0.55, np.zeros_like(v)), np.ones_like(v), np.stack([v, 0 * v, np.sqrt(1.02 - v * v)], -1)
+        elif name.startswith("eye"):
+            c, a, n = eye(way, v, skin, band, 1 - int(name[3:] or 0) / 3, right)
+        else:
+            c, a, n = scales(name, way, v, skin, band)
+        n = n / np.linalg.norm(n, axis=-1, keepdims=True)
+        whole = np.concatenate([np.clip(c, 0, 1), a[..., None], n * 0.5 + 0.5], -1)
+        out[y0:y1, x0:x1] = whole.reshape(y1 - y0, fine, x1 - x0, fine, 7).mean((1, 3))
+        known[y0:y1, x0:x1] = True
+    near = nd.distance_transform_edt(~known, return_distances=False, return_indices=True)
+    out = (out[near[0], near[1]] * 255 + 0.5).astype(np.uint8)  # no gaps: from far away, neighbors run into each other
+    return Image.fromarray(out[..., :4], "RGBA"), Image.fromarray(out[..., 4:], "RGB")
+
+
 def main():
     source = (ROOT / "LizardScenes.js").read_text(encoding="utf-8") + RECORD
     told = json.loads(subprocess.run(["node", "-"], input=source, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     only = [name for name in sys.argv[1:] if name not in PLACES]
+    if not only or "coat" in only:
+        walk = (ROOT / "LizardWalk.js").read_text(encoding="utf-8").replace(".pragma library", "")
+        moods = json.loads(subprocess.run(["node", "-"], input=walk + "\nconsole.log(JSON.stringify(MOODS));", capture_output=True, text=True, check=True).stdout)
+        (ROOT / "lizard" / "coat").mkdir(parents=True, exist_ok=True)
+        for place, mood in moods.items():
+            mood["right"] = told["light"][place][0][0] > 0
+            colors, shape = coat(place, mood)
+            colors.save(ROOT / "lizard" / "coat" / f"{place}.png", optimize=True)
+        shape.save(ROOT / "lizard" / "coat" / "shape.png", optimize=True)
     for place in [name for name in sys.argv[1:] if name in PLACES] or PLACES:
         to = ROOT / "lizard" / place
         for name, s in land(place) if not only else ():
