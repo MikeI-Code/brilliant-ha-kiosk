@@ -121,7 +121,7 @@ Bundle layout (`scripts/build-bundle.sh`):
 | `ha-kiosk-setup` | The on-panel tool (also at `ha-kiosk/ha-kiosk-setup`) |
 | `install-local.sh` | The file installer the tool drives |
 | `VERSION`, `MANIFEST.sha256` | Version string; `sha256sum` of every other file |
-| `ha-kiosk/` | `native/` (QML, fonts, `sky/`, `layout.example.json`), `kiosk.qml`, `ha-kiosk-*.py`, `ha-kiosk-*.sh`, `brilliant_bus.py`, `inject_touch.py` |
+| `ha-kiosk/` | `native/` (QML, fonts, `sky/`, `lizard/`, `layout.example.json`), `kiosk.qml`, `ha-kiosk-*.py`, `ha-kiosk-*.sh`, `brilliant_bus.py`, `inject_touch.py` |
 | `systemd/` | Units, `ha-kiosk-tmpfiles.conf`, `message_bus-ha-kiosk.conf` |
 | `kiosk.env.example`, `LICENSE`, `NOTICE` | |
 

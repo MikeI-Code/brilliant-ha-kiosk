@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ from tests.test_kiosk_dashboard_buttons import _run
 from tests.test_kiosk_ha_settings import needs_node
 from tests.test_kiosk_screensaver_color import _native
 
+ROOT = Path(__file__).resolve().parent.parent
 SCENES, WALK, TRIP = "LizardScenes.js", "LizardWalk.js", "LizardTrip.js"
 # Home Assistant's weather conditions: the place by day, and at night
 PLACES = {
@@ -118,6 +120,22 @@ def test_each_place_has_a_trip_and_everything_on_it_has_a_picture() -> None:
         shown += [line[0] for line in one["stand"] + one.get("lie", []) if line[0]]
         assert set(shown) <= set(things), place
         assert len(one["stand"]) == 2
+
+
+@needs_node
+def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> None:
+    pictures, sets = _js(SCENES, "return [PICTURES, SETS];", None)
+    folder = ROOT / "native" / "lizard"
+    assert sorted(pictures) == sorted(one.name for one in folder.iterdir())
+    for place in pictures:
+        one = sets[place]
+        shown = [one["ride"], *one["move"].values()]
+        shown += [line[0] for line in one["stand"] + one.get("lie", []) if line[0]]
+        land = [f"{strip}-{part}" for strip in ("far", "mid", "near") for part in (0, 1)]
+        wanted = {f"{name}.png" for name in [*shown, *land, "shade", "cloud"]} | {"sky.jpg"}
+        assert {file.name for file in (folder / place).iterdir()} == wanted, place
+    script = (ROOT / "scripts" / "build-bundle.sh").read_text(encoding="utf-8")
+    assert 'cp -r "$ROOT"/native/lizard "$B/ha-kiosk/native/"' in script
 
 
 @needs_node

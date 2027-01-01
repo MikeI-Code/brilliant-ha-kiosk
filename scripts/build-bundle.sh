@@ -15,6 +15,7 @@ cp "$ROOT"/native/*.qml "$ROOT"/native/*.js "$ROOT"/native/icons.json "$ROOT"/na
    "$ROOT"/native/layout.example.json "$B/ha-kiosk/native/"
 cp "$ROOT"/native/fonts/*.ttf "$B/ha-kiosk/native/fonts/"
 mkdir -p "$B/ha-kiosk/native/sky" && cp "$ROOT"/native/sky/*.png "$B/ha-kiosk/native/sky/"
+cp -r "$ROOT"/native/lizard "$B/ha-kiosk/native/"
 cp "$ROOT"/kiosk/kiosk.qml "$ROOT"/kiosk/ha-kiosk-*.sh "$ROOT"/kiosk/ha-kiosk-*.py "$B/ha-kiosk/"
 cp "$ROOT"/kiosk/slider_worker.py "$ROOT"/kiosk/slider_output.py "$ROOT"/kiosk/slider_overlay.py "$ROOT"/kiosk/strips.py "$B/ha-kiosk/"
 cp "$ROOT"/tools/brilliant_bus.py "$ROOT"/tools/inject_touch.py "$B/ha-kiosk/"
