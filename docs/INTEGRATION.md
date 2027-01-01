@@ -374,6 +374,15 @@ installed tool so a newer bundle can add keys):
 ```
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
+SCREENSAVER_BACKGROUND SCREENSAVER_PHOTOS SCREENSAVER_COLOR
+SCREENSAVER_GRADIENT_LOOK SCREENSAVER_GRADIENT_COLOR SCREENSAVER_GRADIENT_SPEED SCREENSAVER_GRADIENT_RATE
+SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENSAVER_STARS_COLOR SCREENSAVER_STARS_RATE
+SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
+SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
+SCREENSAVER_SHADE_GRADIENT_LEVEL SCREENSAVER_SHADE_SHADOW_LEVEL SCREENSAVER_TINT SCREENSAVER_TINT_COLOR
+SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
+SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
+SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
@@ -469,6 +478,7 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
+| `select/screensaver_background`, `select/screensaver_photos`, `text/screensaver_color`, `select/screensaver_gradient_look`, `text/screensaver_gradient_color`, `number/screensaver_gradient_speed`, `select/screensaver_gradient_rate`, `select/screensaver_stars_trails`, `select/screensaver_stars_speed`, `select/screensaver_stars_count`, `text/screensaver_stars_color`, `select/screensaver_stars_rate`, `select/screensaver_rain_speed`, `select/screensaver_rain_wind`, `select/screensaver_rain_count`, `text/screensaver_rain_color`, `select/screensaver_rain_rate`, `select/screensaver_snow_speed`, `select/screensaver_snow_wind`, `select/screensaver_snow_count`, `text/screensaver_snow_color`, `select/screensaver_snow_rate` (config) | kiosk | same name | `<key>/set`, see 0.12 |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
 | `select/firmware_update_block` "Firmware updates (experimental)" (config; only on panels whose `hardware_peripheral` has `software_update_enabled`) | kiosk | same name: `allowed`, `lighter block` (Brilliant's updater, `update_manager.service`, does not run), or `stronger block` (it is disabled too). Read after each discovery and command, and when the bridge applied the block again (until there is a clear answer: every `DIAG_SECS`; while the panel has not started the updater yet, the state stays what it was); a change made outside the kiosk shows at the next of these. `<key>/attributes` JSON `{explanation, needs_permission}`: `ALLOW_FIRMWARE_BLOCK` while `kiosk.env` does not have it, else empty | `<key>/set` one of the options, not retained. Writes `software_update_enabled`, and enables or disables the service. Where Brilliant's software refuses that or does not follow (it is not ready until up to two minutes after a restart), the service is started or stopped directly. The block is kept in `/var/lib/ha-kiosk/firmware-updates-off` (as `lighter` or `stronger`), not in `overrides.env`, and the bridge applies it again after a restart. Refused with `not_allowed_on_this_panel`, `not_an_option`, `no_updater`, or `updater_did_not_follow` |
@@ -602,7 +612,43 @@ hand-written until they became its first lines, and these:
 | `photo_level` | number | `PHOTO_LEVEL` | 1-15 | restart `ha-kiosk-display` |
 | `min_level` | number | `MIN_LEVEL` | 1-15, written no higher than the current `DAY_LEVEL` | nothing (`ha-kiosk-ambient.py` reads both files every `AMBIENT_SECS`) |
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
-| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
+| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_weather_position` | select | `SCREENSAVER_WEATHER_POSITION` | `top`/`bottom`, `outer`/`middle`/`inner` (the row, outer is at the edge), and `left`/`center`/`right`, joined by `_`, such as `bottom_outer_right`, which anything else in the files shows as | nothing (as `screensaver_color`) |
+| `screensaver_weather_form` | select | `SCREENSAVER_WEATHER_FORM` | `large`, `small`, `text`, `hours`, or `days`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
+| `screensaver_clock` | switch | `SCREENSAVER_CLOCK` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_clock_position` | select | `SCREENSAVER_CLOCK_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_clock_form` | select | `SCREENSAVER_CLOCK_FORM` | `large`, `small`, `giant`, `stacked`, `analog`, or `tiny`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
+| `screensaver_date` | switch | `SCREENSAVER_DATE` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_date_position` | select | `SCREENSAVER_DATE_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_date_form` | select | `SCREENSAVER_DATE_FORM` | `long`, `short`, `weekday`, `tiny_mdy`, or `tiny_dmy`; anything else in the files shows as `long` | nothing (as `screensaver_color`) |
+| `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
+| `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
+| `screensaver_shade_gradient_level` | number | `SCREENSAVER_SHADE_GRADIENT_LEVEL` | 0-100, 60 unless set | nothing (as `screensaver_color`) |
+| `screensaver_shade_shadow_level` | number | `SCREENSAVER_SHADE_SHADOW_LEVEL` | 0-100, 85 unless set | nothing (as `screensaver_color`) |
+| `screensaver_tint` | number | `SCREENSAVER_TINT` | 0-100, 0 unless set: no tint | nothing (as `screensaver_color`) |
+| `screensaver_tint_color` | text | `SCREENSAVER_TINT_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
+| `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
+| `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
+| `screensaver_gradient_look` | select | `SCREENSAVER_GRADIENT_LOOK` | `bands`/`waves`/`areas`; anything else in the files shows as `waves` | nothing (as `screensaver_color`) |
+| `screensaver_gradient_color` | text | `SCREENSAVER_GRADIENT_COLOR` | as `screensaver_color`, but not a single color; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_gradient_speed` | number | `SCREENSAVER_GRADIENT_SPEED` | 1-6 | nothing (as `screensaver_color`) |
+| `screensaver_gradient_rate` | select | `SCREENSAVER_GRADIENT_RATE` | `10`/`15`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_stars_trails` | select | `SCREENSAVER_STARS_TRAILS` | `off`/`short`/`medium`/`long`; anything else in the files shows as `off` | nothing (as `screensaver_color`) |
+| `screensaver_stars_speed` | select | `SCREENSAVER_STARS_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_count` | select | `SCREENSAVER_STARS_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_color` | text | `SCREENSAVER_STARS_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_rain_speed` | select | `SCREENSAVER_RAIN_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_wind` | select | `SCREENSAVER_RAIN_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_rain_count` | select | `SCREENSAVER_RAIN_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_color` | text | `SCREENSAVER_RAIN_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_rain_rate` | select | `SCREENSAVER_RAIN_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_snow_speed` | select | `SCREENSAVER_SNOW_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_wind` | select | `SCREENSAVER_SNOW_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_snow_count` | select | `SCREENSAVER_SNOW_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_color` | text | `SCREENSAVER_SNOW_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_snow_rate` | select | `SCREENSAVER_SNOW_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `music_tab`, `camera_tab`, `security_tab` | switch | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB` | `ON`/`OFF`; `OFF` = no such tab. `security_tab` cannot bring back a tab that `SECURITY_ACCESS=off` hides | nothing (`main.qml` reads both files when the settings file is written) |
 | `capture_tab` | switch | `CAPTURE_TAB` | `ON`/`OFF`; `OFF` = no Capture tab, and `record` on `capture/command` is refused with a `capture_error` | `ha-kiosk-capture.service`; the tab as above |

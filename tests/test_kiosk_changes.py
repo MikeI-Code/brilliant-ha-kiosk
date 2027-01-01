@@ -1083,10 +1083,13 @@ def test_the_clocks_tick_at_the_full_minute() -> None:
     assert (
         "onRunningChanged: if (running) set()" in minute
     )  # a screensaver that opens shows the time of now
-    for name, running in (("Hero.qml", "true"), ("Screensaver.qml", "ss.active")):
+    for name, running, now in (
+        ("Hero.qml", "true", "property date now: minute.now"),
+        ("SaverForeground.qml", "front.active", "return minute.now;"),
+    ):
         text = (NATIVE / name).read_text(encoding="utf-8")
         assert f"Minute {{ id: minute; running: {running} }}" in text
-        assert "property date now: minute.now" in text
+        assert now in text
         assert "interval: 1000" not in text
 
 

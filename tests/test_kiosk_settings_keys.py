@@ -28,12 +28,14 @@ def _documented_keys() -> set[str]:
 
 
 def _qml_file_keys() -> set[str]:
-    """Keys the QML UI parses straight out of kiosk.env with a regex."""
+    """Keys the QML UI reads: with a regex of its own, or with Ha.settings()."""
     keys: set[str] = set()
     for qml in (ROOT / "native").glob("*.qml"):
         # e.g.  /^\s*WEATHER_FX\s*=\s*"?(off|sky|full)/mi.exec(Ha.readFile(".../kiosk.env"))
         pattern = re.escape("^\\s*") + r"([A-Z][A-Z0-9_]+)" + re.escape("\\s*=")
-        keys |= set(re.findall(pattern, qml.read_text(encoding="utf-8")))
+        text = qml.read_text(encoding="utf-8")
+        keys |= set(re.findall(pattern, text))
+        keys |= set(re.findall(r'\b(?:get|on|setting)\("([A-Z][A-Z0-9_]+)"\)', text))
     return keys
 
 
@@ -53,5 +55,5 @@ def test_documented_settings_are_allowed() -> None:
 
 def test_settings_read_by_the_ui_are_allowed() -> None:
     found = _qml_file_keys()
-    assert "WEATHER_FX" in found  # the scan itself works
+    assert {"WEATHER_FX", "SCREENSAVER_BACKGROUND"} <= found  # the scan itself works
     assert found - _setup_keys() == set()
