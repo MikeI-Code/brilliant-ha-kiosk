@@ -278,7 +278,8 @@ so they have no effect with the kiosk installed.
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
 | **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: each shows that tab on the panel's screen while it is on (section 4, *Choosing which tabs are shown*). **Capture tab** also restarts the capture service |
-| **Tab order**, **Start tab**, **Hidden pages** | `TAB_ORDER`, `START_TAB`, and `HIDDEN_PAGES`: the order of this panel's tabs, the one that is open when it wakes, and the dashboard pages it leaves out (section 4, *Choosing which tabs are shown* and *The order of the tabs*) |
+| A tab for each other page, such as **Garden tab** | `HIDDEN_PAGES`: each page of the dashboard has a switch, and is on the panel's screen while it is on (section 4, *Choosing which tabs are shown*) |
+| **Start tab** | `START_TAB`: the tab that is open when the panel wakes, chosen from a list of all tabs (section 4, *The order of the tabs*) |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
@@ -1007,22 +1008,26 @@ behind a Universal Devices eisy/Polisy/ISY hub appear as normal entities once Ho
 
 ### Choosing which tabs are shown
 
-All panels build their tabs from the same dashboard, and each panel can choose which of them it shows. Four
-tabs have a switch of their own on the panel's Home Assistant device, and a setting in the panel's own `kiosk.env`.
-On means that the tab is shown, and all four are on by default.
+All panels build their tabs from the same dashboard, and each panel can choose which of them it shows. Every
+tab has a switch on the panel's Home Assistant device. On means that the tab is shown, and all are on by default.
+These four also have a setting of their own in the panel's `kiosk.env`:
 
 | Switch | In `kiosk.env` | What it shows, and what stays when it is off |
 |---|---|---|
 | **Music tab** | `MUSIC_TAB` | The view with the URL `music` or `sonos`. Off: media tiles on other tabs stay |
-| **Cameras tab** | `CAMERA_TAB` | The view with the URL `cameras` or `camera`. Off: other pages with cameras (**Hidden pages** is for those), camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
+| **Cameras tab** | `CAMERA_TAB` | The view with the URL `cameras` or `camera`. Off: other pages with cameras, camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
 | **Security tab** | `SECURITY_TAB` | The Security tab, and with it arming, disarming, and the locks there. Off: the status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
 | **Capture tab** | `CAPTURE_TAB` | The Capture tab. Off: the panel records nothing. A recording that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
 
 In `kiosk.env`, `1` shows the tab and `0` does not, such as `MUSIC_TAB=0`.
 
-Every other page of the dashboard is shown, also one that you add later. To leave one out on this panel, name
-it in **Hidden pages** (`HIDDEN_PAGES=garden,office`).
-How a page is named is in *The order of the tabs* below.
+Every other page of the dashboard has a switch with its title, such as **Garden tab**. When you save the dashboard,
+a new page gets its switch by itself, and the switch of a page you deleted goes away. A page with a new title
+keeps its switch. One with a new URL counts as a new page, so it is shown until you turn it off again.
+
+In `kiosk.env`, these pages are in one setting, with the names of those that are not shown:
+`HIDDEN_PAGES=garden,office`. How a page is named is in *The order of the tabs* below. A panel with a `layout.json`
+instead of a dashboard has only this setting, and no switches for its pages.
 
 The screen follows at once, without a restart, and the page of a tab that is not shown is not
 loaded. If the tab that is open is turned off, the start tab opens (the first one, unless you chose another); any
@@ -1037,8 +1042,7 @@ turn a tab back on, also one that is off in `kiosk.env`. To keep people from arm
 ### The order of the tabs
 
 Without a setting, the pages come in the dashboard's order, then Security, then Capture. To give a
-panel its own order, list the tabs in **Tab order** on the panel's Home Assistant device, or in its
-`kiosk.env`:
+panel its own order, list the tabs in its `kiosk.env`:
 
 ```bash
 TAB_ORDER=home,music,security,lights
@@ -1052,8 +1056,8 @@ TAB_ORDER=home,music,security,lights
   end, until you list it.
 - A name that no tab has is ignored.
 - The first tab is the one that opens after the screensaver or the night, and after two minutes without a
-  touch. To open another one then, name it in **Start tab** (`START_TAB=security`). It keeps its place in the
-  bar. Where there is no such tab, the first one opens.
+  touch. To open another one then, choose it in **Start tab** on the panel's Home Assistant device, or name it in
+  `kiosk.env` (`START_TAB=security`). It keeps its place in the bar. Where there is no such tab, the first one opens.
 - While a camera is open, the panel does not go back. Close the camera, and you are on the tab you came from.
   If the camera closes by itself during the screensaver or the night, the start tab opens.
 
@@ -1340,9 +1344,9 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, or when there are too many tabs for the names to fit, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
 | `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Choosing which tabs are shown*). Also the panel's **Music tab** and **Cameras tab** switches |
-| `TAB_ORDER` | empty | The order of the tabs on this panel, such as `home,music,security,lights`; tabs that are not listed come last, and empty is the dashboard's order (section 4, *The order of the tabs*). Also the panel's **Tab order** text |
-| `START_TAB` | empty | The tab that is open when the panel wakes, and after two minutes without a touch, such as `security`; empty is the first tab (section 4, *The order of the tabs*). Also the panel's **Start tab** text |
-| `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Choosing which tabs are shown*). Also the panel's **Hidden pages** text |
+| `TAB_ORDER` | empty | The order of the tabs on this panel, such as `home,music,security,lights`; tabs that are not listed come last, and empty is the dashboard's order (section 4, *The order of the tabs*) |
+| `START_TAB` | empty | The tab that is open when the panel wakes, and after two minutes without a touch, such as `security`; empty is the first tab (section 4, *The order of the tabs*). Also the panel's **Start tab** select |
+| `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Choosing which tabs are shown*). Also a switch for each page, such as **Garden tab** |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |

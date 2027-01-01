@@ -141,6 +141,7 @@ function tabNames(list) { return String(list || "").split(",").map(tabName).filt
 var OWN_TABS = ["security", "capture"];
 
 // Gives every page its name, as page.tab: the end of the view's URL, or its title where it has none.
+// The MQTT service reads the names in the layout that main.qml keeps, for a switch for each page.
 // Two pages never have the same one: the second is lights-2. The names of OWN_TABS are taken.
 function nameTabs(pages) {
     var taken = OWN_TABS.slice();
@@ -218,5 +219,6 @@ function convert(config, nameOf) {
         });
         layout.pages.push(page);
     });
+    nameTabs(layout.pages);
     return layout;
 }

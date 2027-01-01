@@ -153,6 +153,10 @@ def _sample(s: Any) -> list[tuple[str, str]]:
         middle = (s.low + s.high) // 2
         return [(str(s.low), str(s.low)), (f"{middle}.0", str(middle)), (str(s.high), str(s.high))]
     if s.kind == "select":
+        if (
+            s.reader == "tab"
+        ):  # the first option is no tab's name: it is the setting with nothing in it
+            return [(option, option) for option in s.options[1:]] + [(s.options[0], "")]
         return [(option, option) for option in s.options]
     if s.kind == "text":
         return {
@@ -160,9 +164,6 @@ def _sample(s: Any) -> list[tuple[str, str]]:
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
             "night_entity": [("switch.sleep_mode_2", "switch.sleep_mode_2"), ("", "")],
             "light_sensor": [("sensor.hall_illuminance", "sensor.hall_illuminance"), ("", "")],
-            "tab_order": [("home, Küche & Bad,security", "home, Küche & Bad,security"), ("", "")],
-            "start_tab": [("Küche & Bad", "Küche & Bad"), ("", "")],
-            "hidden_pages": [("garden", "garden"), ("", "")],
             "ha_photo_folder": [
                 ("Kitchen", "Kitchen"),
                 ("Rooms/Bobs", "Rooms/Bobs"),
@@ -237,9 +238,7 @@ UNSET = {
     "camera_tab": "ON",
     "security_tab": "ON",
     "capture_tab": "ON",
-    "tab_order": "",
-    "start_tab": "",
-    "hidden_pages": "",
+    "start_tab": "first_tab",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
     "dim_level": "4",
@@ -315,9 +314,7 @@ RUNS = {
     "camera_tab": [],
     "security_tab": [],
     "capture_tab": off("capture"),  # KIOSK_CAPTURE is not on
-    "tab_order": [],
     "start_tab": [],
-    "hidden_pages": [],
     "idle_dim_secs": DISPLAY,
     "night_wake_secs": DISPLAY,
     "dim_level": DISPLAY,
@@ -603,13 +600,11 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
     now[0] += 1
     assert sorted(said()) == [
         "ha_photo_folder",
-        "hidden_pages",
         "light_sensor",
         "night_entity",
         "slider_feed_1",
         "slider_target_1",
-        "start_tab",
-        "tab_order",
+        "start_tab",  # its options may have changed with the discovery
     ]
     now[0] += 60
     assert said() == []  # once

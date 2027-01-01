@@ -166,6 +166,10 @@ def test_the_kernels_word_of_a_written_file_becomes_its_kind(
     ]
     assert watch.kinds(watch.events(data)) == {"display", "settings"}
     assert watch.kinds(watch.events(_event(3, watch.MOVED_TO, "kiosk.env"))) == {"settings"}
+    # The dashboard as the screen read it: its pages are settings too (KioskMqtt._look_for_pages).
+    assert watch.kinds(watch.events(_event(2, watch.CLOSE_WRITE, "layout-cache.json"))) == {
+        "settings"
+    }
     assert watch.kinds(watch.events(_event(1, watch.MOVED_TO, "levels"))) == {"display"}
     assert watch.kinds(watch.events(_event(1, watch.CLOSE_WRITE, "page"))) == {"display"}
 
