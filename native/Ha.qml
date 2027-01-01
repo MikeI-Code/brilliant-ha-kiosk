@@ -473,5 +473,13 @@ Item {
     Timer { id: replyTimer; onTriggered: ha._noReply() }
     Timer { id: signIn; interval: 75000; running: sock.active && !ha.connected; onTriggered: ha._timedOut() }
     Timer { id: nextGroup; interval: 4000; onTriggered: ha._next() }
-    Timer { id: reconnect; interval: 5000; onTriggered: { sock.active = false; sock.active = true; } }
+    Timer {
+        id: reconnect
+        interval: 5000
+        onTriggered: {
+            sock.active = false;   // after an error it is closed only now, and that starts this timer again
+            stop();                // or it would close the new connection in 5 s, and so on
+            sock.active = true;
+        }
+    }
 }

@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests.test_kiosk_hardening import _functions, _node
 
 NATIVE = Path(__file__).resolve().parent.parent / "native"
@@ -284,28 +286,44 @@ sock.active = true;
 """
 
 
-def _attempts(qt_gives_up: int, signed_in: int = 0) -> Any:
+def _attempts(
+    qt_gives_up: int, signed_in: int = 0, restarts: tuple[int, ...] = (), down: int = 0
+) -> Any:
     """The seconds at which the UI starts to connect, in 5 minutes. Home Assistant never replies, or its
-    ``auth_ok`` arrives ``signed_in`` seconds into an attempt. Qt reports an error after ``qt_gives_up``."""
+    ``auth_ok`` arrives ``signed_in`` seconds into an attempt. Qt reports an error after ``qt_gives_up``.
+    At each of the ``restarts`` Home Assistant closes the connection, and for ``down`` seconds a proxy
+    answers every attempt with an error. After an error, Qt reports "closed" only once the socket is
+    switched off, while ``active = false`` is still being carried out."""
     limit = re.search(
         r"Timer \{ id: signIn; interval: (\d+); running: (.+?); onTriggered: (.+?) \}\n", HA_QML
     )
     again = re.search(
-        r"Timer \{ id: reconnect; interval: (\d+); onTriggered: \{ (.+?) \} \}\n", HA_QML
+        r"Timer \{\s+id: reconnect\s+interval: (\d+)\s+onTriggered: \{(.+?)\n        \}\n",
+        HA_QML,
+        re.DOTALL,
     )
     assert limit and again
     return _panel(f"""
         const ha = {{ get connected() {{ return connected; }}, _timedOut: _timedOut }}, attempts = [];
-        let now = 0, active = false, started = 0, due = 0;
+        let now = 0, active = false, closed = true, started = 0, due = 0;
         Object.defineProperty(sock, "active", {{ get: () => active, set: (on) => {{
-          if (on && !active) {{ attempts.push(now); started = now; }}
+          if (on && !active) {{ attempts.push(now); started = now; closed = false; }}
           active = on;
+          if (!on && !closed) {{ closed = true; _connectionLost(); }}
         }} }});
         reconnect.restart = () => {{ due = now + {again[1]} / 1000; }};
+        const stop = () => {{ due = 0; }}, restarts = {list(restarts)};
+        const again = () => {{ {again[2]}
+        }};
         sock.active = true;
         for (now = 1; now <= 300; now++) {{
-          if (now === due) {{ {again[2]} }}
+          if (now === due) again();
           const age = now - started;
+          if (restarts.includes(now)) {{ closed = true; _connectionLost(); }}
+          if (restarts.some((r) => now > r && now < r + {down})) {{
+            if (active && !closed && age === 1) _connectionLost();
+            continue;
+          }}
           if (active && !connected && age && age === {signed_in}) connect();
           if (active && !connected && age && age === {qt_gives_up}) _connectionLost();
           if ({limit[2]} && age === {limit[1]} / 1000) {limit[3]};
@@ -324,6 +342,13 @@ def test_the_time_limit_does_not_end_an_attempt_that_qt_ends_itself() -> None:
 
 def test_a_slow_sign_in_is_not_cut_off() -> None:
     assert _attempts(qt_gives_up=0, signed_in=70) == [[0], True]
+
+
+@pytest.mark.parametrize("signed_in", [1, 4, 12])
+def test_a_proxy_that_answers_for_home_assistant_does_not_start_a_loop(signed_in: int) -> None:
+    """Three restarts: once Home Assistant is back, one connection is made, and it is left alone."""
+    got = _attempts(qt_gives_up=0, signed_in=signed_in, restarts=(50, 130, 210), down=14)
+    assert got == [[0, 55, 61, 67, 135, 141, 147, 215, 221, 227], True]
 
 
 def test_a_tap_without_a_reply_shows_waiting_and_then_disconnected() -> None:
