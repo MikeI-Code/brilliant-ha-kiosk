@@ -58,6 +58,7 @@ def _with_mesh(mod: types.ModuleType, tmp_path: Path, env: dict[str, str] | None
     mod.MESH_ADDED = str(tmp_path / "var" / "mesh-added")
     k = _kiosk_mqtt(mod, tmp_path, env or {})
     k.control = Mesh({"gangbox_peripheral_0": DIMMER})
+    k.mesh_connected = float("-inf")  # long ago, also on a computer that has just started
     return k
 
 
@@ -103,6 +104,53 @@ def _later(k: Any, seconds: float = 0) -> None:
     k.mesh_left_since -= seconds
     k.mesh_wait = 0.0
     k._poll_mesh()
+
+
+class TwoPanels:
+    """Two panels of one home, on one broker and one mesh. Their clock goes on by a second a look."""
+
+    def __init__(
+        self, mod: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *added: str
+    ) -> None:
+        self.now = 1000.0
+        self.kept: dict[str, str] = {}  # what the broker keeps
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: self.now))
+        self.first, self.second = self.panels = [_with_mesh(mod, tmp_path) for _ in range(2)]
+        self.second.control.switches = self.first.control.switches
+        for k, node in zip(self.panels, (FIRST, "brilliant_zzzzzzzzzzzz"), strict=True):
+            k.node, k.base = node, f"{ROOT}/{node}"
+            k.c = SimpleNamespace(publish=self.publish)
+        for k in self.panels:
+            self.publish(f"{k.base}/availability", "online", retain=True)
+        for i in added:
+            self.publish(f"{ROOT}/mesh/{i}/added", "ON", retain=True)
+        self.looks(3)
+
+    def publish(self, topic: str, payload: str, *, retain: bool) -> None:
+        assert retain
+        self.kept[topic] = payload
+        if topic.startswith(f"{ROOT}/"):
+            for k in self.panels:
+                k._mesh_message(topic, payload, False)
+
+    def available(self, topic: str) -> bool | None:
+        """As Home Assistant sees the entity of that discovery topic; None: it has none."""
+        config = self.kept.get(topic)
+        if not config:
+            return None
+        return all(
+            self.kept.get(a["topic"]) == "online" for a in json.loads(config)["availability"]
+        )
+
+    def looks(self, seconds: int) -> list[bool | None]:
+        """So many seconds go by: whether the light was available after each."""
+        seen = []
+        for _ in range(seconds):
+            self.now += 1
+            for k in self.panels:
+                k._poll_mesh()
+            seen.append(self.available(LIGHT.format(RECESSED)))
+        return seen
 
 
 def test_the_first_by_name_of_those_connected_serves_them(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
@@ -497,6 +545,57 @@ def test_stepping_back_leaves_the_devices_available_when_another_panel_is_there(
     k.control.broken = True
     _steps_back(k, mqtt_mod)
     assert _said(k) == {f"{ROOT}/mesh/offers/{k.node}": ""}
+
+
+def test_with_two_panels_the_last_one_removed_is_unavailable_at_once_and_goes_later(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The serving panel leaves them to the other one, which finds none either: then no panel
+    serves them, and the first one's word that it does must not stay."""
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    assert home.looks(1) == [True]
+    home.first.control.switches.clear()
+    seen = home.looks(10)  # both have a few looks each
+    assert seen[-1] is False
+    assert home.available(ADD.format(HALL)) is False
+    assert set(home.looks(mqtt_mod.MESH_NONE - 30)) == {False}
+    home.looks(60)
+    for topic in (LIGHT.format(RECESSED), ADD.format(RECESSED), ADD.format(HALL)):
+        assert home.kept[topic] == ""
+
+
+@pytest.mark.parametrize("fault", ["broken", "absent", "garbled"])
+def test_with_two_panels_that_cannot_read_them_they_are_unavailable_until_one_can(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+) -> None:
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    for k in home.panels:
+        setattr(k.control, fault, True)
+    assert home.looks(10)[-1] is False
+    assert set(home.looks(2 * mqtt_mod.MESH_NONE)) == {False}  # and none is taken out
+    setattr(home.second.control, fault, False)
+    assert home.looks(mqtt_mod.MESH_STALE + 2)[-1] is True
+    setattr(home.first.control, fault, False)  # its turn again, without a gap
+    assert set(home.looks(2 * mqtt_mod.MESH_STALE)) == {True}
+    assert home.first.mesh and not home.second.mesh
+
+
+def test_a_panel_that_takes_over_keeps_them_available(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    home.first.control.broken = True
+    assert set(home.looks(3 * mqtt_mod.MESH_STALE)) == {True}
+    assert home.second.mesh and not home.first.mesh
+    home.second.control.broken = True  # now this one too: no panel is left
+    assert home.looks(mqtt_mod.MESH_FAILS)[-1] is False
 
 
 def test_a_device_that_cannot_be_read_is_left_out_and_the_rest_goes_on(

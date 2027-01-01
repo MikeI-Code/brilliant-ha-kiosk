@@ -513,7 +513,8 @@ second, apart from the polling of the panel's own rows. An entity is available w
 the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
 (`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
 serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
-the discovery anew, with its own availability topics.
+the discovery anew, with its own availability topics. A panel that leaves them to another one keeps
+its `online` until no other panel offers, and then says `offline`.
 
 A device that the serving panel no longer finds, while it still finds another, is withdrawn after
 30 looks in a row (an empty discovery config for its "Add" switch and its light or outlet). When

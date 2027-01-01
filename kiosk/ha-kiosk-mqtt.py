@@ -1331,6 +1331,7 @@ class KioskMqtt:
     # MESH_LIGHTS=off in a panel's settings file keeps that panel out of it.
     mesh = {}                # what this panel serves now: {id: (name, kind, added)}
     mesh_offered = False     # whether it offers to serve them
+    mesh_online = False      # what its mesh_serving says; stays so when another panel takes over
     mesh_fails = 0           # looks in a row at which they could not be read
     mesh_connected = 0.0     # when the broker last took this panel (time.monotonic())
     mesh_again = 0.0         # when what there is gets said again
@@ -1353,6 +1354,7 @@ class KioskMqtt:
         return f"{self.root}/mesh"
 
     def _mesh_serving(self, yes):
+        self.mesh_online = yes
         self.c.publish(f"{self.base}/mesh_serving", "online" if yes else "offline", retain=True)
 
     def _mesh_wanted(self):
@@ -1430,8 +1432,9 @@ class KioskMqtt:
                            "name": "Brilliant Smart Switches", "manufacturer": "Brilliant"}}
 
     def _mesh_leave(self, others):
-        """Stop serving them. With no other panel to take over, their entities say so: unavailable."""
-        if self.mesh and not others:
+        """Stop serving them. With no other panel to take over, their entities say so: unavailable.
+        Also later, when the one that was to take over could not serve them either."""
+        if self.mesh_online and not others:
             self._mesh_serving(False)
         self.mesh, self.mesh_missed = {}, None
 
@@ -1489,6 +1492,7 @@ class KioskMqtt:
             self._mesh_leave(True)          # another panel's turn
             return
         if not self.mesh_offered and now < self.mesh_wait:
+            self._mesh_leave(others)        # the others may have stepped back too
             return
         seen = error = None
         try:
