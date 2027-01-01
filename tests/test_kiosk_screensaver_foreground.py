@@ -96,6 +96,23 @@ def test_large_lines_are_not_drawn_over_each_other_either() -> None:
 
 
 @needs_node
+def test_small_lines_alone_stay_clear_of_a_large_clock_at_the_top() -> None:
+    """The weather as text was drawn over an analog clock: its width was compared with the date's."""
+
+    def beside(edge: str) -> tuple[int, int]:
+        widgets: list[Widget | None] = [
+            _widget(f"{edge}_outer_left", [300]),
+            _widget(f"{edge}_outer_left", [150], [150], joins=True),
+            _widget(f"{edge}_outer_center", [200], [200]),
+        ]
+        lined = _lay_out([(widgets, [320, 46, 78])])[0][0]
+        return lined[2]["line"], lined[2]["x"]
+
+    assert beside("top") == (0, 300 + BESIDE)
+    assert beside("bottom") == (0, (ROOM - 200) / 2)  # beside the date, with the clock above it
+
+
+@needs_node
 def test_what_is_very_small_stands_in_the_corner_unless_something_else_is_there() -> None:
     def tucked(*widgets: Widget) -> list[bool]:
         return list(_lay_out([(list(widgets), [30] * len(widgets))])[0][2])

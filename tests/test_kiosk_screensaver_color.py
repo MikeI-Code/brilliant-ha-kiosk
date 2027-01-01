@@ -223,7 +223,7 @@ def test_without_the_choice_of_a_color_there_are_photos(line: str) -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("bad", ["Color", "colors", "mix", "off"])
+@pytest.mark.parametrize("bad", ["Color", "colors", "mix", "off", "constructor"])
 def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> None:
     case = ("", f"SCREENSAVER_BACKGROUND={bad}")
     colors, said = _saver("look(); return [colors, said];", [case])[0]

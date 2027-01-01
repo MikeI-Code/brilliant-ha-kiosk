@@ -118,6 +118,9 @@ Item {
             var last = {};
             ids.forEach(function (i) { last[widgets[i].side] = i; });
             var feet = used.length > 1 && used.every(function (side) { return widgets[last[side]].feet; });
+            // At the top they are level at their upper ends: small lines alone are beside the large ones there.
+            if (feet && widgets[ids[0]].edge === "top")
+                feet = used.every(function (side) { return ids.some(function (i) { return widgets[i].side === side && (last[side] !== i || widgets[i].head); }); });
             // How wide a widget is in its small lines, and in the rest: 0 is none. Without feet all of it is one.
             function part(i, step, small) {
                 if (!feet) return small ? wide(widgets[i].widths, step) : 0;

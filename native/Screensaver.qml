@@ -33,7 +33,7 @@ Rectangle {
     // A background that is none is photos, and the log says so once.
     function known(name) {
         name = (name || "photos").split(" ")[0];
-        if (backgrounds[name]) { unknown = null; return name; }
+        if (backgrounds.hasOwnProperty(name)) { unknown = null; return name; }
         if (name !== unknown)
             console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(", ") + ", showing photos: " + name.slice(0, 40));
         unknown = name;
