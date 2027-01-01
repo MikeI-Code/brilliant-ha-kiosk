@@ -24,6 +24,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
   work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
   or with `CAMERA_WIFI_FIRST=1`.
+- **A list to choose from on select tiles.** A tile for a setting with more than four options, such as **Screensaver
+  background**, opens a list when you tap it. Before, each tap only went on to the next option.
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
 - **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
