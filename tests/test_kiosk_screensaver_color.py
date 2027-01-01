@@ -229,7 +229,7 @@ def test_a_background_that_is_none_is_photos_and_said_in_the_log(bad: str) -> No
     colors, said = _saver("look(); return [colors, said];", [case])[0]
     assert colors == []
     assert said == [  # once, not at every look
-        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, rain, snow, showing photos: {bad}"
+        f"screensaver: SCREENSAVER_BACKGROUND is not photos, color, moving_gradient, starfield, rain, snow, lizard, photos_lizard, showing photos: {bad}"
     ]
 
 
@@ -509,6 +509,8 @@ def test_home_assistant_says_what_is_still_and_the_topics_keep_the_words(panel: 
         "starfield": "Starfield",
         "rain": "Rain",
         "snow": "Snow",
+        "lizard": "Lizard",
+        "photos_lizard": "Photos with Lizard",
     }
     assert dict(zip(line.options, line.names, strict=True)) == names
     assert config["options"] == list(names.values())

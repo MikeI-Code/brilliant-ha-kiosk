@@ -426,15 +426,16 @@ SETTINGS = (
           says="The color of the Screensaver tint, such as #3a2410. Black makes the background darker."),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("photos", "color", "moving_gradient", "starfield", "rain", "snow"), "photos", (),
-            says=("Fills the screen behind the widgets. Still Photos: see Screensaver photos. Still Color/Gradient: "
-                  "the Screensaver color. Moving Color/Gradient: colors that flow. Starfield: stars that fly toward "
-                  "you. Rain: with splashes and lightning. Snow: it settles."),
-            names=("Still Photos", "Still Color/Gradient", "Moving Color/Gradient", "Starfield", "Rain", "Snow")),
+            ("photos", "color", "moving_gradient", "starfield", "rain", "snow", "lizard", "photos_lizard"), "photos", (),
+            says=("Still Photos: see Screensaver photos. Still Color/Gradient: the Screensaver color. Moving "
+                  "Color/Gradient: colors that flow. Starfield: flying stars. Rain: with lightning. Snow: it "
+                  "settles. Lizard: goes with the weather. Photos with Lizard: both."),
+            names=("Still Photos", "Still Color/Gradient", "Moving Color/Gradient", "Starfield", "Rain", "Snow", "Lizard",
+                   "Photos with Lizard")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
-            says=("Used when Screensaver background is Still Photos. fallback: your photos, or the built-in pictures if "
+            says=("Used when Screensaver background is Still Photos or Photos with Lizard. fallback: your photos, or the built-in pictures if "
                   "you have none. only_mine: only your photos. mix: both. only_stock: only the built-in pictures.")),
     # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
     # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
