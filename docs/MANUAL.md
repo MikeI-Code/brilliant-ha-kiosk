@@ -279,13 +279,24 @@ so they have no effect with the kiosk installed.
 | Tab names | `TAB_LABELS`: auto, on or off |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
-| **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
+| **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
+| **Screensaver clock**, **Screensaver date**, **Screensaver weather** | `SCREENSAVER_CLOCK`, `SCREENSAVER_DATE`, and `SCREENSAVER_WEATHER` show or hide them. Nothing is restarted |
+| **Screensaver clock position**, **Screensaver date position**, **Screensaver weather position** | `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
+| **Screensaver clock form**, **Screensaver date form**, **Screensaver weather form** | `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_FORM`, and `SCREENSAVER_WEATHER_FORM`: how each one looks (section 6). Nothing is restarted |
+| **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the widgets), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
+| **Screensaver text gradient level**, **Screensaver text shadow level** | `SCREENSAVER_SHADE_GRADIENT_LEVEL` and `SCREENSAVER_SHADE_SHADOW_LEVEL`: how dark the two are, 0–100 %. Each counts while it is chosen in **Screensaver behind the text**. Nothing is restarted |
+| **Screensaver tint**, **Screensaver tint color** | `SCREENSAVER_TINT`: a color over the whole background, 0 (none) to 100 %. `SCREENSAVER_TINT_COLOR`: that color, such as `#3a2410`, black unless set. Anything else is refused and the old color stays. Nothing is restarted |
+| **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: **Still Photos** (`photos`), **Still Color/Gradient** (`color`; no photos: the widgets on the **Screensaver color**, one color or a gradient that does not move), **Moving Color/Gradient** (`moving_gradient`; colors that flow into each other), **Starfield** (`starfield`; stars that fly toward you), **Rain** (`rain`), or **Snow** (`snow`). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
+| **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For **Moving Color/Gradient**. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
+| **Screensaver stars trails**, **Screensaver stars speed**, **Screensaver stars number**, **Screensaver stars color**, **Screensaver stars frame rate** | For **Starfield**. `SCREENSAVER_STARS_TRAILS`: `off`, `short`, `medium`, or `long`. `SCREENSAVER_STARS_SPEED`: `slow`, `normal`, or `fast`. `SCREENSAVER_STARS_COUNT`: `few`, `normal`, or `many`. `SCREENSAVER_STARS_COLOR`: a color such as `#6fb7ff`. `SCREENSAVER_STARS_RATE`: 10, 15, 20, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
+| **Screensaver rain speed**, **Screensaver rain wind**, **Screensaver rain number**, **Screensaver rain color**, **Screensaver rain frame rate**, **Screensaver snow speed**, **Screensaver snow wind**, **Screensaver snow number**, **Screensaver snow color**, **Screensaver snow frame rate** | For **Rain** and **Snow**. `SCREENSAVER_RAIN_WIND`, `SCREENSAVER_SNOW_WIND`: `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The others are as for the stars: `SCREENSAVER_RAIN_SPEED`, `SCREENSAVER_RAIN_COUNT`, `SCREENSAVER_RAIN_COLOR`, `SCREENSAVER_RAIN_RATE`, and `SCREENSAVER_SNOW_SPEED`, `SCREENSAVER_SNOW_COUNT`, `SCREENSAVER_SNOW_COLOR`, `SCREENSAVER_SNOW_RATE`. Nothing is restarted (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
+| **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
 | **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `not_allowed_on_this_panel`, `microphone_locked_and_camera_off`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Night decided by** | Diagnostic: `clock`, `entity`, `clock_fallback` (an entity is chosen, but the clock decides), or `none` (**Night mode** is off). Its attributes are the entity, its state, and the reason for the clock: `no_entity`, `not_found`, `not_on_or_off`, or `no_answer` |
 | **Wake screen** | Button: wakes the display as if touched |
@@ -306,7 +317,9 @@ What each of them restarts is in the table; those that say nothing about it (the
 from **Screensaver** to **Smart dimming**, **Day brightness**, the night hours, **Text size**,
 and **Tab names**) restart the display service. Restarting the display service wakes the screen;
 restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
-service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
+service with it, so the panel's entities are unavailable for a moment. Changes that come within a few seconds of each other are
+collected: the first restarts its service at once, and the others restart it once together, about
+three seconds later. Turning something off never waits. A value the panel cannot
 use (a text that is not a light or one of its loads, a number that is not a number, a night
 hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
 stays, and **Last settings change** says so; a number outside its range is set to the nearest
@@ -325,22 +338,58 @@ than that: the panel's own `kiosk.env` has to allow them first.
 | `ALLOW_MIC=1` | turn on **Voice satellite**, **Intercom microphone**, and **Capture** |
 | `ALLOW_CAMERA=1` | turn on **Capture camera** |
 | `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
+| `ALLOW_FIRMWARE_BLOCK=1` | block Brilliant's firmware updates |
 
-The way back never needs one: the microphone or the camera off, or a folder inside the one in
-`kiosk.env`. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
+The way back never needs one: the microphone or the camera off, a folder inside the one in
+`kiosk.env`, or updates allowed again. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
 its voice satellite, and the switch works both ways. With the microphone locked (`ALLOW_MIC=0`),
-**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead. Without the
-permission a change is refused
+**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead.
+
+The permission counts for what a change turns on, not only for the one switch. If `kiosk.env` has
+`INTERCOM_MIC=1` but leaves the intercom off, turning **Intercom** on would turn the microphone on
+with it, so it needs `ALLOW_MIC=1`. In the same way, **Capture** needs `ALLOW_CAMERA=1` as well
+where `kiosk.env` has `CAPTURE_VIDEO=1`. Without the permission, turn **Intercom microphone** or
+**Capture camera** off first: then the intercom only receives, and Capture records sound only.
+These five switches also ignore a command that the broker kept (a retained one), so an old "on"
+cannot come back by itself after you turned something off. An i350 panel has no **Capture camera**
+switch, because Capture cannot use the camera there yet.
+
+Without the permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
-same way.
+same way. A firmware update block that is on then stays on until you choose **allowed**, so that a
+lost line does not start updates unnoticed.
 
 A switch with a privacy lock shows off while the lock is set, whatever the settings file says:
 **Voice satellite** and **Intercom microphone** with `ALLOW_MIC=0`, and **Capture camera** with
 `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with (the microphone
 locked and the camera off). The switch's attributes `stored` and `blocked_by` say what is kept
 for later, and why.
+
+**Smart Dimmers and Smart Plugs.** These Brilliant devices have no Wi-Fi. They talk to the
+panels over Bluetooth mesh, and a panel passes Home Assistant's commands on to them. They belong
+to the home and not to one panel, so they get a device of their own in Home Assistant, **Brilliant
+Smart Switches**:
+
+| Entity | What it does |
+|---|---|
+| **Add \<name\>** | One switch for each device the panels find, off at first. Turn it on to add that device to Home Assistant, and off to take it out again. Finding only reads Brilliant's own list: nothing is sent to the device |
+| **\<name\>** (light) | A Smart Dimmer you added: on/off and brightness |
+| **\<name\>** (switch) | A Smart Plug you added, as an outlet. Not yet tried on a real Smart Plug |
+
+- A device has to be set up in the Brilliant app first. The name is the one it has there.
+- One panel serves all of them. The panels settle among themselves which one, and another takes
+  over within about 20 seconds when it goes offline. Nothing has to be set up for this.
+- Your choices are kept on the MQTT broker for the whole home, and each panel keeps a copy.
+- Without Home Assistant: publish `ON` or `OFF` to `<MQTT_BASE>/mesh/<id>/added/set`. The retained
+  `<MQTT_BASE>/mesh/<id>/added` topics show what was found.
+- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds.
+- `MESH_LIGHTS=off` in a panel's `kiosk.env` keeps that panel out of it, for example one that is
+  too far from the devices. With `KIOSK_MQTT=kiosk`, a panel takes no part: brilliant-mqtt
+  publishes these devices itself.
+- When you remove the kiosk from your last panel, delete the **Brilliant Smart Switches** device in
+  Home Assistant. That also clears what the broker kept for it.
 
 The kiosk also publishes two retained topics for other software: `<MQTT_BASE>/<node>/kiosk_state`
 (`active`; `ha-kiosk-setup` leaves `disabled`, `not_installed` or `failed` there when the kiosk
@@ -1098,10 +1147,101 @@ The **`ha-kiosk-display`** service owns the screen:
 
 With no photos of your own, the panels show the photos added through the Brilliant app (which also
 include some of Brilliant's demo albums), then Brilliant's stock art. Photos are resized when shown,
-so phone-camera originals are fine. `STOCK_ART=mix` always adds Brilliant's stock art (its four
-preloaded libraries: featured, nature, still art, animals) to your photos, and `STOCK_ART=off` never
-shows it. The stock images are used in place from the panel's firmware and are never copied.
-`PHOTO_DIRS` (advanced) names exact panel folders to use instead of all of the above.
+so phone-camera originals are fine.
+
+`SCREENSAVER_PHOTOS` chooses something else than that (`fallback`): `mix` always adds Brilliant's stock
+art (its four preloaded libraries: featured, nature, still art, animals) to your photos, `only_mine` never
+shows it, so that the background is black while there are no photos, and `only_stock` shows nothing but
+it. The stock images are used in place from the panel's firmware and are never copied.
+`PHOTO_DIRS` (advanced) names panel folders that count as your photos, instead of all the places above.
+`SCREENSAVER_PHOTOS` still counts with it: `mix` adds the stock art, `fallback` shows it while the folders are
+empty, and `only_stock` shows nothing from the folders.
+
+**A color instead of photos.** `SCREENSAVER_BACKGROUND=color` shows no photos at all, not even your own: only the
+widgets, on the color or gradient of `SCREENSAVER_COLOR` (black unless set). A color is
+written as `#1b2a41`. A gradient is two to four colors and its direction in degrees, as in CSS, with
+one space between them and in quotes: `SCREENSAVER_COLOR="#1b2a41 #5b7fa6 180"` (180 runs from top to
+bottom, 90 from left to right). `SCREENSAVER_COLOR=theme` takes the background of the panel's own
+screens, and follows it when it changes. What is not a
+color or gradient shows as black, and the log says so (`journalctl -u ha-kiosk`, a line with
+`SCREENSAVER_COLOR`). A `SCREENSAVER_BACKGROUND` that is none of its choices counts as
+`photos`, and the same log says so. `SCREENSAVER_PHOTOS` keeps its value meanwhile, for when photos are chosen again.
+If it is none of its four choices, it counts as `fallback`, and the log of `ha-kiosk-display` says so.
+
+**A moving gradient instead of photos.** With `SCREENSAVER_BACKGROUND=moving_gradient` the screensaver background is
+colors that flow into each other all the time. `SCREENSAVER_GRADIENT_LOOK` chooses how: `bands` are straight and
+slowly turn, `waves` are bent like cloth in the wind, and `areas` are large and soft, and wander.
+`SCREENSAVER_GRADIENT_COLOR` is two to four colors and their direction, written as above, or `theme`; a theme with a
+single color stands still. `SCREENSAVER_GRADIENT_SPEED` is 1 (slow) to 6 (fast), and costs the panel nothing.
+`SCREENSAVER_GRADIENT_RATE` is how many pictures are drawn a second, 10, 15, or 30: more looks smoother, and makes the
+panel work harder and get warmer. Unless you choose, a 1st generation panel (i.MX6) draws 15 and a 2nd generation one
+(i350) draws 30; this is the same for the starfield, the rain, and the snow. What is none of the choices counts as the
+default: `waves`, blue and purple, 3, and 15 or 30.
+
+**A starfield.** With `SCREENSAVER_BACKGROUND=starfield` stars fly toward you from the middle of a black screen.
+`SCREENSAVER_STARS_TRAILS` gives each star a trail: `short`, `medium`, or `long`; it is `off` unless you choose one.
+`SCREENSAVER_STARS_SPEED` is `slow`, `normal`, or `fast`, and costs the panel nothing. `SCREENSAVER_STARS_COUNT` is `few`
+(60 stars), `normal` (120), or `many` (300). `SCREENSAVER_STARS_COLOR` is their color, such as `#6fb7ff`; what is not a
+color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many pictures are drawn a second, 10, 15, 20,
+or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
+`normal`, and 15 or 30.
+
+**Rain and snow.** With `SCREENSAVER_BACKGROUND=rain`, rain falls on a black screen and splashes at the bottom, and every 30
+to 90 seconds soft lightning brightens the background for about a second. With `snow`, flakes sway down, and a
+layer of snow slowly grows at the bottom, melts, and starts again: at normal speed about every 13 minutes. `SCREENSAVER_RAIN_WIND`
+and `SCREENSAVER_SNOW_WIND` are `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The speed, number, color,
+and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but rain
+is light blue (`#a9c8f0`) unless you choose a color.
+
+**The widgets in the foreground.** The clock, the date, and the weather are widgets. Each has a place: `SCREENSAVER_CLOCK_POSITION`,
+`SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
+one at the edge, then `middle`, and `inner` is nearest the middle of the screen. Each row has a `left`, a `center`, and a
+`right` place. The three words are joined, such as `top_outer_center` or `bottom_middle_left`. A row with nothing in it
+takes no space. Two widgets at the same place stand one below the other. Where the widgets of a row are too wide to stand
+side by side, which larger text (`TEXT_SCALE`) can cause, their lines are broken first, and if that is not enough
+they stand one below the other. What is too high for the screen is left out, from the inner rows first.
+
+Each also has several forms, which are its ways to look:
+
+| Setting | Form | In Home Assistant | What it shows |
+|---|---|---|---|
+| `SCREENSAVER_CLOCK_FORM` | `large` (default) | **Large** | The time in large, thin numbers |
+| | `small` | **Small** | The same, half as large |
+| | `giant` | **Giant** | The time as wide as the screen allows. Nothing stands beside it |
+| | `stacked` | **Stacked** | The hour above the minutes |
+| | `analog` | **Analog** | A clock face with an hour and a minute hand |
+| | `tiny` | **Tiny** | The time in very small text |
+| `SCREENSAVER_DATE_FORM` | `long` (default) | **Long** | Wednesday, December 30 |
+| | `short` | **Short** | Wed, Dec 30 |
+| | `weekday` | **Large Weekday** | The weekday in large letters, and the day below it |
+| | `tiny_mdy` | **Tiny MM/DD/YY** | 12/30/26 in very small text |
+| | `tiny_dmy` | **Tiny DD/MM/YY** | 30/12/26 in very small text |
+| `SCREENSAVER_WEATHER_FORM` | `large` (default) | **Large** | Icon and temperature, and below them the condition and today's high and low |
+| | `small` | **Small** | A smaller icon and the temperature |
+| | `text` | **Text Only** | Temperature, condition, high, and low in small text |
+| | `hours` | **Next Hours** | The next five hours, each with its icon and temperature |
+| | `days` | **Next Days** | Five days from today, each with its icon, high, and low |
+
+A tiny clock or date in an outer row, on the left or the right, stands right in the corner of the screen, unless
+something larger has the same place. **Next Hours** and **Next Days** take about the full width, and show nothing if the
+weather entity has no such forecast. A form that a panel does not know shows as the default one.
+
+`SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
+soft shadow, and `nothing` leaves both out. `SCREENSAVER_SHADE_GRADIENT_LEVEL` and `SCREENSAVER_SHADE_SHADOW_LEVEL` say how
+dark each of the two is, from 0 (not to be seen) to 100 percent.
+
+`SCREENSAVER_TINT` covers the whole background with a color, from 0 (no tint, the default) to 100 percent (only the color is
+seen). The color is `SCREENSAVER_TINT_COLOR`, black unless you choose another, such as a warm brown (`#3a2410`). The tint is
+behind the widgets and can be combined with the gradient, the shadow, or `nothing`.
+
+The background and the widgets do not affect each other: the texts are white
+over every background, so with `nothing` they can be hard to read on a light one. `SCREENSAVER_CLOCK=0`,
+`SCREENSAVER_DATE=0`, and `SCREENSAVER_WEATHER=0` each hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets,
+and the tint with them.
+
+`STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
+means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,
+`STOCK_ART` is not used, and the log of `ha-kiosk-display` says so.
 
 Brilliant's own services still run their screen-off logic. A systemd drop-in
 (`systemd/message_bus-ha-kiosk.conf`) gives them harmless stand-in files, so only this service
@@ -1146,6 +1286,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
 | `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_MIC=1` and `ALLOW_CAMERA=1`, written out, are also what lets Home Assistant turn on **Voice satellite**, **Intercom microphone**, and **Capture**, and **Capture camera** |
+| `ALLOW_FIRMWARE_BLOCK` | (unset) | `1` lets Home Assistant block Brilliant's firmware updates (the **Firmware updates** entity, section 2.7) |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
@@ -1169,14 +1310,43 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `DIM_LEVEL` | `4` | Idle brightness when `SCREENSAVER=0` |
 | `IDLE_DIM_SECS` | `300` | Seconds without a touch before the screensaver |
 | `SCREENSAVER_WEATHER` | `1` | Show current weather on the screensaver (`0` hides it) |
+| `SCREENSAVER_CLOCK` / `SCREENSAVER_DATE` | `1` | Show the time, and the date, on the screensaver (`0` hides it) |
+| `SCREENSAVER_CLOCK_FORM` / `SCREENSAVER_DATE_FORM` / `SCREENSAVER_WEATHER_FORM` | `large` / `long` / `large` | How they look, see above |
+| `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_DATE_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
+| `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
+| `SCREENSAVER_SHADE_GRADIENT_LEVEL` / `SCREENSAVER_SHADE_SHADOW_LEVEL` | `60` / `85` | How dark the gradient and the shadow are, 0–100 percent |
+| `SCREENSAVER_TINT` / `SCREENSAVER_TINT_COLOR` | `0` / `#000000` | A tint over the whole background, 0–100 percent, and its color |
+| `SCREENSAVER_FOREGROUND` | `panel` | `panel` = the widgets that are switched on, `off` = only the background |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |
 | `PHOTO_LEVEL` | `12` | Screensaver brightness |
 | `PHOTO_SECS` | `15` | Seconds per photo |
+| `SCREENSAVER_BACKGROUND` | `photos` | What fills the screen behind the widgets: `photos` = still photos, `color` = no photos, but the still color or gradient of `SCREENSAVER_COLOR`, `moving_gradient` = colors that flow into each other, `starfield` = stars that fly toward you, `rain`, or `snow` |
+| `SCREENSAVER_PHOTOS` | `fallback` | For `SCREENSAVER_BACKGROUND=photos`: `fallback` = your photos, or Brilliant's preloaded art while there are none, `only_mine` = only your photos, `mix` = both, `only_stock` = only Brilliant's art |
+| `SCREENSAVER_COLOR` | `#000000` | For `SCREENSAVER_BACKGROUND=color`: a color, two to four and a direction in degrees (`"#1b2a41 #5b7fa6 180"`, in quotes), or `theme`: the background of the panel's own screens |
+| `SCREENSAVER_GRADIENT_LOOK` | `waves` | For `SCREENSAVER_BACKGROUND=moving_gradient`: `bands`, `waves`, or `areas` |
+| `SCREENSAVER_GRADIENT_COLOR` | `#0b1d3a #1f5f8b #6a3d7c 180` | Its two to four colors and their direction in degrees, in quotes, or `theme` |
+| `SCREENSAVER_GRADIENT_SPEED` | `3` | How fast the colors move, `1` to `6` |
+| `SCREENSAVER_GRADIENT_RATE` | 15 on a 1st generation panel (i.MX6), 30 on a 2nd generation one (i350) | Pictures a second: `10`, `15`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_STARS_TRAILS` | `off` | For `SCREENSAVER_BACKGROUND=starfield`: the stars' trails, `off`, `short`, `medium`, or `long` |
+| `SCREENSAVER_STARS_SPEED` | `normal` | How fast the stars fly: `slow`, `normal`, or `fast` |
+| `SCREENSAVER_STARS_COUNT` | `normal` | How many stars: `few` (60), `normal` (120), or `many` (300) |
+| `SCREENSAVER_STARS_COLOR` | `#ffffff` | The stars' color, in quotes |
+| `SCREENSAVER_STARS_RATE` | 15 on a 1st generation panel (i.MX6), 30 on a 2nd generation one (i350) | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_RAIN_SPEED` | `normal` | How fast the rain falls: `slow`, `normal`, or `fast` |
+| `SCREENSAVER_RAIN_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
+| `SCREENSAVER_RAIN_COUNT` | `normal` | How much rain: `few` (60), `normal` (120), or `many` (300) |
+| `SCREENSAVER_RAIN_COLOR` | `#a9c8f0` | The color of the rain, in quotes |
+| `SCREENSAVER_RAIN_RATE` | as `SCREENSAVER_STARS_RATE` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_SNOW_SPEED` | `normal` | How fast the snow falls: `slow`, `normal`, or `fast` |
+| `SCREENSAVER_SNOW_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
+| `SCREENSAVER_SNOW_COUNT` | `normal` | How much snow: `few` (60), `normal` (120), or `many` (300) |
+| `SCREENSAVER_SNOW_COLOR` | `#ffffff` | The color of the snow, in quotes |
+| `SCREENSAVER_SNOW_RATE` | as `SCREENSAVER_STARS_RATE` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
 | `PHOTO_SYNC_MINS` | `30` | How often to sync photos from HA (`0` = off) |
-| `PHOTO_DIRS` | — | Advanced: show exactly these panel folders, ignoring the rules above |
-| `STOCK_ART` | `fallback` | Brilliant's preloaded art: `fallback` = only when there are no photos, `mix` = always add it, `off` = never |
+| `PHOTO_DIRS` | — | Advanced: these panel folders are your photos, instead of the places above. Not used with `SCREENSAVER_PHOTOS=only_stock` |
+| `STOCK_ART` | — | The old name of `SCREENSAVER_PHOTOS`, for `fallback`, `mix`, and `off` (= `only_mine`). Used only while the new one is not set |
 | `MOTION_WAKE` | `day` | Wake on motion: `day`, `always`, `off` |
 | `MOTION_ENDS_SCREENSAVER` | `0` | `1` = motion also ends the photo screensaver (normally only a touch does) |
 | `MOTION_SCREENSAVER_GRACE` | `60` | With `MOTION_ENDS_SCREENSAVER=1`: seconds after the screensaver starts during which motion is ignored |
@@ -1216,6 +1386,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_USER` / `MQTT_PASSWORD` | — | Broker login (`kiosk.env` is root-only on the panel) |
 | `MQTT_BASE` | `brilliant_kiosk` | Topic prefix for state and commands (`<MQTT_BASE>/<node>/...`). A custom prefix stops the Home Assistant integration's discovery; add such a panel by hand |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
+| `MESH_LIGHTS` | `on` | Brilliant's Smart Dimmers and Smart Plugs in Home Assistant (section 2.7). `off` = this panel takes no part in finding and serving them. Which devices are added is chosen in Home Assistant, not here |
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
@@ -1306,10 +1477,10 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 |---|---|
 | `install --bundle FILE --sha256 HEX [--size BYTES] [--env FILE] [--token FILE] [--layout FILE] [--allow-offline]` | Verify and install a bundle, then activate it. `--allow-offline` accepts a UI that comes up without reaching Home Assistant |
 | `status` | JSON: `state` (`not_installed`, `unmanaged`, `active`, `disabled`, `failed`, `in_progress`), version, previous version, releases, UI heartbeat, services, MQTT mode, firmware, last result |
-| `rollback` | Switch back to the previous version |
+| `rollback` | Switch back to the previous version. The log says what happens to a block of Brilliant's firmware updates if that version doesn't have them |
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
-| `uninstall` / `purge` | Remove the kiosk and every secret (keep / also delete photos and preferences) |
+| `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where Brilliant's firmware updates are off: turn them on again, or leave them off. Asked on a terminal; without one, a **lighter block** ends with the kiosk and a **stronger block** stays |
 | `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
@@ -1360,6 +1531,13 @@ published (the kiosk records them in `/var/lib/ha-kiosk/mqtt-discovery-topics`; 
 [INTEGRATION.md section 0.11](INTEGRATION.md#011-mqtt)), provided the MQTT broker is reachable. In
 `KIOSK_MQTT=kiosk` mode only the kiosk's own entities are removed. Deleting a panel in the Home
 Assistant integration does not uninstall the kiosk.
+
+If Brilliant's firmware updates are off, both ways to uninstall ask whether to turn them on again, and
+remove nothing until you type y or n. If you keep them off, the updater's service is disabled, because
+the kiosk is no longer there to turn it off after a restart, and nothing on the panel shows it.
+Without a terminal to ask on, a **lighter block** ends with the kiosk, so the updates come back when the
+panel restarts, and a **stronger block** stays. The log says which. To turn them on later:
+`systemctl enable --now update_manager.service` on the panel.
 
 **Installing from a release bundle (for other tools)**
 

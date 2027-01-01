@@ -51,6 +51,8 @@ def changes(bridge: types.ModuleType) -> Any:  # noqa: F811
     c.LATE_SECS = 0.05
     c.source("files", True)
     c.source("bus", True)
+    c.source("ring", True)
+    c.counts = dict.fromkeys(c.SOURCE, 0)  # connecting counts as a change of each kind
     return c
 
 
@@ -80,6 +82,7 @@ def test_without_a_word_it_looks_after_the_quiet_time(changes: Any) -> None:
 def test_a_source_that_is_not_connected_means_looking_by_the_clock(changes: Any) -> None:
     changes.source("bus", False)
     seen = changes.wait({}, ("load", "display"), 30, 30)
+    assert seen == {"load": 1, "display": 0}
     start = time.monotonic()
     assert changes.wait(seen, ("load", "display"), 30, 0.1) == seen  # one of them is not told
     assert time.monotonic() - start < 5
@@ -90,8 +93,27 @@ def test_a_source_that_goes_away_ends_the_long_wait(changes: Any) -> None:
     seen = changes.wait({}, ("motion",), 30, 30)
     threading.Timer(0.05, changes.source, ("bus", False)).start()
     start = time.monotonic()
-    assert changes.wait(seen, ("motion",), 30, 0.1) == seen
+    assert changes.wait(seen, ("motion",), 30, 30) == {"motion": 1}
     assert time.monotonic() - start < 5
+
+
+def test_a_change_found_while_the_source_is_disconnected_was_not_missed(
+    changes: Any, capsys: Any
+) -> None:
+    changes.source("bus", False)
+    changes.found("load", changes.wait({}, ("load",), 30, 30))
+    seen = changes.wait({}, ("load",), 30, 30)
+    changes.source("bus", True)
+    assert changes.told("load") and capsys.readouterr().out == ""
+    # What changed just before the connection was back is read now, and not found later.
+    assert changes.wait(seen, ("load",), 30, 30) != seen
+
+
+def test_a_missed_notification_wakes_the_other_readers(changes: Any) -> None:
+    changes.found("load", changes.wait({}, ("load",), 30, 30))
+    assert changes.counts["load"] == 1
+    changes.found("load", {"load": 1})  # not trusted any more: polled anyway
+    assert changes.counts["load"] == 1
 
 
 def test_a_change_nobody_told_of_is_looked_for_by_the_clock_for_an_hour(
@@ -226,12 +248,15 @@ class TellingBus:
     told: ClassVar[list[tuple[str, dict[str, str]]]] = []
     opened: ClassVar[list[str]] = []
     subscribed: ClassVar[list[str | None]] = []
+    has_ring: ClassVar[bool] = True
 
     def __init__(self, name: str = "") -> None:
         type(self).opened.append(name)
 
     def subscribe(self, device_id: str | None = None, glob: str = "*") -> list[str]:
         type(self).subscribed.append(device_id)
+        if device_id and not self.has_ring:
+            raise RuntimeError(f"subscribe: Unknown device '{device_id}' (code 4)")
         return []
 
     def notices(self) -> Iterator[tuple[str, dict[str, str]]]:
@@ -242,20 +267,30 @@ class TellingBus:
         pass
 
 
+@pytest.mark.parametrize("has_ring", [True, False])
 def test_the_bridge_marks_what_the_bus_tells_and_looks_by_the_clock_without_it(
     bridge: types.ModuleType,  # noqa: F811
     changes: Any,
     monkeypatch: Any,
     capsys: Any,
+    has_ring: bool,
 ) -> None:
     TellingBus.opened, TellingBus.subscribed = [], []
+    monkeypatch.setattr(TellingBus, "has_ring", has_ring)
+    connected: list[tuple[str, bool]] = []
+    source = changes.source
+    monkeypatch.setattr(
+        changes, "source", lambda name, on: (connected.append((name, on)), source(name, on))
+    )
     TellingBus.told = [
         ("gangbox_peripheral_0", {"on": "1"}),
         ("faceplate_peripheral", {"lux": "3"}),
         ("faceplate_peripheral", {"movement_detected": "1"}),
         ("130806030", {"last_ding": "5"}),
     ]
-    changes.source("bus", False)
+    source("bus", False)
+    source("ring", False)
+    changes.counts = dict.fromkeys(changes.SOURCE, 0)
     told_while = []
 
     def retry(_: float) -> None:
@@ -268,9 +303,11 @@ def test_the_bridge_marks_what_the_bus_tells_and_looks_by_the_clock_without_it(
     with pytest.raises(Stop):
         bridge.bus_notices()
     assert TellingBus.opened == ["ha_kiosk_notices"]  # a connection of its own, never the bridge's
-    assert TellingBus.subscribed == ["ring_virtual_device", None]
+    assert TellingBus.subscribed == [None, "ring_virtual_device"]  # Ring may be refused
+    assert connected == [("bus", True), ("ring", has_ring), ("bus", False), ("ring", False)]
+    # Each notification, and connecting and disconnecting.
     counts = changes.state(("load", "motion", "ring", "display"))["counts"]
-    assert counts == {"load": 1, "motion": 1, "ring": 1, "display": 0}
+    assert counts == {"load": 3, "motion": 3, "ring": 3 if has_ring else 1, "display": 0}
     assert told_while == [False]  # the connection is gone: its readers look by the clock
     assert "no notifications from the bus" in capsys.readouterr().out
 
@@ -512,6 +549,12 @@ def test_a_home_without_locks_is_asked_for_them_once_a_minute(
 
     monkeypatch.setattr(bridge.control, "device", away)
     assert watch._scan_locks() is True  # not known: asked again soon
+
+    def starting(_: str) -> None:
+        raise RuntimeError("get_device: not ready (code 1)")
+
+    monkeypatch.setattr(bridge.control, "device", starting)
+    assert watch._scan_locks() is True  # another error says nothing about the locks
     lock = types.SimpleNamespace(
         peripheral_type=1, variables={"locked": types.SimpleNamespace(value="1")}
     )
@@ -649,9 +692,17 @@ def test_the_ui_is_answered_anyway_after_a_while_and_learns_who_is_not_told(
     changes.HOLD_SECS = 0.1
     changes.source("bus", False)
     start = time.monotonic()
-    answer = ask("GET", "/changes?display=0&settings=0&load=0&security=0", UI)[1]
+    answer = ask("GET", "/changes?display=0&settings=0&load=1&security=0", UI)[1]
     assert 0.08 < time.monotonic() - start < 4
     assert answer["told"] == {"display": True, "settings": True, "load": False, "security": True}
+    # A source that is lost ends the held request, so the UI polls again at once.
+    changes.source("bus", True)
+    changes.HOLD_SECS = 30
+    counts = "&".join(f"{k}={changes.counts[k]}" for k in changes.UI)
+    threading.Timer(0.1, changes.source, ("bus", False)).start()
+    start = time.monotonic()
+    answer = ask("GET", f"/changes?{counts}", UI)[1]
+    assert time.monotonic() - start < 5 and answer["told"]["load"] is False
 
 
 # ---------- the MQTT service ----------
@@ -756,6 +807,9 @@ def test_the_loop_notes_what_it_found_by_the_clock_and_looks_again_after_a_word(
             found.append(kind)
 
     k.reader = Told().reader(k.KINDS)
+    compared: list[Any] = []
+    real = k._found
+    monkeypatch.setattr(k, "_found", lambda b, a: (compared.append(a), real(b, a))[1])
     again: list[float] = []
 
     def poll() -> None:
@@ -767,6 +821,9 @@ def test_the_loop_notes_what_it_found_by_the_clock_and_looks_again_after_a_word(
         k._poll_loop()
     # Reads: two at the start; a fallback poll that finds ON unannounced; one after a notification; a fallback poll that finds OFF.
     assert found == ["load", "load"]
+    assert all(
+        after is not k.last for after in compared
+    )  # the MQTT thread changes k.last meanwhile
     assert again[0] == 0 < again[1] == again[2] < again[3] == again[4]  # set anew by each word
     # It looked at once after the first word. The second came right after it, as in a dimming: gathered.
     assert gathered == [k.GATHER_SECS]
@@ -787,6 +844,8 @@ def test_an_imx6_panel_listens_less_for_as_long_as_it_is_set(
     cfg["BLUETOOTH_SCAN_LESS"] = "1"
     scan.follow()
     scan.follow()  # every time a settings file is written
+    scan.view(True)  # live video changes nothing here, neither when it opens nor when it closes
+    scan.view(False)
     # Only the kernel's values: it starts its scan anew with them. Not a command to the controller.
     assert (radio.config, radio.commands, radio.scan) == (QUIET, [], STOCK)
     assert json.loads(Path(scan.STATE).read_text()) == list(STOCK)
@@ -949,6 +1008,33 @@ def test_the_screens_timers_only_run_for_what_it_is_not_told_of() -> None:
     # A touch on the dark screen reads the state for three seconds, should the word of the waking not come.
     assert "MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }" in main
     assert "Timer { id: wakeLook; interval: 3000 }" in main
+    shut = main[main.index("id: shut") :]
+    assert (
+        '|| win.displayState === "photos" || justWoken.running' in shut[: shut.index("MouseArea")]
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "state", "touched", "shut"),
+    [
+        ("asleep", "awake", True, True),  # the second tap of a double tap presses nothing
+        ("asleep", "awake", False, False),  # movement or the doorbell woke it: a tap works at once
+        ("asleep", "asleep", True, False),
+        ("awake", "dim", True, False),
+    ],
+)
+def test_touches_rest_for_a_moment_after_a_touch_woke_the_screen(
+    before: str, state: str, touched: bool, shut: bool
+) -> None:
+    assert _node(f"""
+      var order = [], lastPage = "", wakeLook = {{ running: {str(touched).lower()} }};
+      var justWoken = {{ running: false, restart() {{ this.running = true; order.push("rest"); }} }};
+      var win = {{ get displayState() {{ return "{before}"; }}, set displayState(s) {{ order.push(s); }} }};
+      var Ha = {{ readFile() {{ return "{state}"; }} }};
+      {_functions("main.qml", "readDisplay")}
+      readDisplay(false);
+      process.stdout.write(JSON.stringify([justWoken.running, order]));
+    """) == [shut, (["rest"] if shut else []) + ([state] if state != before else [])]
 
 
 def test_the_display_state_and_the_page_are_read_as_before() -> None:
@@ -1000,10 +1086,13 @@ def test_the_clocks_tick_at_the_full_minute() -> None:
     assert (
         "onRunningChanged: if (running) set()" in minute
     )  # a screensaver that opens shows the time of now
-    for name, running in (("Hero.qml", "true"), ("Screensaver.qml", "ss.active")):
+    for name, running, now in (
+        ("Hero.qml", "true", "property date now: minute.now"),
+        ("SaverForeground.qml", "front.active", "return minute.now;"),
+    ):
         text = (NATIVE / name).read_text(encoding="utf-8")
         assert f"Minute {{ id: minute; running: {running} }}" in text
-        assert "property date now: minute.now" in text
+        assert now in text
         assert "interval: 1000" not in text
 
 
@@ -1060,8 +1149,9 @@ def proc(bridge: types.ModuleType, tmp_path: Path, monkeypatch: Any) -> Any:  # 
     monkeypatch.setattr(common.os, "kill", lambda pid, sig: common.killed.append((pid, sig)))
     monkeypatch.setattr(common.time, "sleep", common.naps.append)
 
-    def add(pid: int, comm: str, *environ: str) -> None:
+    def add(pid: int, comm: str, *environ: str, exe: str = "/usr/bin/timeout.coreutils") -> None:
         (tmp_path / "proc" / str(pid)).mkdir()
+        (tmp_path / "proc" / str(pid) / "exe").symlink_to(exe)
         (tmp_path / "proc" / str(pid) / "comm").write_text(comm + "\n")
         (tmp_path / "proc" / str(pid) / "environ").write_bytes("\0".join(environ).encode() + b"\0")
 
@@ -1081,6 +1171,14 @@ def test_the_idle_wait_is_ended_at_once_and_only_that_one(proc: Any) -> None:
     proc.nudge_display()
     assert proc.killed == [(702, proc.signal.SIGALRM)]  # what timeout gets when the time is up
     assert proc.naps == []
+
+
+@pytest.mark.parametrize("exe", ["/bin/busybox.nosuid", "/bin/busybox", "/usr/bin/toybox"])
+def test_a_timeout_that_is_not_gnus_is_left_alone(proc: Any, exe: str) -> None:
+    """BusyBox's is a watcher beside the wait: without it the wait has no time limit."""
+    proc.add(702, "timeout", "KIOSK_WAIT=idle", exe=exe)
+    proc.nudge_display()
+    assert proc.killed == []
 
 
 @pytest.mark.parametrize("state", ["awake", ""])

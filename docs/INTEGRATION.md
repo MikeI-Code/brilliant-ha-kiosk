@@ -52,6 +52,7 @@ updates:
 
 ```
 ha-kiosk-setup reapply | enable | disable | rollback | uninstall | purge   [--detach]
+ha-kiosk-setup uninstall | purge   [--firmware-updates on|keep]
 ha-kiosk-setup wait [--timeout SECS]        default 100 s
 ha-kiosk-setup status | diagnostics | check-env FILE
 ```
@@ -183,6 +184,7 @@ After a successful activation the tool copies itself to `/var/lib/ha-kiosk/ha-ki
 | `--allow-offline` | install, reapply, enable, rollback | Health check passes without a Home Assistant connection |
 | `--detach` | every changing command | Run as a transient systemd unit and return at once (0.6) |
 | `--timeout SECS` | wait | Maximum wait |
+| `--firmware-updates on\|keep` | uninstall, purge | Where Brilliant's updater is off: turn it on again, or leave it off. Without the option it is asked on a terminal (y or n; the end of the input is exit 2 and removes nothing), and where stdin is none, a lighter block ends with the kiosk (the updater starts again with the panel, as after `disable`) and a disabled updater stays disabled, each with a log line |
 
 `--env -` and `--token-stdin` together are exit 2 (both read stdin). `--detach` with either is exit 2.
 Every option value is positional after its flag; unknown words are exit 2. Changing commands
@@ -394,18 +396,27 @@ installed tool so a newer bundle can add keys):
 ```
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
+SCREENSAVER_BACKGROUND SCREENSAVER_PHOTOS SCREENSAVER_COLOR
+SCREENSAVER_GRADIENT_LOOK SCREENSAVER_GRADIENT_COLOR SCREENSAVER_GRADIENT_SPEED SCREENSAVER_GRADIENT_RATE
+SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENSAVER_STARS_COLOR SCREENSAVER_STARS_RATE
+SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
+SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
+SCREENSAVER_SHADE_GRADIENT_LEVEL SCREENSAVER_SHADE_SHADOW_LEVEL SCREENSAVER_TINT SCREENSAVER_TINT_COLOR
+SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
+SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
+SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 NIGHT_SOURCE NIGHT_ENTITY
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
 CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
-PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
+PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER ALLOW_FIRMWARE_BLOCK WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
 ```
 
@@ -489,8 +500,10 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
+| `select/screensaver_background`, `select/screensaver_photos`, `text/screensaver_color`, `select/screensaver_gradient_look`, `text/screensaver_gradient_color`, `number/screensaver_gradient_speed`, `select/screensaver_gradient_rate`, `select/screensaver_stars_trails`, `select/screensaver_stars_speed`, `select/screensaver_stars_count`, `text/screensaver_stars_color`, `select/screensaver_stars_rate`, `select/screensaver_rain_speed`, `select/screensaver_rain_wind`, `select/screensaver_rain_count`, `text/screensaver_rain_color`, `select/screensaver_rain_rate`, `select/screensaver_snow_speed`, `select/screensaver_snow_wind`, `select/screensaver_snow_count`, `text/screensaver_snow_color`, `select/screensaver_snow_rate` (config) | kiosk | same name | `<key>/set`, see 0.12 |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
+| `select/firmware_update_block` "Firmware updates (experimental)" (config; only on panels whose `hardware_peripheral` has `software_update_enabled`) | kiosk | same name: `allowed`, `lighter block` (Brilliant's updater, `update_manager.service`, does not run), or `stronger block` (it is disabled too). Read after each discovery and command, and when the bridge applied the block again (until there is a clear answer: every `DIAG_SECS`; while the panel has not started the updater yet, the state stays what it was); a change made outside the kiosk shows at the next of these. `<key>/attributes` JSON `{explanation, needs_permission}`: `ALLOW_FIRMWARE_BLOCK` while `kiosk.env` does not have it, else empty | `<key>/set` one of the options, not retained. Writes `software_update_enabled`, and enables or disables the service. Where Brilliant's software refuses that or does not follow (it is not ready until up to two minutes after a restart), the service is started or stopped directly. The block is kept in `/var/lib/ha-kiosk/firmware-updates-off` (as `lighter` or `stronger`), not in `overrides.env`, and the bridge applies it again after a restart. Refused with `not_allowed_on_this_panel`, `not_an_option`, `no_updater`, or `updater_did_not_follow` |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
 | `select/night_source`, `text/night_entity` (config) | kiosk | same name | `<key>/set`, see 0.12 |
 | `sensor/night_decided_by` "Night decided by" (diagnostic, enum) | kiosk | `night_decided_by`: `none`, `clock`, `entity`, `clock_fallback`; `night_decided_by/attributes` JSON `{entity, entity_state, reason}`, reason `no_entity`, `not_found`, `not_on_or_off`, `no_answer`, or null | |
@@ -506,6 +519,42 @@ per-gangbox sensors), motion, and the kiosk display rows are read when the bridg
 load's power that changes without the load being switched or dimmed reaches Home Assistant up to
 `LOAD_POLL_SECS` late. Without notifications they are polled every second, as before. The other panel
 rows are polled every `DIAG_SECS` (default 60).
+
+**Smart Dimmers and Smart Plugs.** They belong to the home and every panel
+reaches them (the bus device `ble_mesh`), so they are of no panel in Home Assistant either. All
+their entities are on one device, "Brilliant Smart Switches" (identifier `brilliant_smart_switches`),
+and their topics are under `<MQTT_BASE>/mesh/`, not under a panel's `<base>`:
+
+| Component | Discovery topic, unique id | State topic | Command topic and payload |
+|---|---|---|---|
+| `switch` "Add \<name\>" (config), one for each device found | `<prefix>/switch/brilliant_mesh/<id>_added/config`, `brilliant_mesh_<id>_added` | `mesh/<id>/added`: `ON`/`OFF` | `mesh/<id>/added/set` `ON`/`OFF` |
+| `light`, a Smart Dimmer that was added (peripheral type 27) | `<prefix>/light/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON as for the wired lights | `mesh/<id>/set` JSON as for the wired lights |
+| `switch` (outlet), a Smart Plug that was added (peripheral type 83) | `<prefix>/switch/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON `{"state": "ON"/"OFF"}` | `mesh/<id>/set` JSON `{"state": "ON"/"OFF"}` |
+
+`<id>` is the peripheral's name on `ble_mesh` (lowercase hex). A device is offered when it has the
+variables `on` and `display_name`; one with `intensity` is a dimmer. A Smart Dimmer's level is
+written on a scale of 0 to 1000, or to its `max_intensity_value` if it reports one. Nothing is
+published for a device, apart from its "Add" switch, until that switch is turned on. Turning it off
+publishes an empty discovery config for the light or outlet. Retained commands are ignored.
+
+One panel serves them at a time. Each panel in full mode (`KIOSK_MQTT=1`) that can read them, and
+whose `kiosk.env` does not say `MESH_LIGHTS=off`, says so every 5 s with a retained `1` on
+`<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot). An offer counts for 20 s. The first by
+node name of those that offer and whose `<MQTT_BASE>/<node>/availability` is `online` publishes the
+discovery and the states, and carries out the commands. Every panel works that out by itself from
+the same topics, 15 s after it connected at the earliest. A panel that could not read the devices
+three times in a row withdraws its offer and looks again every 20 s. The serving panel looks every
+second, apart from the polling of the panel's own rows. An entity is available while
+the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
+(`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
+serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
+the discovery anew, with its own availability topics.
+
+What was added is the retained `mesh/<id>/added`, which only the serving panel writes. The other
+panels follow it, and each keeps the ids in `/var/lib/ha-kiosk/mesh-added`. A panel that starts to
+serve uses what the broker kept and, for a broker that kept nothing, its own file. These discovery
+topics are shared by the panels, so they are not in a panel's record of discovery topics and
+`ha-kiosk-setup` does not withdraw them.
 
 **Plain-text notices for installers** (all retained under `<base>/`):
 
@@ -589,12 +638,48 @@ hand-written until they became its first lines, and these:
 | `photo_level` | number | `PHOTO_LEVEL` | 1-15 | restart `ha-kiosk-display` |
 | `min_level` | number | `MIN_LEVEL` | 1-15, written no higher than the current `DAY_LEVEL` | nothing (`ha-kiosk-ambient.py` reads both files every `AMBIENT_SECS`) |
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
-| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
+| `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_weather_position` | select | `SCREENSAVER_WEATHER_POSITION` | `top`/`bottom`, `outer`/`middle`/`inner` (the row, outer is at the edge), and `left`/`center`/`right`, joined by `_`, such as `bottom_outer_right`, which anything else in the files shows as | nothing (as `screensaver_color`) |
+| `screensaver_weather_form` | select | `SCREENSAVER_WEATHER_FORM` | `large`, `small`, `text`, `hours`, or `days`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
+| `screensaver_clock` | switch | `SCREENSAVER_CLOCK` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_clock_position` | select | `SCREENSAVER_CLOCK_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_clock_form` | select | `SCREENSAVER_CLOCK_FORM` | `large`, `small`, `giant`, `stacked`, `analog`, or `tiny`; anything else in the files shows as `large` | nothing (as `screensaver_color`) |
+| `screensaver_date` | switch | `SCREENSAVER_DATE` | `ON`/`OFF` | nothing (as `screensaver_color`) |
+| `screensaver_date_position` | select | `SCREENSAVER_DATE_POSITION` | as `screensaver_weather_position`; anything else in the files shows as `bottom_outer_left` | nothing (as `screensaver_color`) |
+| `screensaver_date_form` | select | `SCREENSAVER_DATE_FORM` | `long`, `short`, `weekday`, `tiny_mdy`, or `tiny_dmy`; anything else in the files shows as `long` | nothing (as `screensaver_color`) |
+| `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
+| `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
+| `screensaver_shade_gradient_level` | number | `SCREENSAVER_SHADE_GRADIENT_LEVEL` | 0-100, 60 unless set | nothing (as `screensaver_color`) |
+| `screensaver_shade_shadow_level` | number | `SCREENSAVER_SHADE_SHADOW_LEVEL` | 0-100, 85 unless set | nothing (as `screensaver_color`) |
+| `screensaver_tint` | number | `SCREENSAVER_TINT` | 0-100, 0 unless set: no tint | nothing (as `screensaver_color`) |
+| `screensaver_tint_color` | text | `SCREENSAVER_TINT_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
+| `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
+| `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
+| `screensaver_gradient_look` | select | `SCREENSAVER_GRADIENT_LOOK` | `bands`/`waves`/`areas`; anything else in the files shows as `waves` | nothing (as `screensaver_color`) |
+| `screensaver_gradient_color` | text | `SCREENSAVER_GRADIENT_COLOR` | as `screensaver_color`, but not a single color; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_gradient_speed` | number | `SCREENSAVER_GRADIENT_SPEED` | 1-6 | nothing (as `screensaver_color`) |
+| `screensaver_gradient_rate` | select | `SCREENSAVER_GRADIENT_RATE` | `10`/`15`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_stars_trails` | select | `SCREENSAVER_STARS_TRAILS` | `off`/`short`/`medium`/`long`; anything else in the files shows as `off` | nothing (as `screensaver_color`) |
+| `screensaver_stars_speed` | select | `SCREENSAVER_STARS_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_count` | select | `SCREENSAVER_STARS_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_stars_color` | text | `SCREENSAVER_STARS_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_rain_speed` | select | `SCREENSAVER_RAIN_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_wind` | select | `SCREENSAVER_RAIN_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_rain_count` | select | `SCREENSAVER_RAIN_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_rain_color` | text | `SCREENSAVER_RAIN_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_rain_rate` | select | `SCREENSAVER_RAIN_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
+| `screensaver_snow_speed` | select | `SCREENSAVER_SNOW_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_wind` | select | `SCREENSAVER_SNOW_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
+| `screensaver_snow_count` | select | `SCREENSAVER_SNOW_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
+| `screensaver_snow_color` | text | `SCREENSAVER_SNOW_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
+| `screensaver_snow_rate` | select | `SCREENSAVER_SNOW_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
-| `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
+| `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
 | `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
-| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
+| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF`; `ON` refused without the microphone's permission where `kiosk.env` has `INTERCOM_MIC=1` (below) | `ha-kiosk-intercom.service` |
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
@@ -616,8 +701,11 @@ hand-written until they became its first lines, and these:
   above). So the state can be `OFF` while the setting in the file is `1`; `<key>/attributes` then
   has `stored` (`ON`) and `blocked_by` (the reason).
 * **Retained commands.** As before, a retained command is ignored for the wired lights and
-  `wake/press`, and a setting takes one. A setting that is kept on the broker comes again at
-  every reconnect; it changes nothing while the panel already has that value.
+  `wake/press`, and so it is for `firmware_update_block`. It is also ignored, and logged, for the
+  switches that can turn the microphone or the camera on (`kiosk_voice`, `kiosk_intercom`,
+  `intercom_mic`, `kiosk_capture`, and `capture_video`): it would come again at every reconnect and
+  undo an "off" sent since. Every other setting takes one, and it changes nothing while the panel
+  already has that value.
 * **Empty states.** A text that is not set has the state `""`, which a broker cannot retain. It is
   published again 15 s after every discovery, for a Home Assistant that was not listening yet.
 * **`settings_change` across a UI restart.** `kiosk_capture` restarts `ha-kiosk`, and with it the
@@ -628,19 +716,25 @@ hand-written until they became its first lines, and these:
   `settings_change` is `refused` with this reason: the old value stays and nothing is restarted.
 * **`restart_failed`.** When a `systemctl` call returns non-zero, `settings_change` is `applied`
   with the reason `restart_failed`: the value is in `overrides.env`, the service still runs
-  with the old one or is stopped. `ha-kiosk-sliders.service` has `StartLimitBurst=5` in
-  `StartLimitIntervalSec=120`, and systemd counts manual restarts, so each slider change runs
-  `systemctl reset-failed ha-kiosk-sliders.service` before its restart (its result is not
-  reported: it fails for a unit that never ran). A worker that keeps failing by itself still
-  stops after five starts.
+  with the old one or is stopped.
+* **Many changes in a short time.** systemd starts a unit five times in ten seconds
+  (`ha-kiosk-sliders.service`: five in 120 s), counts manual restarts, and does not bring back a
+  unit whose start it refused, `Restart=always` or not. So every restart from here runs
+  `systemctl reset-failed <unit>` first (its result is not reported: it fails for a unit that
+  never ran), and a unit that was restarted from here less than 3 s ago (`RESTART_GAP`) is not
+  restarted again at once: it is restarted once, 3 s after that restart, for all the changes
+  that came meanwhile (a timer set for that moment, not the poll loop). The values are written at once, and `settings_change` says `applied` at
+  once; `restart_failed` can follow. A unit that is to stop is stopped at once, and a restart of
+  the UI first restarts what still waits. A service that keeps failing by itself still stops at
+  its limit.
 * **Applied by.** `ha-kiosk-display` and `ha-kiosk` are restarted (`systemctl restart`; the UI
   with `--no-block` and last, because `ha-kiosk-bridge` is `PartOf=ha-kiosk.service` and is
   restarted with it, as are the display and slider services). An opt-in unit gets what
   `install-local.sh` does for it in `start()`: `systemctl enable <unit>` and `systemctl restart
-  <unit>` when it is to run (for the slider unit `reset-failed` in between), `systemctl disable
+  <unit>` when it is to run (`reset-failed` in between), `systemctl disable
   --now <unit>` when it is not. Whether it is to run is decided as there: voice needs
   `KIOSK_VOICE=1` and no `ALLOW_MIC` lock, intercom `KIOSK_INTERCOM=1`, capture `KIOSK_CAPTURE=1`
-  and the microphone or (with `CAPTURE_VIDEO=1`) the camera unlocked, sliders any
+  and the microphone or (with `CAPTURE_VIDEO=1`, and not on an i350) the camera unlocked, sliders any
   `SLIDER_TARGET_<n>`. The commands are fixed argument lists: no word of them comes from MQTT.
 * **Who reads `overrides.env`.** `ha-kiosk-capture.py`, `ha-kiosk-voice.py` and
   `ha-kiosk-intercom.py` get `kiosk.env` as the unit's environment and take, from
@@ -655,12 +749,20 @@ hand-written until they became its first lines, and these:
   in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
   `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
   (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
-  instead, because the camera is then all it can turn on (`permission` there). What `kiosk.env`
+  instead, because the camera is then all it can turn on (`permissions` there). The permission
+  counts against what comes of a change (`TURNS_ON_WITH`): `KIOSK_INTERCOM=1` also takes
+  `ALLOW_MIC` where `kiosk.env` has `INTERCOM_MIC=1`, and `KIOSK_CAPTURE=1` also takes
+  `ALLOW_CAMERA` where it has `CAPTURE_VIDEO=1`, unless that permission is locked (the microphone
+  or camera then stays off anyway) or `overrides.env` has turned the second setting off. A command
+  is also refused when it would leave something else on without its permission, such as
+  `INTERCOM_MIC` back on after the intercom was turned on without it. What `kiosk.env`
   itself has needs none. Without it the
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have
   `needs_permission` in `<key>/attributes` (the missing name, or empty), and the photo folder also
-  `within`.
+  `within`. Blocking Brilliant's firmware updates (`select/firmware_update_block`, 0.11) takes
+  `ALLOW_FIRMWARE_BLOCK` in the same way; `allowed` takes none, and a block that is on stays when the
+  permission goes.
 * **`motion_wake`** (the switch) writes `always` instead of `day` when it is switched on while
   the setting is `always`.
 

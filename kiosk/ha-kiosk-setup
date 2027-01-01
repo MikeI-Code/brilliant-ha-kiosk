@@ -13,6 +13,9 @@ lines on stderr, and exits with a documented code (see EXIT below and docs/INTEG
   ha-kiosk-setup rollback     activate the previous version
   ha-kiosk-setup uninstall    remove the kiosk, its code and every secret; keep photos/preferences
   ha-kiosk-setup purge        uninstall and also delete photos and preferences
+                         [--firmware-updates on|keep]   if Brilliant's firmware updates are off: turn
+                         them on again, or leave them off (asked on a terminal; without one a lighter
+                         block ends with the kiosk, and a stronger one stays)
   ha-kiosk-setup wait [--timeout SECS]   wait for a --detach job (default 100 s); exit 9 if still running
   ha-kiosk-setup status       JSON status
   ha-kiosk-setup diagnostics  JSON for a bug report: status, recent logs, the panel's loads and the
@@ -29,6 +32,7 @@ Layout: releases live in /var/lib/ha-kiosk/releases/<version> (kept across firmw
 the running copy is /etc/ha-kiosk, written by the release's own install-local.sh. The settings and
 token are kept in /var/lib/ha-kiosk/config (0600) so `reapply` can restore /etc after an update.
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -51,6 +55,9 @@ LOG = f"{VAR}/setup.log"
 UNINSTALLER = "/run/ha-kiosk-uninstall.sh"          # the copy an uninstall runs: it deletes its own folder
 RESULT = "/run/ha-kiosk/setup-result.json"
 JOB = "ha-kiosk-setup-job"
+UPDATER = "update_manager.service"      # Brilliant's firmware updater
+UPDATES_OFF = "firmware-updates-off"    # in VAR while the kiosk blocks them (ha-kiosk-common.py)
+UNITS = "/etc/systemd/system"
 STOCK_UI = "switch_ui_app"
 NO_STOCK_UI = f"Brilliant's UI did not start. On the panel: systemctl enable --now {STOCK_UI}"
 # What a bug report needs after a failed install, when the kiosk itself may be gone again: a copy of
@@ -68,19 +75,28 @@ EXIT = {"ok": 0, "error": 1, "usage": 2, "verify": 3, "config": 4,
 KEYS = set("""
 KIOSK_MODE HA_URL HA_ZOOM LAYOUT_DASHBOARD SLEEP_START SLEEP_END DAY_LEVEL DIM_LEVEL MIN_LEVEL
 IDLE_DIM_SECS NIGHT_WAKE_SECS NIGHT_MODE SCREENSAVER SCREENSAVER_WEATHER PHOTO_LEVEL PHOTO_SECS
+SCREENSAVER_BACKGROUND SCREENSAVER_PHOTOS SCREENSAVER_COLOR
+SCREENSAVER_GRADIENT_LOOK SCREENSAVER_GRADIENT_COLOR SCREENSAVER_GRADIENT_SPEED SCREENSAVER_GRADIENT_RATE
+SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENSAVER_STARS_COLOR SCREENSAVER_STARS_RATE
+SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
+SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
+SCREENSAVER_SHADE_GRADIENT_LEVEL SCREENSAVER_SHADE_SHADOW_LEVEL SCREENSAVER_TINT SCREENSAVER_TINT_COLOR
+SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
+SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
+SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 MOTION_ENDS_SCREENSAVER MOTION_SCREENSAVER_GRACE
 NIGHT_SOURCE NIGHT_ENTITY
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
 CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION
 DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES PANEL_GROUP ALLOW_MIC ALLOW_CAMERA
-ALLOW_ANY_PHOTO_FOLDER
+ALLOW_ANY_PHOTO_FOLDER ALLOW_FIRMWARE_BLOCK
 WEATHER_FX SLIDER_DEBUG SLIDER_SLOTS SLIDER_OVERLAY TEXT_SCALE TAB_LABELS
 CLOCK_WEIGHT UNLOCK_SECRET_PIN
 """.split())
@@ -384,6 +400,7 @@ def switch_to(version, allow_offline, before=None):
             os.chmod(f"{VAR}/ha-kiosk-setup.tmp", 0o755)
             os.replace(f"{VAR}/ha-kiosk-setup.tmp", f"{VAR}/ha-kiosk-setup")
         log(f"{version} active: {why}")
+        say_updates(version)
         return
     log(f"{version} did not come up ({why})")
     save_failure(version, why)              # before the rollback replaces what failed
@@ -525,6 +542,8 @@ def cmd_disable(a):
     if not back:
         raise Fail(EXIT["error"], f"disabled, but {NO_STOCK_UI}")
     log("disabled; Brilliant's UI is back. `enable` restarts the kiosk.")
+    if only_the_kiosk_blocks():
+        log(UPDATES_RETURN)
 
 
 def cmd_rollback(a):
@@ -537,6 +556,67 @@ def cmd_rollback(a):
     write(f"{VAR}/previous", cur)
 
 
+UPDATES_RETURN = "Brilliant's firmware updates come back when the panel restarts without the kiosk"
+
+
+def updates_disabled():
+    return not os.path.lexists(f"{UNITS}/multi-user.target.wants/{UPDATER}")
+
+
+def updates_off():
+    """Whether the panel has Brilliant's firmware updater and it is turned off: by the kiosk, which
+    has to be there to keep it off, or for good."""
+    return os.path.exists(f"{UNITS}/{UPDATER}") and (os.path.exists(f"{VAR}/{UPDATES_OFF}") or updates_disabled())
+
+
+def only_the_kiosk_blocks():
+    """The lighter block: the updater's service is still enabled, so the block ends with the kiosk."""
+    return (os.path.exists(f"{VAR}/{UPDATES_OFF}") and read(f"{VAR}/{UPDATES_OFF}") != "stronger"
+            and not updates_disabled())
+
+
+def say_updates(version):
+    """After a change to a version from before the blocks: nothing on it applies, shows, or ends one."""
+    if UPDATES_OFF in read(f"{REL}/{version}/ha-kiosk-common.py") or not updates_off():
+        return
+    if only_the_kiosk_blocks():
+        log(f"{version} cannot block Brilliant's firmware updates: they come back when the panel restarts")
+    else:
+        log(f"Brilliant's firmware updates stay off, and {version} cannot show or change that. "
+            f"To turn them on: systemctl enable --now {UPDATER}")
+
+
+# The same question is in scripts/uninstall.sh.
+ASK_UPDATES = """
+Brilliant's firmware updates are turned off on this panel. They will stay off after the kiosk is removed.
+
+Turn Brilliant's firmware updates back on?
+  Yes: the panel installs Brilliant's future updates, including security fixes. An update could also remove features.
+  No:  the panel stays on its current firmware. You can turn updates on later.
+
+"""
+ASK_Y_OR_N = "Type y to re-enable firmware updates, or type n to keep them disabled: "
+
+
+def ask_updates(argv, a):
+    """Before an uninstall, on a terminal: Brilliant's updates are off and nothing will show it once
+    the kiosk is gone, so whoever removes it must say whether they stay off: no answer is assumed, and
+    the end of the input removes nothing. The answer joins the options (a detached job has no
+    terminal). Nobody to ask: a block that needs the kiosk ends with it, and the other one stays."""
+    if argv[0] not in ("uninstall", "purge") or "updates" in a or not updates_off() or not sys.stdin.isatty():
+        return
+    print(ASK_UPDATES, end="", file=sys.stderr)
+    while "updates" not in a:
+        print(ASK_Y_OR_N, end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        if not line:
+            raise Fail(EXIT["usage"], "no answer about firmware updates: nothing was removed")
+        answer = {"y": "on", "yes": "on", "n": "keep", "no": "keep"}.get(line.strip().lower())
+        if answer:
+            a["updates"] = answer
+    argv += ["--firmware-updates", a["updates"]]
+
+
 def cmd_uninstall(a, purge=False):
     mqtt_state("not_installed")
     keep_photos = not purge and os.path.isdir(f"{ETC}/photos")
@@ -547,6 +627,19 @@ def cmd_uninstall(a, purge=False):
         if keep_photos:
             shutil.rmtree(f"{KEEP}/photos", ignore_errors=True)
             shutil.copytree(f"{ETC}/photos", f"{KEEP}/photos")
+    if "updates" not in a and only_the_kiosk_blocks():      # as with `disable`: nobody asked for more
+        os.remove(f"{VAR}/{UPDATES_OFF}")
+        log(UPDATES_RETURN)
+    elif updates_off():     # before Brilliant's software restarts, which then sees how it is
+        on = a.get("updates") == "on"
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(f"{VAR}/{UPDATES_OFF}")
+        verb = "enable" if on else "disable"
+        if sh("systemctl", verb, "--now", UPDATER, check=False).returncode != 0:    # say it, and go on
+            log(f"Brilliant's firmware updates: that did not work. On the panel: systemctl {verb} --now {UPDATER}")
+        else:
+            log("Brilliant's firmware updates " + ("are on again" if on else
+                                                   f"are off. To turn them on: systemctl enable --now {UPDATER}"))
     script = next((s for s in [f"{ETC}/install-local.sh"] + [f"{REL}/{v}/install-local.sh" for v in releases()]
                    if os.path.isfile(s)), None)
     if script:
@@ -787,7 +880,7 @@ def parse_args(argv):
     cmd, a, i = argv[0], {}, 1
     flags = {"--allow-offline": "allow_offline", "--token-stdin": "token_stdin", "--detach": "detach"}
     opts = {"--bundle": "bundle", "--sha256": "sha256", "--size": "size", "--env": "env",
-            "--token": "token", "--layout": "layout", "--timeout": "timeout"}
+            "--token": "token", "--layout": "layout", "--timeout": "timeout", "--firmware-updates": "updates"}
     while i < len(argv):
         if argv[i] in flags:
             a[flags[argv[i]]] = True
@@ -801,6 +894,8 @@ def parse_args(argv):
         i += 1
     if a.get("env") == "-" and a.get("token_stdin"):
         raise Fail(EXIT["usage"], "--env - and --token-stdin cannot both read stdin")
+    if a.get("updates", "keep") not in ("on", "keep"):
+        raise Fail(EXIT["usage"], "--firmware-updates is on or keep")
     return cmd, a
 
 
@@ -838,6 +933,7 @@ def main(argv):
             raise Fail(EXIT["usage"], "run as root")
         if job_running() and not os.environ.get("HA_KIOSK_SETUP_JOB"):
             raise Fail(EXIT["busy"], "a background ha-kiosk-setup job is running (use wait)")
+        ask_updates(argv, a)
         if a.get("detach"):
             return detach(argv, a)
         import fcntl

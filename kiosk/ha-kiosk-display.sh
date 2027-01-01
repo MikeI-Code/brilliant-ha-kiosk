@@ -28,14 +28,33 @@ PHOTO_LEVEL=${PHOTO_LEVEL:-12}
 #      /var/lib/ha-kiosk/ha-photos (synced from Home Assistant's media library by the bridge)
 #   2. otherwise the Brilliant app's photos, 3. otherwise Brilliant's stock art.
 # Setting PHOTO_DIRS explicitly overrides all of this.
-# STOCK_ART: fallback (default) = stock art only when there are no photos; mix = always add it;
-# off = never. Only Brilliant's real art libraries are used (not the demo/retail albums), read in
-# place from the firmware's preload folder; nothing is copied.
+# SCREENSAVER_PHOTOS, which of them:
+#   fallback (default) = these photos, and stock art when there are none; only_mine = never stock art;
+#   mix = always both; only_stock = nothing but stock art.
+# STOCK_ART is its old name, read where the new one is not set: fallback, mix, and off (= only_mine).
+# The list is written whatever SCREENSAVER_BACKGROUND is: Screensaver.qml reads that, and shows a color
+# instead where it says so.
+# Only Brilliant's real art libraries are used (not the demo/retail albums), read in place from the
+# firmware's preload folder; nothing is copied.
 OWN_PHOTO_DIRS="/etc/ha-kiosk/photos /var/lib/ha-kiosk/ha-photos"
 BRILLIANT_PHOTO_DIRS="/var/brilliant/object_store/disk_cache /var/brilliant/object_store/upload_queue"
 STOCK_DIR=/etc/brilliant/content_preload/art_library
 STOCK_LIBS="featured nature still_art animals"
-STOCK_ART=${STOCK_ART:-fallback}
+if [ -z "$SCREENSAVER_PHOTOS" ]; then
+    case "$STOCK_ART" in
+        ''|fallback) SCREENSAVER_PHOTOS=fallback ;;
+        mix) SCREENSAVER_PHOTOS=mix ;;
+        off) SCREENSAVER_PHOTOS=only_mine ;;
+        *) echo "display: STOCK_ART=$STOCK_ART is not fallback, mix, or off: using fallback"; SCREENSAVER_PHOTOS=fallback ;;
+    esac
+elif [ -n "$STOCK_ART" ]; then
+    echo "display: STOCK_ART=$STOCK_ART is not used, because SCREENSAVER_PHOTOS is set"
+fi
+case "$SCREENSAVER_PHOTOS" in
+    fallback|only_mine|mix|only_stock) ;;
+    *) echo "display: SCREENSAVER_PHOTOS=$SCREENSAVER_PHOTOS is not fallback, only_mine, mix, or only_stock: using fallback"
+       SCREENSAVER_PHOTOS=fallback ;;
+esac
 # CPU governor: full speed while someone is using the screen, frugal otherwise.
 CPU_AWAKE_GOV=${CPU_AWAKE_GOV:-performance}
 CPU_IDLE_GOV=${CPU_IDLE_GOV:-schedutil}
@@ -99,13 +118,14 @@ list_stock() {    # Brilliant's preloaded art libraries, referenced in place
 }
 build_photos() {
     out="$STATE_DIR/photos.txt"
-    if [ -n "$PHOTO_DIRS" ]; then list_images $PHOTO_DIRS > "$out.tmp"; src="PHOTO_DIRS"
+    if [ "$SCREENSAVER_PHOTOS" = only_stock ]; then list_stock > "$out.tmp"; src="Brilliant stock art"
+    elif [ -n "$PHOTO_DIRS" ]; then list_images $PHOTO_DIRS > "$out.tmp"; src="PHOTO_DIRS"
     else
         list_images $OWN_PHOTO_DIRS > "$out.tmp"; src="your photos"
         [ -s "$out.tmp" ] || { list_images $BRILLIANT_PHOTO_DIRS > "$out.tmp"; src="Brilliant app photos"; }
     fi
-    case "$STOCK_ART" in
-        off) ;;
+    case "$SCREENSAVER_PHOTOS" in
+        only_mine|only_stock) ;;
         mix) list_stock >> "$out.tmp"; src="$src + Brilliant stock art" ;;
         *) [ -s "$out.tmp" ] || { list_stock > "$out.tmp"; src="Brilliant stock art"; } ;;
     esac

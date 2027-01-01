@@ -46,6 +46,8 @@ common = _load_common()
 
 LOAD = os.environ.get("BRIDGE_LOAD", "gangbox_peripheral_0")
 PORT = int(os.environ.get("BRIDGE_PORT", "8765"))
+MESH_DEVICE = "ble_mesh"           # the bus device that holds the Smart Dimmers and Smart Plugs
+SMART_PLUG = 83                    # Brilliant's type for its Smart Plug; a Smart Dimmer is a light, 27
 
 
 class LoadControl:
@@ -87,6 +89,30 @@ class LoadControl:
 
     def my_id(self):
         return self._with_bus(lambda b: b.device_id)
+
+    def set(self, peripheral, values):
+        """Check-and-set write to one of this panel's own peripherals (see Bus.set)."""
+        return self._with_bus(lambda b: b.set(peripheral, values))
+
+    def mesh(self):
+        """Brilliant's Smart Dimmers and Smart Plugs. They belong to no panel:
+        every panel reaches them over Bluetooth mesh. {id: {variable: value}} of those that can be
+        switched, with "is_plug" added. Read-only: nothing is sent to the devices."""
+        dev = self.device(MESH_DEVICE)
+        found = {name: {**{k: x.value for k, x in (p.variables or {}).items()},
+                        "is_plug": p.peripheral_type == SMART_PLUG}
+                 for name, p in ((dev.peripherals if dev else None) or {}).items() if p}
+        return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
+
+    def apply_mesh(self, req, switch):
+        """Switch or dim one of them (its id), with the requests apply() takes."""
+        v = self.mesh()[switch]
+        top = common.mesh_level_max(v)
+        cur = {"on": v["on"] == "1", "brightness": round(100 * int(v.get("intensity") or 0) / top),
+               "has_level": "intensity" in v, "max_level": top}
+        values = self._values(req, cur)
+        if values:
+            self.set_on(MESH_DEVICE, switch, values)
 
     def set_on(self, device_id, peripheral, values):
         """Check-and-set write to a peripheral of another bus device (as Brilliant's own UI does).
@@ -139,8 +165,10 @@ class LoadControl:
                 "power": int(v["power"].value) if "power" in v else None,
                 "name": (v["display_name"].value or "").strip() if "display_name" in v else ""}
 
-    def apply(self, req, peripheral=LOAD):
-        cur = self.state(peripheral)
+    @staticmethod
+    def _values(req, cur):
+        """What a request ({"on"}, {"toggle"}, {"brightness": %} or {"step": %}) writes to a load
+        whose state is ``cur``."""
         values = {}
         if "toggle" in req:
             values["on"] = "0" if cur["on"] else "1"
@@ -158,8 +186,12 @@ class LoadControl:
                 if cur["has_level"]:
                     values["intensity"] = str(int(round(min(100.0, pct) * cur["max_level"] / 100)))
                 values["on"] = "1"
+        return values
+
+    def apply(self, req, peripheral=LOAD):
+        values = self._values(req, self.state(peripheral))
         if values:
-            self._with_bus(lambda b: b.set(peripheral, values))
+            self.set(peripheral, values)
         return self.state(peripheral)
 
 
@@ -216,7 +248,7 @@ class Changes:
     """
 
     SOURCE = {"display": "files", "settings": "files",
-              "load": "bus", "motion": "bus", "ring": "bus", "security": "bridge", "night": "bridge"}
+              "load": "bus", "motion": "bus", "ring": "ring", "security": "bridge", "night": "bridge"}
     DISTRUST_SECS = 3600
     LATE_SECS = 0.5
     UI = ("display", "settings", "load", "security")     # the kinds GET /changes reports to the UI
@@ -230,29 +262,38 @@ class Changes:
 
     def mark(self, *kinds):
         with self.cv:
-            for kind in kinds:
-                self.counts[kind] += 1
-            self.cv.notify_all()
+            self._count(kinds)
+
+    def _count(self, kinds):
+        for kind in kinds:
+            self.counts[kind] += 1
+        self.cv.notify_all()
 
     def source(self, name, telling):
-        """A source connected or disconnected: its readers stop polling every `blind` seconds, or start."""
+        """A source connected or disconnected: its readers stop polling every `blind` seconds, or start.
+        Its kinds count as changed, so every reader (and the UI's held request) learns of it at once,
+        and reads what may have changed while nothing was notified."""
         with self.cv:
             if (name in self.telling) != telling:
                 (self.telling.add if telling else self.telling.discard)(name)
-                self.cv.notify_all()
+                self._count(k for k, source in self.SOURCE.items() if source == name)
 
     def told(self, kind):
         return self.SOURCE[kind] in self.telling and time.monotonic() >= self.untold.get(kind, 0)
 
     def found(self, kind, seen):
         """A reader found a change of `kind` that it was not notified of. If the notification does
-        not arrive within LATE_SECS either, it was missed: the kind is polled for DISTRUST_SECS."""
+        not arrive within LATE_SECS either, it was missed: the kind is polled for DISTRUST_SECS.
+        While the source is disconnected no notification was due, so none was missed."""
+        if self.SOURCE[kind] not in self.telling:
+            return
         if self.wait(seen, (kind,), self.LATE_SECS, self.LATE_SECS)[kind] != seen.get(kind):
             return
         with self.cv:
             trusted = self.told(kind)
             self.untold[kind] = time.monotonic() + self.DISTRUST_SECS
-            self.cv.notify_all()
+            if trusted:                  # the other readers missed it too
+                self._count((kind,))
         if trusted:
             print(f"bridge: missed notification for {kind}; polling every second "
                   f"for the next {self.DISTRUST_SECS // 60} minutes", flush=True)
@@ -407,6 +448,8 @@ class BluetoothScan:
 
     def view(self, is_open):
         """The UI: a camera view is open (again every few seconds), or has closed. Never raises."""
+        if common.is_imx6():             # there only BLUETOOTH_SCAN_LESS counts (follow)
+            return None
         with self.lock:
             if self.timer:
                 self.timer.cancel()
@@ -677,6 +720,7 @@ class Night:
 
 
 control = LoadControl()
+firmware_updates = common.FirmwareUpdates(control)
 changes = Changes()
 bluetooth_scan = BluetoothScan()
 night = Night()
@@ -961,8 +1005,8 @@ class RingWatch:
         try:
             dev = control.device("schlage")
             there = dev is not None
-        except RuntimeError:                 # the bus answered: no such device
-            dev, there = None, False
+        except RuntimeError as e:            # the bus answered: no such device, or not ready yet
+            dev, there = None, "unknown device" not in str(e).lower()
         except Exception:                    # the bus is away: not known
             dev = None
         locks = []
@@ -1354,6 +1398,7 @@ def start_mqtt():
     mqtt_link = mod.KioskMqtt(env, control, control.info(), changes)
     mqtt_link.on_written = settings_written
     mqtt_link.night_decided_by = night.decided_by
+    mqtt_link.updates = firmware_updates
     mqtt_link.start()
 
 
@@ -1388,15 +1433,21 @@ def notice_kind(peripheral, values):
 def bus_notices():
     """Subscribes to Brilliant's bus and marks its notifications in `changes`: a wired load that was
     switched or dimmed, a movement that began or ended, a doorbell press, and a new alarm mode. Their
-    readers then do not have to poll the bus every second. Without a connection they poll as before."""
+    readers then do not have to poll the bus every second. Without a connection they poll as before.
+    The panel comes first, and Ring may be refused: a home without Ring has no such device."""
     said = None
     while True:
         bus = None
         try:
             bus = Bus(name="ha_kiosk_notices")
-            bus.subscribe("ring_virtual_device")
             bus.subscribe()
+            try:
+                bus.subscribe("ring_virtual_device")
+                has_ring = True
+            except RuntimeError:         # the bus answered with an error: the connection is fine
+                has_ring = False
             changes.source("bus", True)
+            changes.source("ring", has_ring)
             for peripheral, values in bus.notices():
                 said = None
                 kind = notice_kind(peripheral, values)
@@ -1407,6 +1458,7 @@ def bus_notices():
                 said = str(e)
                 print(f"bridge: no notifications from the bus ({e}); polling it instead", flush=True)
         changes.source("bus", False)
+        changes.source("ring", False)
         try:
             bus and bus.close()
         except Exception:  # noqa: BLE001
@@ -1451,6 +1503,24 @@ def watch_motion():
             reader.found("motion")       # was there a notification for it?
         seen = moved
         reader.wait(MOTION_QUIET_SECS, MOTION_BLIND_SECS)
+
+
+UPDATES_LOOK_SECS = 60              # the updater waits 5 minutes after its start before it looks
+
+
+def watch_updates():
+    """Brilliant's firmware updates stay off after a restart, if a block was chosen. While none is,
+    this waits for one and looks at nothing."""
+    while True:
+        firmware_updates.chosen.clear()
+        try:
+            if not firmware_updates.kept():
+                firmware_updates.chosen.wait()
+            if firmware_updates.keep_off():
+                print("bridge: Brilliant's firmware updates turned off again", flush=True)
+        except Exception as e:  # noqa: BLE001 - the bus may still be starting: at the next look
+            print(f"bridge: firmware updates: {e}", flush=True)
+        time.sleep(UPDATES_LOOK_SECS)
 
 
 def start_photo_sync():
@@ -1504,6 +1574,7 @@ def main():
     threading.Thread(target=bus_notices, daemon=True).start()
     threading.Thread(target=follow_settings, daemon=True).start()
     threading.Thread(target=watch_motion, daemon=True).start()
+    threading.Thread(target=watch_updates, daemon=True).start()
     try:
         start_mqtt()
     except Exception as e:

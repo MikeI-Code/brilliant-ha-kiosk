@@ -25,6 +25,7 @@ from tests.test_kiosk_always_on_load import ALWAYS_ON, DIMMER, Control
 from tests.test_kiosk_dashboard_buttons import NODE as NODE_JS
 from tests.test_kiosk_dashboard_buttons import _node
 from tests.test_kiosk_discovery_withdraw import NODE, _kiosk_mqtt
+from tests.test_kiosk_hardening import _functions
 from tests.test_kiosk_i350 import _shell_function
 from tests.test_kiosk_overrides import (
     mqtt_mod,  # noqa: F401  (fixture)
@@ -35,8 +36,12 @@ from tests.test_kiosk_settings_keys import _setup_keys
 ROOT = Path(__file__).resolve().parent.parent
 KIOSK = ROOT / "kiosk"
 BASE = f"brilliant_kiosk/{NODE}"
-DISPLAY = ["systemctl", "restart", "ha-kiosk-display"]
-UI = ["systemctl", "--no-block", "restart", "ha-kiosk"]
+# What restarts a unit: its count of starts is cleared first, so a run of changes is never refused.
+DISPLAY = [
+    ["systemctl", "reset-failed", "ha-kiosk-display"],
+    ["systemctl", "restart", "ha-kiosk-display"],
+]
+UI = [["systemctl", "reset-failed", "ha-kiosk"], ["systemctl", "--no-block", "restart", "ha-kiosk"]]
 STRIPS = {"event0": "brilliant_captouch", "event1": "Goodix Capacitive TouchScreen"}
 OFFICE = {
     "gangbox_peripheral_0": {"display_name": "Back steps", "on": "0", "power": "0"},
@@ -52,9 +57,11 @@ needs_node = pytest.mark.skipif(NODE_JS is None, reason="node is not installed")
 
 def on(unit: str) -> list[list[str]]:
     name = f"ha-kiosk-{unit}.service"
-    # The slider unit alone has a start limit, which a run of changes must not trip.
-    clear = [["systemctl", "reset-failed", name]] if unit == "sliders" else []
-    return [["systemctl", "enable", name], *clear, ["systemctl", "restart", name]]
+    return [
+        ["systemctl", "enable", name],
+        ["systemctl", "reset-failed", name],
+        ["systemctl", "restart", name],
+    ]
 
 
 def off(unit: str) -> list[list[str]]:
@@ -157,6 +164,20 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("Rooms/Bobs", "Rooms/Bobs"),
                 ("", ""),
             ],
+            "screensaver_color": [
+                ("#1b2a41", "#1b2a41"),
+                ("theme", "theme"),
+                ("#1B2A41 #5b7fa6 180", "#1B2A41 #5b7fa6 180"),
+                ("#111111 #222222 #333333 #444444 359", "#111111 #222222 #333333 #444444 359"),
+            ],
+            "screensaver_gradient_color": [
+                ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
+                ("theme", "theme"),
+            ],
+            "screensaver_tint_color": [("#3a2410", "#3a2410")],
+            "screensaver_stars_color": [("#6fb7ff", "#6fb7ff"), ("#FFFFFF", "#FFFFFF")],
+            "screensaver_rain_color": [("#6fb7ff", "#6fb7ff")],
+            "screensaver_snow_color": [("#6fb7ff", "#6fb7ff")],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -215,6 +236,42 @@ UNSET = {
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
+    "screensaver_weather_position": "bottom_outer_right",
+    "screensaver_weather_form": "large",
+    "screensaver_clock": "ON",
+    "screensaver_clock_position": "bottom_outer_left",
+    "screensaver_clock_form": "large",
+    "screensaver_date": "ON",
+    "screensaver_date_position": "bottom_outer_left",
+    "screensaver_date_form": "long",
+    "screensaver_foreground": "panel",
+    "screensaver_shade": "gradient",
+    "screensaver_shade_gradient_level": "60",
+    "screensaver_shade_shadow_level": "85",
+    "screensaver_tint": "0",
+    "screensaver_tint_color": "#000000",
+    "screensaver_background": "photos",
+    "screensaver_photos": "fallback",
+    "screensaver_color": "#000000",
+    "screensaver_gradient_look": "waves",
+    "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
+    "screensaver_gradient_speed": "3",
+    "screensaver_gradient_rate": "30",
+    "screensaver_stars_trails": "off",
+    "screensaver_stars_speed": "normal",
+    "screensaver_stars_count": "normal",
+    "screensaver_stars_color": "#ffffff",
+    "screensaver_stars_rate": "30",
+    "screensaver_rain_speed": "normal",
+    "screensaver_rain_wind": "calm",
+    "screensaver_rain_count": "normal",
+    "screensaver_rain_color": "#a9c8f0",
+    "screensaver_rain_rate": "30",
+    "screensaver_snow_speed": "normal",
+    "screensaver_snow_wind": "calm",
+    "screensaver_snow_count": "normal",
+    "screensaver_snow_color": "#ffffff",
+    "screensaver_snow_rate": "30",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -229,29 +286,65 @@ UNSET = {
 # What a change of each setting runs when the unit it belongs to is wanted (ON / a new value) and
 # when it is not (OFF). With an empty kiosk.env: no lock, and no other feature switched on.
 RUNS = {
-    "screensaver": [DISPLAY],
-    "night_mode": [DISPLAY],
-    "motion_wake": [DISPLAY],
-    "motion_ends_screensaver": [DISPLAY],
-    "smart_dim": [DISPLAY],
-    "day_level": [DISPLAY],
-    "sleep_start": [DISPLAY],
-    "sleep_end": [DISPLAY],
+    "screensaver": DISPLAY,
+    "night_mode": DISPLAY,
+    "motion_wake": DISPLAY,
+    "motion_ends_screensaver": DISPLAY,
+    "smart_dim": DISPLAY,
+    "day_level": DISPLAY,
+    "sleep_start": DISPLAY,
+    "sleep_end": DISPLAY,
     "night_source": [],  # the bridge tells the UI (on_written)
     "night_entity": [],
     "ha_photo_folder": [],  # the bridge tells the photo sync (on_written)
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
-    "text_scale": [DISPLAY],
-    "tab_labels": [DISPLAY],
-    "idle_dim_secs": [DISPLAY],
-    "night_wake_secs": [DISPLAY],
-    "dim_level": [DISPLAY],
-    "photo_level": [DISPLAY],
+    "text_scale": DISPLAY,
+    "tab_labels": DISPLAY,
+    "idle_dim_secs": DISPLAY,
+    "night_wake_secs": DISPLAY,
+    "dim_level": DISPLAY,
+    "photo_level": DISPLAY,
     "min_level": [],
     "photo_secs": [],
-    "screensaver_weather": [],
+    "screensaver_weather": [],  # Screensaver.qml reads these when it starts, and while it shows
+    "screensaver_weather_position": [],
+    "screensaver_weather_form": [],
+    "screensaver_clock": [],
+    "screensaver_clock_position": [],
+    "screensaver_clock_form": [],
+    "screensaver_date": [],
+    "screensaver_date_position": [],
+    "screensaver_date_form": [],
+    "screensaver_foreground": [],
+    "screensaver_shade": [],
+    "screensaver_shade_gradient_level": [],
+    "screensaver_shade_shadow_level": [],
+    "screensaver_tint": [],
+    "screensaver_tint_color": [],
+    "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
+    "screensaver_photos": DISPLAY,
+    "screensaver_color": [],  # as screensaver_background
+    "screensaver_gradient_look": [],
+    "screensaver_gradient_color": [],
+    "screensaver_gradient_speed": [],
+    "screensaver_gradient_rate": [],
+    "screensaver_stars_trails": [],
+    "screensaver_stars_speed": [],
+    "screensaver_stars_count": [],
+    "screensaver_stars_color": [],
+    "screensaver_stars_rate": [],
+    "screensaver_rain_speed": [],
+    "screensaver_rain_wind": [],
+    "screensaver_rain_count": [],
+    "screensaver_rain_color": [],
+    "screensaver_rain_rate": [],
+    "screensaver_snow_speed": [],
+    "screensaver_snow_wind": [],
+    "screensaver_snow_count": [],
+    "screensaver_snow_color": [],
+    "screensaver_snow_rate": [],
     "motion_clear_secs": [],
-    "kiosk_capture": [*on("capture"), UI],
+    "kiosk_capture": [*on("capture"), *UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
     "kiosk_voice": on("voice"),
     "kiosk_intercom": on("intercom"),
@@ -331,7 +424,7 @@ def test_every_setting_is_offered_on_the_panels_device(
             assert (config["min"], config["max"], config["step"]) == (s.low, s.high, 1)
             assert config.get("unit_of_measurement", "") == s.unit
         if s.kind == "select":
-            assert config["options"] == list(s.options)
+            assert config["options"] == list(s.names or s.options)
         if s.kind == "text":
             assert (config["mode"], config["min"], config["max"]) == ("text", s.low, s.high)
             assert config["pattern"] == s.pattern
@@ -350,6 +443,10 @@ def test_an_older_panel_is_not_offered_what_only_an_i350_has(
     assert set(mqtt_mod.IMX6_ONLY) <= set(k.offered)  # and it has what only an i.MX6 offers
     assert ("switch", "bluetooth_scan_less") in _configs(k)
     assert ("switch", "camera_wifi_first") not in _configs(k)
+    rates = [f"screensaver_{kind}_rate" for kind in ("gradient", "stars", "rain", "snow")]
+    assert sorted(mqtt_mod.RATES) == sorted(rates)
+    k._poll_settings()
+    assert [k.last[key] for key in rates] == ["15"] * 4  # an i350 shows 30 (UNSET)
     _send(k, "camera_wifi_first", "ON")
     assert not Path(mqtt_mod.OVERRIDES).exists()
     assert _change(k) == ("none", None, None)
@@ -518,6 +615,28 @@ def test_a_switch_takes_its_command_in_any_case(panel: Any, payload: str) -> Non
         ("SCREENSAVER_WEATHER=No", "screensaver_weather", "OFF"),
         ("SCREENSAVER_WEATHER=1", "screensaver_weather", "ON"),
         ("SCREENSAVER_WEATHER=nope", "screensaver_weather", "ON"),
+        ("SCREENSAVER_CLOCK=off", "screensaver_clock", "OFF"),
+        ("SCREENSAVER_CLOCK=1", "screensaver_clock", "ON"),
+        ("SCREENSAVER_DATE=0", "screensaver_date", "OFF"),
+        ("SCREENSAVER_CLOCK_FORM=analog", "screensaver_clock_form", "analog"),
+        ("SCREENSAVER_CLOCK_FORM=Analog", "screensaver_clock_form", "large"),
+        ("SCREENSAVER_DATE_FORM=tiny_dmy", "screensaver_date_form", "tiny_dmy"),
+        ("SCREENSAVER_WEATHER_FORM=week", "screensaver_weather_form", "large"),
+        (
+            "SCREENSAVER_CLOCK_POSITION=top_inner_center",
+            "screensaver_clock_position",
+            "top_inner_center",
+        ),
+        ("SCREENSAVER_CLOCK_POSITION=top", "screensaver_clock_position", "bottom_outer_left"),
+        ("SCREENSAVER_WEATHER_POSITION=", "screensaver_weather_position", "bottom_outer_right"),
+        ("SCREENSAVER_FOREGROUND=off", "screensaver_foreground", "off"),
+        ("SCREENSAVER_FOREGROUND=0", "screensaver_foreground", "panel"),
+        ("SCREENSAVER_SHADE=shadow", "screensaver_shade", "shadow"),
+        ("SCREENSAVER_SHADE=none", "screensaver_shade", "gradient"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=0", "screensaver_shade_gradient_level", "0"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=150", "screensaver_shade_gradient_level", "100"),
+        ("SCREENSAVER_SHADE_SHADOW_LEVEL=dark", "screensaver_shade_shadow_level", "85"),
+        ("SCREENSAVER_TINT=40", "screensaver_tint", "40"),
         ("KIOSK_VOICE=1", "kiosk_voice", "ON"),
         ("KIOSK_VOICE=true", "kiosk_voice", "OFF"),  # the service wants exactly 1
     ],
@@ -575,6 +694,7 @@ def test_a_valid_command_is_written_and_restarts_what_reads_it(panel: Any, key: 
         ("tab_labels", "", "not_an_option"),
         ("screensaver", "yes", "not_an_option"),
         ("screensaver", "", "not_an_option"),
+        ("screensaver_color", "blue", "not_a_color"),
     ],
 )
 def test_a_bad_value_is_refused_and_the_old_one_stays(
@@ -617,6 +737,21 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("sleep_start", "7:00"),
         ("sleep_end", "07:60"),
         ("sleep_end", ""),
+        ("screensaver_color", ""),
+        ("screensaver_color", "blue"),
+        ("screensaver_color", "themes"),
+        ("screensaver_color", "theme 180"),
+        ("screensaver_color", "#fff"),
+        ("screensaver_color", "#1b2a41 #5b7fa6"),  # a gradient without its direction
+        ("screensaver_color", "#1b2a41 180"),  # a direction without a second color
+        ("screensaver_color", "#1b2a41  #5b7fa6 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 1800"),
+        ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
+        ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
+        ("screensaver_stars_color", "#1b2a41 #5b7fa6 180"),  # no gradient
+        ("screensaver_stars_color", "theme"),
+        ("screensaver_tint_color", "theme"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:
@@ -653,7 +788,7 @@ def test_a_retained_setting_is_taken_and_restarts_nothing_twice(panel: Any, key:
     for _ in range(3):
         _send(panel, key, good, retain=True)
     assert len(_overrides(panel)) == 1
-    assert panel.mod.restarts == [DISPLAY]
+    assert panel.mod.restarts == DISPLAY
     assert _change(panel) == ("unchanged", key, None)
 
 
@@ -703,7 +838,7 @@ def test_the_older_entities_write_and_restart_what_they_always_did(panel: Any) -
         "MOTION_ENDS_SCREENSAVER": "1",
     }
     assert _overrides(panel) == written
-    assert panel.mod.restarts == [DISPLAY] * 5
+    assert panel.mod.restarts == DISPLAY * 5
     assert _change(panel) == ("applied", "motion_ends_screensaver", None)
     _send(panel, "text_scale", "1.3")  # not one of the sizes offered
     assert _overrides(panel) == written
@@ -713,8 +848,8 @@ def test_the_older_entities_write_and_restart_what_they_always_did(panel: Any) -
 def test_the_states_are_worked_out_again_only_when_a_setting_changed(
     panel: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The service looks once a second. With the same two files as at the last look, it works
-    nothing out; after a change, a command, or a discovery, it does."""
+    """With the same two files as at the last look, the service works nothing out; after a
+    change or a discovery it does, and a command is answered at once."""
     worked: list[bool] = []
     real = panel._publish_settings
     monkeypatch.setattr(
@@ -732,12 +867,14 @@ def test_the_states_are_worked_out_again_only_when_a_setting_changed(
     panel.kiosk_env.write_text("DIM_LEVEL=7\n")  # changed by hand, or by the setup tool
     assert looks() == 1
     assert panel.last["dim_level"] == "7"
-    _send(panel, "photo_secs", "20")  # written by a command
-    assert looks() == 1
-    _send(panel, "photo_secs", "abc")  # refused: the old value is said again
+    worked.clear()
+    _send(panel, "photo_secs", "20")  # written by a command: said at once, not at the next look
+    assert len(worked) == 1
+    assert looks() == 0
     panel.c.published.clear()
-    assert looks() == 1
+    _send(panel, "photo_secs", "abc")  # refused: the old value is said again
     assert (f"{BASE}/photo_secs", "20", True) in panel.c.published
+    assert looks() == 0
     panel.publish_discovery()  # Home Assistant restarted
     assert looks() == 1
     assert looks() == 0
@@ -806,7 +943,7 @@ def test_the_motion_wake_switch_writes_off_and_day(panel: Any) -> None:
         _send(panel, "motion_wake", payload)
         assert _overrides(panel) == {"MOTION_WAKE": "day"}
         assert _change(panel) == ("refused", "motion_wake", "not_an_option")
-    assert panel.mod.restarts == [DISPLAY] * 2
+    assert panel.mod.restarts == DISPLAY * 2
     for hand_written, shown in (("0", "OFF"), ("sometimes", "ON"), ("always", "ON")):
         Path(panel.mod.OVERRIDES).write_text(f'MOTION_WAKE="{hand_written}"\n')
         assert _state(panel, "motion_wake") == shown  # as ha-kiosk-display.sh takes it
@@ -896,6 +1033,20 @@ def test_every_switch_of_a_microphone_or_camera_has_its_lock(mqtt_mod: types.Mod
         ),  # off needs none
         ("ALLOW_MIC=0\nALLOW_CAMERA=0", 'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="1"', set()),
         ("CAPTURE_VIDEO=1", "", set()),
+        # What kiosk.env has on for when the other goes on takes its permission too.
+        ("INTERCOM_MIC=1", 'KIOSK_INTERCOM="1"', set()),
+        ("INTERCOM_MIC=1\nALLOW_MIC=1", 'KIOSK_INTERCOM="1"', {"intercom"}),
+        ("INTERCOM_MIC=1\nALLOW_MIC=0", 'KIOSK_INTERCOM="1"', {"intercom"}),  # locked: it stays off
+        (
+            "INTERCOM_MIC=1",
+            'KIOSK_INTERCOM="1"\nINTERCOM_MIC="0"',
+            {"intercom"},
+        ),  # turned off first
+        ("INTERCOM_MIC=1\nKIOSK_INTERCOM=1", 'KIOSK_INTERCOM="1"', {"intercom"}),  # its own
+        ("CAPTURE_VIDEO=1\nALLOW_MIC=1", 'KIOSK_CAPTURE="1"', set()),
+        ("CAPTURE_VIDEO=1\nALLOW_MIC=1\nALLOW_CAMERA=1", 'KIOSK_CAPTURE="1"', {"capture"}),
+        ("CAPTURE_VIDEO=1\nALLOW_MIC=1\nALLOW_CAMERA=0", 'KIOSK_CAPTURE="1"', {"capture"}),
+        ("CAPTURE_VIDEO=1\nALLOW_MIC=1", 'KIOSK_CAPTURE="1"\nCAPTURE_VIDEO="0"', {"capture"}),
         ("SLIDER_TARGET_2=light.office", "", {"sliders"}),
         ("", 'SLIDER_TARGET_1="Office"', {"sliders"}),
         ("SLIDER_TARGET_1=Office", 'SLIDER_TARGET_1=""', set()),
@@ -941,8 +1092,8 @@ def test_a_unit_runs_exactly_where_the_installer_would_start_it(
         expected = on(unit) if unit in wanted else off(unit)
         assert mqtt_mod.unit_commands(name, base, cfg) == expected
     assert mqtt_mod.unit_wanted("ha-kiosk-display", base, cfg) is None
-    assert mqtt_mod.unit_commands("ha-kiosk-display", base, cfg) == [DISPLAY]
-    assert mqtt_mod.unit_commands("ha-kiosk", base, cfg) == [UI]
+    assert mqtt_mod.unit_commands("ha-kiosk-display", base, cfg) == DISPLAY
+    assert mqtt_mod.unit_commands("ha-kiosk", base, cfg) == UI
 
 
 def test_capture_and_the_ui_come_up_in_that_order(panel: Any) -> None:
@@ -952,14 +1103,14 @@ def test_capture_and_the_ui_come_up_in_that_order(panel: Any) -> None:
     assert "PartOf=ha-kiosk.service" in bridge
     panel.kiosk_env.write_text("ALLOW_CAMERA=1\nALLOW_MIC=1\n")
     _send(panel, "kiosk_capture", "ON")
-    assert panel.mod.restarts == [*on("capture"), UI]
+    assert panel.mod.restarts == [*on("capture"), *UI]
     panel.mod.restarts.clear()
     _send(panel, "capture_video", "ON")
     assert panel.mod.restarts == on("capture")  # a lighter service is enough: no UI restart
     assert _overrides(panel) == {"KIOSK_CAPTURE": "1", "CAPTURE_VIDEO": "1"}
     panel.mod.restarts.clear()
     _send(panel, "kiosk_capture", "OFF")
-    assert panel.mod.restarts == [*off("capture"), UI]
+    assert panel.mod.restarts == [*off("capture"), *UI]
 
 
 def test_the_camera_restarts_the_ui_where_the_capture_service_comes_or_goes_with_it(
@@ -969,11 +1120,11 @@ def test_the_camera_restarts_the_ui_where_the_capture_service_comes_or_goes_with
     service when it starts, so it would not show or drop the Capture tab by itself."""
     panel.kiosk_env.write_text("KIOSK_CAPTURE=1\nALLOW_MIC=0\nALLOW_CAMERA=1\n")
     _send(panel, "capture_video", "ON")
-    assert panel.mod.restarts == [*on("capture"), UI]
+    assert panel.mod.restarts == [*on("capture"), *UI]
     assert (_state(panel, "kiosk_capture"), _state(panel, "capture_video")) == ("ON", "ON")
     panel.mod.restarts.clear()
     _send(panel, "capture_video", "OFF")
-    assert panel.mod.restarts == [*off("capture"), UI]
+    assert panel.mod.restarts == [*off("capture"), *UI]
     assert _state(panel, "kiosk_capture") == "OFF"
 
 
@@ -982,11 +1133,11 @@ def test_dropped_unsafe_entries_still_restart_the_display_service_once(panel: An
     Path(panel.mod.OVERRIDES).write_text("EVIL=$(touch pwned)\n")
     panel.kiosk_env.write_text("ALLOW_MIC=1\n")
     _send(panel, "kiosk_voice", "ON")
-    assert panel.mod.restarts == [*on("voice"), DISPLAY]
+    assert panel.mod.restarts == [*on("voice"), *DISPLAY]
     Path(panel.mod.OVERRIDES).write_text("EVIL=$(touch pwned)\n")
     panel.mod.restarts.clear()
     _send(panel, "kiosk_capture", "ON")  # the UI's restart takes the display service with it
-    assert panel.mod.restarts == [*on("capture"), UI]
+    assert panel.mod.restarts == [*on("capture"), *UI]
 
 
 def test_several_settings_are_written_together_or_not_at_all(
@@ -999,7 +1150,7 @@ def test_several_settings_are_written_together_or_not_at_all(
     assert mqtt_mod.read_env(mqtt_mod.OVERRIDES) == {"A": "1", "B": "2"}
     assert mqtt_mod.restarts == []
     assert set_override(mqtt_mod, "A", "3") is True
-    assert mqtt_mod.restarts == [DISPLAY]
+    assert mqtt_mod.restarts == DISPLAY
 
 
 # ---------------------------------------------------------------- the opt-in services
@@ -1076,11 +1227,21 @@ var input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 
 def _ui(script: str, cases: list[tuple[str, str]]) -> Any:
     """What ``script`` (it returns) makes of each (overrides.env, kiosk.env)."""
-    files = [{"overrides.env": over, "kiosk.env": env} for over, env in cases]
+    return _on_files(script, [{"overrides.env": over, "kiosk.env": env} for over, env in cases])
+
+
+def _on_files(script: str, files: list[dict[str, str]]) -> Any:
+    """What ``script`` (it returns) makes of each set of files, by their names."""
     return _node(
         f"{UI_FILES}\nlog(JSON.stringify(input.map(function (f) {{ files = f;\n{script}\n}})));",
         files,
     )
+
+
+# Ha.settings() of the screen, on the files of _ui.
+UI_SETTINGS = "function readFile(path) { return Ha.readFile(path); }\n" + _functions(
+    "Ha.qml", "settings"
+)
 
 
 @needs_node
@@ -1102,17 +1263,19 @@ def test_the_screensaver_reads_its_two_settings_from_the_overrides_first() -> No
         ("", "SCREENSAVER_WEATHER=0\nSCREENSAVER_WEATHER=1"): [15, False],
         ('SCREENSAVER_WEATHER="1"', "SCREENSAVER_WEATHER=1\nSCREENSAVER_WEATHER=0"): [15, True],
     }
-    saver = (ROOT / "native" / "Screensaver.qml").read_text(encoding="utf-8")
-    load = re.search(r"^    function load\(.*?^    }$", saver, re.M | re.S)
-    first = re.search(r"property int photoSecs: (\d+)", saver)
-    weather = re.search(r"property bool showWeather: (\w+)", saver)
-    assert load and first and weather
+    read = {
+        name: re.search(r"^    function read\(.*?(?: }|^    })$", text, re.M | re.S)
+        for name in ("SaverPhotos.qml", "SaverWeather.qml")
+        for text in [(ROOT / "native" / name).read_text(encoding="utf-8")]
+    }
+    photos, weather = read["SaverPhotos.qml"], read["SaverWeather.qml"]
+    assert photos and weather
     script = (
-        f"var photoSecs = 99, showWeather = {weather.group(1)}, photos, pos;\n"
-        "function shuffle(list) { return list; }\n"
-        f"{load.group()}\nload(); return [photoSecs, showWeather];"
+        "var photoSecs = 99, on = null, list = [];\n"
+        f"{UI_SETTINGS}\n{photos.group()}\nread(settings());\n"
+        f"(function () {{ {weather.group()}\nread(settings()); }})();\n"
+        "return [photoSecs, on];"
     )
-    assert first.group(1) == "15"
     assert _ui(script, list(cases)) == list(cases.values())
 
 
@@ -1607,9 +1770,6 @@ def test_a_run_of_slider_changes_does_not_trip_the_units_start_limit(office: Any
     assert office.mod.restarts == on("sliders") * len(commands)
     restarts = [i for i, c in enumerate(office.mod.restarts) if c[1] == "restart"]
     assert all(office.mod.restarts[i - 1] == ["systemctl", "reset-failed", name] for i in restarts)
-    # Only for the unit that has the limit.
-    for other in ("capture", "voice", "intercom"):
-        assert ["systemctl", "reset-failed", f"ha-kiosk-{other}.service"] not in on(other)
 
 
 def _failing(k: Any, *words: str) -> list[list[str]]:
@@ -1706,7 +1866,7 @@ def test_capture_goes_on_with_a_locked_microphone_once_the_camera_is_on(panel: A
     panel.mod.restarts.clear()
     _send(panel, "kiosk_capture", "ON")
     assert _change(panel) == ("applied", "kiosk_capture", None)
-    assert panel.mod.restarts == [*on("capture"), UI]
+    assert panel.mod.restarts == [*on("capture"), *UI]
     assert _state(panel, "kiosk_capture") == "ON"
 
 
@@ -1772,8 +1932,8 @@ def test_the_result_is_said_before_the_ui_restart_ends_this_service(panel: Any) 
     )
     panel.kiosk_env.write_text("ALLOW_MIC=1\n")
     _send(panel, "kiosk_capture", "ON")
-    assert [command for command, _ in seen] == [*on("capture"), UI]
-    assert seen[-1] == (UI, "applied")
+    assert [command for command, _ in seen] == [*on("capture"), *UI]
+    assert seen[-1] == (UI[-1], "applied")
     assert json.loads(panel.last["settings_change/attributes"]) == {
         "entity": "kiosk_capture",
         "reason": None,
@@ -1941,7 +2101,7 @@ def test_every_setting_says_what_it_does(panel: Any) -> None:
             attributes = json.loads(panel.last[f"{key}/attributes"])
             permission = [name for name in attributes if name in ("needs_permission", "within")]
             assert bool(permission) is (
-                panel.mod.SETTING_BY_KEY[key].var in panel.mod.common.PERMISSIONS
+                panel.mod.SETTING_BY_KEY[key].var in panel.mod.common.GUARDED
             )
             switch = ["stored", "blocked_by"] if _component == "switch" else []
             assert list(attributes) == ["explanation", *switch, *permission]
