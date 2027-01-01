@@ -19,7 +19,7 @@ def _read(cases: list[tuple[str, str]], theme: str = '{ bg: "#0e1013" }') -> lis
     unset = re.search(r'SaverColor \{.*key: "(\w+)"; unset: "([^"]+)" \}', _native(FILE))
     assert unset
     found = _ui(
-        f"var Theme = {theme}, said = [], look, rate, speed;\n"
+        f"var Theme = {theme}, said = [], look, rate, speed;\nHa.usualRate = 15;\n"
         "console.log = function (line) { said.push(line); };\n"
         "var chosen = (function () {\n"
         f'    var color = {{}}, colors = ["#000000"], angle = 180, refused = null, key = "{unset[1]}", unset = "{unset[2]}";\n'

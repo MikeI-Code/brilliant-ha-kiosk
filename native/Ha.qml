@@ -61,6 +61,9 @@ Item {
         };
     }
     function setting(key) { return settings().get(key); }
+    // Pictures a second of a moving screensaver background where none are set: 30 on a 2nd generation panel (i350),
+    // and 15 on a 1st generation one (i.MX6), which gets warmer. ha-kiosk-ui.sh writes which it is.
+    readonly property int usualRate: readFile("/run/ha-kiosk/video-decoder").trim() === "v4l2" ? 30 : 15
 
     function start() {
         if (sock.active) return;

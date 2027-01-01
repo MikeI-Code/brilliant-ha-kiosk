@@ -1156,8 +1156,9 @@ slowly turn, `waves` are bent like cloth in the wind, and `areas` are large and 
 `SCREENSAVER_GRADIENT_COLOR` is two to four colors and their direction, written as above, or `theme`; a theme with a
 single color stands still. `SCREENSAVER_GRADIENT_SPEED` is 1 (slow) to 6 (fast), and costs the panel nothing.
 `SCREENSAVER_GRADIENT_RATE` is how many pictures are drawn a second, 10, 15, or 30: more looks smoother, and makes the
-panel work harder and get warmer. What is none of the choices counts as the default: `waves`, blue and purple, 3, and
-15.
+panel work harder and get warmer. Unless you choose, a 1st generation panel (i.MX6) draws 15 and a 2nd generation one
+(i350) draws 30; this is the same for the starfield, the rain, and the snow. What is none of the choices counts as the
+default: `waves`, blue and purple, 3, and 15 or 30.
 
 **A starfield.** With `SCREENSAVER_BACKGROUND=starfield` stars fly toward you from the middle of a black screen.
 `SCREENSAVER_STARS_TRAILS` gives each star a trail: `short`, `medium`, or `long`; it is `off` unless you choose one.
@@ -1165,14 +1166,14 @@ panel work harder and get warmer. What is none of the choices counts as the defa
 (60 stars), `normal` (120), or `many` (300). `SCREENSAVER_STARS_COLOR` is their color, such as `#6fb7ff`; what is not a
 color shows as white, and the log says so. `SCREENSAVER_STARS_RATE` is how many pictures are drawn a second, 10, 15, 20,
 or 30, with the same cost as for the gradient. What is none of the choices counts as the default: `off`, `normal`,
-`normal`, and 15.
+`normal`, and 15 or 30.
 
 **Rain and snow.** With `SCREENSAVER_BACKGROUND=rain`, rain falls on a black screen and splashes at the bottom, and every 30
 to 90 seconds soft lightning brightens the background for about a second. With `snow`, flakes sway down, and a
 layer of snow slowly grows at the bottom, melts, and starts again: at normal speed about every 13 minutes. `SCREENSAVER_RAIN_WIND`
 and `SCREENSAVER_SNOW_WIND` are `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The speed, number, color,
-and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but both
-draw 30 pictures a second unless you choose fewer, and rain is light blue (`#a9c8f0`) unless you choose a color.
+and frame rate (`SCREENSAVER_RAIN_SPEED` and so on) have the same choices, defaults, and costs as those of the starfield, but rain
+is light blue (`#a9c8f0`) unless you choose a color.
 
 **The widgets in the foreground.** The clock, the date, and the weather are widgets. Each has a place: `SCREENSAVER_CLOCK_POSITION`,
 `SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`. There are three rows at the top of the screen and three at the bottom: `outer` is the
@@ -1306,22 +1307,22 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_GRADIENT_LOOK` | `waves` | For `SCREENSAVER_BACKGROUND=moving_gradient`: `bands`, `waves`, or `areas` |
 | `SCREENSAVER_GRADIENT_COLOR` | `#0b1d3a #1f5f8b #6a3d7c 180` | Its two to four colors and their direction in degrees, in quotes, or `theme` |
 | `SCREENSAVER_GRADIENT_SPEED` | `3` | How fast the colors move, `1` to `6` |
-| `SCREENSAVER_GRADIENT_RATE` | `15` | Pictures a second: `10`, `15`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_GRADIENT_RATE` | 15 on a 1st generation panel (i.MX6), 30 on a 2nd generation one (i350) | Pictures a second: `10`, `15`, or `30`. More makes the panel work harder and get warmer |
 | `SCREENSAVER_STARS_TRAILS` | `off` | For `SCREENSAVER_BACKGROUND=starfield`: the stars' trails, `off`, `short`, `medium`, or `long` |
 | `SCREENSAVER_STARS_SPEED` | `normal` | How fast the stars fly: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_STARS_COUNT` | `normal` | How many stars: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_STARS_COLOR` | `#ffffff` | The stars' color, in quotes |
-| `SCREENSAVER_STARS_RATE` | `15` | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
+| `SCREENSAVER_STARS_RATE` | 15 on a 1st generation panel (i.MX6), 30 on a 2nd generation one (i350) | Pictures a second: `10`, `15`, `20`, or `30`. More makes the panel work harder and get warmer |
 | `SCREENSAVER_RAIN_SPEED` | `normal` | How fast the rain falls: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_RAIN_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
 | `SCREENSAVER_RAIN_COUNT` | `normal` | How much rain: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_RAIN_COLOR` | `#a9c8f0` | The color of the rain, in quotes |
-| `SCREENSAVER_RAIN_RATE` | `30` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_RAIN_RATE` | as `SCREENSAVER_STARS_RATE` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `SCREENSAVER_SNOW_SPEED` | `normal` | How fast the snow falls: `slow`, `normal`, or `fast` |
 | `SCREENSAVER_SNOW_WIND` | `calm` | `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right` |
 | `SCREENSAVER_SNOW_COUNT` | `normal` | How much snow: `few` (60), `normal` (120), or `many` (300) |
 | `SCREENSAVER_SNOW_COLOR` | `#ffffff` | The color of the snow, in quotes |
-| `SCREENSAVER_SNOW_RATE` | `30` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
+| `SCREENSAVER_SNOW_RATE` | as `SCREENSAVER_STARS_RATE` | Pictures a second, as `SCREENSAVER_STARS_RATE` |
 | `HA_PHOTO_FOLDER` | — (all of My media) | Folder in HA's **My media** to sync screensaver photos from |
 | `PHOTO_SYNC_MINS` | `30` | How often to sync photos from HA (`0` = off) |
 | `PHOTO_DIRS` | — | Advanced: these panel folders are your photos, instead of the places above. Not used with `SCREENSAVER_PHOTOS=only_stock` |

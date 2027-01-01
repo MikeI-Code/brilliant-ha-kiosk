@@ -632,22 +632,22 @@ hand-written until they became its first lines, and these:
 | `screensaver_gradient_look` | select | `SCREENSAVER_GRADIENT_LOOK` | `bands`/`waves`/`areas`; anything else in the files shows as `waves` | nothing (as `screensaver_color`) |
 | `screensaver_gradient_color` | text | `SCREENSAVER_GRADIENT_COLOR` | as `screensaver_color`, but not a single color; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
 | `screensaver_gradient_speed` | number | `SCREENSAVER_GRADIENT_SPEED` | 1-6 | nothing (as `screensaver_color`) |
-| `screensaver_gradient_rate` | select | `SCREENSAVER_GRADIENT_RATE` | `10`/`15`/`30` pictures a second; anything else in the files shows as `15` | nothing (as `screensaver_color`) |
+| `screensaver_gradient_rate` | select | `SCREENSAVER_GRADIENT_RATE` | `10`/`15`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `screensaver_stars_trails` | select | `SCREENSAVER_STARS_TRAILS` | `off`/`short`/`medium`/`long`; anything else in the files shows as `off` | nothing (as `screensaver_color`) |
 | `screensaver_stars_speed` | select | `SCREENSAVER_STARS_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_stars_count` | select | `SCREENSAVER_STARS_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_stars_color` | text | `SCREENSAVER_STARS_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
-| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` | nothing (as `screensaver_color`) |
+| `screensaver_stars_rate` | select | `SCREENSAVER_STARS_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `screensaver_rain_speed` | select | `SCREENSAVER_RAIN_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_rain_wind` | select | `SCREENSAVER_RAIN_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
 | `screensaver_rain_count` | select | `SCREENSAVER_RAIN_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_rain_color` | text | `SCREENSAVER_RAIN_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
-| `screensaver_rain_rate` | select | `SCREENSAVER_RAIN_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `30` | nothing (as `screensaver_color`) |
+| `screensaver_rain_rate` | select | `SCREENSAVER_RAIN_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `screensaver_snow_speed` | select | `SCREENSAVER_SNOW_SPEED` | `slow`/`normal`/`fast`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_snow_wind` | select | `SCREENSAVER_SNOW_WIND` | `calm`/`light_left`/`light_right`/`strong_left`/`strong_right`; anything else in the files shows as `calm` | nothing (as `screensaver_color`) |
 | `screensaver_snow_count` | select | `SCREENSAVER_SNOW_COUNT` | `few`/`normal`/`many`; anything else in the files shows as `normal` | nothing (as `screensaver_color`) |
 | `screensaver_snow_color` | text | `SCREENSAVER_SNOW_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
-| `screensaver_snow_rate` | select | `SCREENSAVER_SNOW_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `30` | nothing (as `screensaver_color`) |
+| `screensaver_snow_rate` | select | `SCREENSAVER_SNOW_RATE` | `10`/`15`/`20`/`30` pictures a second; anything else in the files shows as `15` on an i.MX6 and `30` on an i350 | nothing (as `screensaver_color`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |

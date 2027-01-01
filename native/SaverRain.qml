@@ -5,7 +5,6 @@ SaverField {
     id: rain
     prefix: "SCREENSAVER_RAIN_"
     pace: 0.5
-    usual: 30
     plain: "#a9c8f0"
     property real wind: 0               // how far a drop goes sideways, as a part of how far it falls; below 0: to the left
     extra: wind

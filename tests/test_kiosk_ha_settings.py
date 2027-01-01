@@ -253,12 +253,12 @@ UNSET = {
     "screensaver_gradient_look": "waves",
     "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
     "screensaver_gradient_speed": "3",
-    "screensaver_gradient_rate": "15",
+    "screensaver_gradient_rate": "30",
     "screensaver_stars_trails": "off",
     "screensaver_stars_speed": "normal",
     "screensaver_stars_count": "normal",
     "screensaver_stars_color": "#ffffff",
-    "screensaver_stars_rate": "15",
+    "screensaver_stars_rate": "30",
     "screensaver_rain_speed": "normal",
     "screensaver_rain_wind": "calm",
     "screensaver_rain_count": "normal",
@@ -438,6 +438,10 @@ def test_an_older_panel_is_not_offered_what_only_an_i350_has(
     assert set(mqtt_mod.IMX6_ONLY) <= set(k.offered)  # and it has what only an i.MX6 offers
     assert ("switch", "bluetooth_scan_less") in _configs(k)
     assert ("switch", "camera_wifi_first") not in _configs(k)
+    rates = [f"screensaver_{kind}_rate" for kind in ("gradient", "stars", "rain", "snow")]
+    assert sorted(mqtt_mod.RATES) == sorted(rates)
+    k._poll_settings()
+    assert [k.last[key] for key in rates] == ["15"] * 4  # an i350 shows 30 (UNSET)
     _send(k, "camera_wifi_first", "ON")
     assert not Path(mqtt_mod.OVERRIDES).exists()
     assert _change(k) == ("none", None, None)
@@ -1217,7 +1221,11 @@ var input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 
 def _ui(script: str, cases: list[tuple[str, str]]) -> Any:
     """What ``script`` (it returns) makes of each (overrides.env, kiosk.env)."""
-    files = [{"overrides.env": over, "kiosk.env": env} for over, env in cases]
+    return _on_files(script, [{"overrides.env": over, "kiosk.env": env} for over, env in cases])
+
+
+def _on_files(script: str, files: list[dict[str, str]]) -> Any:
+    """What ``script`` (it returns) makes of each set of files, by their names."""
     return _node(
         f"{UI_FILES}\nlog(JSON.stringify(input.map(function (f) {{ files = f;\n{script}\n}})));",
         files,

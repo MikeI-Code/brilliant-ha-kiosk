@@ -15,7 +15,7 @@ Item {
     property var colors: chosen.colors
     property real angle: chosen.angle   // degrees, as in CSS: 180 = top to bottom (bands and waves)
     property string look: "waves"
-    property int rate: 15               // pictures a second: what this costs the processor grows with it
+    property int rate: Ha.usualRate     // pictures a second: what this costs the processor grows with it
     property real speed: 3
     property real levels: 255           // steps of each color that the noise hides; 0: no noise
     property real t: 0                  // seconds of the way, 0 to 3120, then again from 0 without a jump
@@ -26,7 +26,7 @@ Item {
         var one = settings.get("SCREENSAVER_GRADIENT_LOOK");
         look = ["bands", "waves", "areas"].indexOf(one) >= 0 ? one : "waves";
         one = settings.get("SCREENSAVER_GRADIENT_RATE");
-        rate = ["10", "15", "30"].indexOf(one) >= 0 ? parseInt(one) : 15;
+        rate = ["10", "15", "30"].indexOf(one) >= 0 ? parseInt(one) : Ha.usualRate;
         one = settings.get("SCREENSAVER_GRADIENT_SPEED");
         speed = /^\d+$/.test(one || "") ? Math.max(1, Math.min(6, parseInt(one))) : 3;
         chosen.read(settings);

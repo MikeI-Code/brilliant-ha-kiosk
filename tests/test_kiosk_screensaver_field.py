@@ -7,34 +7,33 @@ from typing import Any
 
 import pytest
 
-from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
+from tests.test_kiosk_ha_settings import ROOT, TABLE, UI_SETTINGS, _on_files, _ui, needs_node
 from tests.test_kiosk_screensaver_color import _function, _native
 
 FIELD = "SaverField.qml"
-# file, its own setting, the speed at normal, its color, and its pictures a second
+# file, its own setting, the speed at normal, and its color
 KINDS = {
-    "STARS": ("SaverStars.qml", "TRAILS", 0.07, "#ffffff", 15),
-    "RAIN": ("SaverRain.qml", "WIND", 0.5, "#a9c8f0", 30),
-    "SNOW": ("SaverSnow.qml", "WIND", 0.08, "#ffffff", 30),
+    "STARS": ("SaverStars.qml", "TRAILS", 0.07, "#ffffff"),
+    "RAIN": ("SaverRain.qml", "WIND", 0.5, "#a9c8f0"),
+    "SNOW": ("SaverSnow.qml", "WIND", 0.08, "#ffffff"),
 }
 each_kind = pytest.mark.parametrize("kind", KINDS)
 
 
 def _default(kind: str) -> list[Any]:
-    _, _, pace, plain, usual = KINDS[kind]
-    return [0, usual, pace, 120, plain]
+    _, _, pace, plain = KINDS[kind]
+    return [0, 15, pace, 120, plain]
 
 
 def _read(kind: str, cases: list[tuple[str, str]]) -> list[Any]:
     """[trail or wind, rate, speed, count, color, log] after each (overrides.env, kiosk.env) was read twice."""
-    file, _, pace, plain, usual = KINDS[kind]
+    file, _, pace, plain = KINDS[kind]
     text = _native(file)
     assert f'prefix: "SCREENSAVER_{kind}_"' in text and f"pace: {pace}\n" in text
     assert (f'plain: "{plain}"' in text) == (plain != "#ffffff")
-    assert (f"usual: {usual}\n" in text) == (usual != 15)
     found = _ui(
         "var said = [], trail, wind, rate, speed, count, color, refused = null;\n"
-        f"var prefix = 'SCREENSAVER_{kind}_', pace = {pace}, plain = '{plain}', usual = {usual};\n"
+        f"var prefix = 'SCREENSAVER_{kind}_', pace = {pace}, plain = '{plain}';\nHa.usualRate = 15;\n"
         "console.log = function (line) { said.push(line); };\n"
         f"{UI_SETTINGS}\n{_function(FIELD, 'pick')}\n{_function(FIELD, 'read')}\n"
         f"{_function(file, 'readOwn')}\nread(settings()); read(settings());\n"
@@ -123,3 +122,22 @@ def test_only_the_lightning_is_animated_and_it_does_not_wait_in_the_animation() 
     text = _native("SaverRain.qml")
     assert not re.search(r"PauseAnimation\s*\{|loops:|Behavior", text)
     assert len(re.findall(r"NumberAnimation \{", text)) == 4
+
+
+@needs_node
+def test_an_older_panel_draws_15_pictures_a_second_and_a_newer_one_30() -> None:
+    """ha-kiosk-ui.sh says which panel it is (test_kiosk_i350.py); where it does not, it is the lighter one."""
+    found = re.search(r"readonly property int usualRate: (.*)", _native("Ha.qml"))
+    assert found
+    said = [{"video-decoder": text} for text in ("imx\n", "v4l2\n", "")]
+    script = f"function readFile(path) {{ return Ha.readFile(path); }}\nreturn {found[1]};"
+    assert _on_files(script, said) == [15, 30, 15]
+    for file, times in ((FIELD, 2), ("SaverDrift.qml", 2)):
+        assert _native(file).count("Ha.usualRate") == times
+
+
+def test_the_example_settings_leave_the_frame_rate_to_the_panel() -> None:
+    """A panel can be set up from this file as it is: a rate in it would count on both generations."""
+    text = (ROOT / "config" / "kiosk.env.example").read_text(encoding="utf-8")
+    assert len(re.findall(r"^#SCREENSAVER_\w+_RATE=", text, re.M)) == 4
+    assert not re.search(r"^SCREENSAVER_\w+_RATE=", text, re.M)

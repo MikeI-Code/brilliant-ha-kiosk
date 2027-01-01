@@ -268,7 +268,7 @@ def _saver_place(widget, name, icon, default):
                          "edge), middle, or inner row, and left, center, or right. Two widgets can share a place."))
 
 
-def _field(kind, things, color, icon, rate="15", wind=False):
+def _field(kind, things, color, icon, wind=False):
     """The settings that the starfield, the rain, and the snow each have (SaverField.qml)."""
     key, var, name = f"screensaver_{kind}", f"SCREENSAVER_{kind.upper()}", f"Screensaver {kind}"
     used = f"Used when Screensaver background is {'starfield' if kind == 'stars' else kind}. "
@@ -283,9 +283,9 @@ def _field(kind, things, color, icon, rate="15", wind=False):
                 says=f"{used}How many {things} there are. few: 60. normal: 120. many: 300."),
         _text(f"{key}_color", f"{var}_COLOR", f"{name} color", "mdi:palette", r"#[0-9A-Fa-f]{6}", 7, 7, color, "not_a_color", (),
               says=f"{used}The color of the {things}, such as #6fb7ff. The space behind them stays black."),
-        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), rate, (),
+        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), "15", (),
                 says=(f"{used}How many pictures are drawn a second. More looks smoother, and makes the panel work "
-                      "harder and get warmer.")),
+                      "harder and get warmer. The default is 15 on a 1st generation panel, and 30 on a 2nd generation one.")),
     )
 
 
@@ -461,15 +461,15 @@ SETTINGS = (
     _select("screensaver_gradient_rate", "SCREENSAVER_GRADIENT_RATE", "Screensaver gradient frame rate", "mdi:filmstrip",
             ("10", "15", "30"), "15", (),
             says=("How many pictures a second the moving gradient draws. More looks smoother, and makes the panel work "
-                  "harder and get warmer.")),
+                  "harder and get warmer. The default is 15 on a 1st generation panel, and 30 on a 2nd generation one.")),
     # The starfield (SaverStars.qml), read as the color above.
     _select("screensaver_stars_trails", "SCREENSAVER_STARS_TRAILS", "Screensaver stars trails", "mdi:star-shooting",
             ("off", "short", "medium", "long"), "off", (),
             says=("How long a trail each star of the starfield leaves behind.")),
     *_field("stars", "stars", "#ffffff", "mdi:star-outline"),
     # The rain and the snow (SaverRain.qml and SaverSnow.qml), which are read as the starfield.
-    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", rate="30", wind=True),
-    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", rate="30", wind=True),
+    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", wind=True),
+    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", wind=True),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
             10, 600, 60, "s", (),
@@ -535,6 +535,10 @@ FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", 
 # After a restart from here a unit is left alone for this many seconds: the changes that come
 # sooner are collected, and it restarts once for all of them (Service._hold).
 RESTART_GAP = 3.0
+# The frame rates of the moving screensaver backgrounds: SETTINGS has the default of an i.MX6, and an i350 draws
+# more unless one is chosen (Ha.usualRate in native/Ha.qml).
+I350_RATE = "30"
+RATES = tuple(s.key for s in SETTINGS if s.key.startswith("screensaver_") and s.key.endswith("_rate"))
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 # Brilliant's firmware updates (common.FirmwareUpdates). Not a line of SETTINGS: no setting is written.
 FIRMWARE_KEY = "firmware_update_block"
@@ -1068,12 +1072,15 @@ class KioskMqtt:
 
     @property
     def offered(self):
-        """The lines of SETTINGS this panel has, by key."""
+        """The lines of SETTINGS this panel has, by key, with this panel's defaults."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
-        without += I350_ONLY if common.is_imx6(BL) else IMX6_ONLY
+        imx6 = common.is_imx6(BL)
+        without += I350_ONLY if imx6 else IMX6_ONLY
         if not CAMERA_HERE:
             without += NEEDS_CAMERA
-        return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
+        faster = () if imx6 else RATES
+        return {key: s._replace(default=I350_RATE) if key in faster else s
+                for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
         """Remove our retained discovery for the entities of ``component`` whose key matches
