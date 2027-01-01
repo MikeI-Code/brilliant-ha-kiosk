@@ -347,9 +347,9 @@ SETTINGS = (
     # auto hides the tab names (icons only) at TEXT_SCALE 1.25 and up.
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
-            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more.")),
+            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when they do not fit.")),
     # The tabs a panel may leave out. Nothing to restart: the UI reads these when the settings file is
-    # written (readHidden in main.qml).
+    # written (readTabs in main.qml).
     _switch("music_tab", "MUSIC_TAB", "Music tab", "mdi:tab", (), default="1", reader="unless_off",
             says=("Shows the Music tab on the panel's screen. Off: what plays still shows on Home, where the "
                   "dashboard has a tile for it.")),
@@ -364,6 +364,16 @@ SETTINGS = (
     _switch("capture_tab", "CAPTURE_TAB", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
             says=("Shows the Capture tab on the panel's screen while Capture is on. Off: the panel records nothing, "
                   "also not for Home Assistant, because nothing on the screen would show it.")),
+    # Names as tabName in LovelaceLayout.js makes them. One that no tab has is left out there.
+    _text("tab_order", "TAB_ORDER", "Tab order", "mdi:tab",
+          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+          says=("The order of the tabs on this panel, such as home, music, security, lights. A page is named by the "
+                "end of its URL, or by its title. Security and Capture can be anywhere. Tabs that are not listed "
+                "come last. Empty = the dashboard's order.")),
+    _text("hidden_pages", "HIDDEN_PAGES", "Hidden pages", "mdi:tab-remove",
+          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+          says=("Pages of the dashboard that this panel does not show, named as in Tab order, such as garden, "
+                "office. Empty = all are shown.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "

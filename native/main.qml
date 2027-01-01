@@ -24,35 +24,48 @@ Window {
     // Security tab: appears by itself when Brilliant reports Ring/Schlage devices (SECURITY_TAB=0 hides it).
     // Latched once shown so the tab bar doesn't rebuild if a poll misses.
     property bool securityEnabled: false
-    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity) win.securityEnabled = true; } }
+    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && !win.securityEnabled) win.changeTabs(function () { win.securityEnabled = true; }); } }
     readonly property int securityIndex: tabAt("security")
     readonly property var securityTab: ({ type: "security", title: "Security", icon: "shield-home" })
     readonly property var captureTab: ({ type: "capture", title: "Capture", icon: "microphone" })
-    readonly property var allPages: (layout.pages || [])
+    readonly property var allPages: LovelaceLayout.tabsOf((layout.pages || [])
         .concat(securityEnabled ? [securityTab] : [])
-        .concat(captureEnabled ? [captureTab] : [])
-        .filter(function (p) { return win.hiddenTabs.indexOf(LovelaceLayout.tabKind(p)) < 0; })
+        .concat(captureEnabled ? [captureTab] : []), tabsSaid)
     readonly property int captureIndex: tabAt("capture")
     function tabAt(type) {
         return (allPages || []).findIndex(function (p) { return p.type === type; });
     }
 
-    // MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab, and its page is not made).
-    // Read with TEXT_SCALE (readSettings below), so a change needs no restart.
-    property var hiddenTabs: []
+    // What the settings say of the tabs: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab),
+    // HIDDEN_PAGES, and TAB_ORDER. The page of a hidden tab is not made. Read with TEXT_SCALE (readSettings
+    // below), so a change needs no restart.
+    property var tabsSaid: ({ kinds: [], pages: [], order: [] })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
-    function readHidden(over, env) {
-        hideTabs(["music", "camera", "security", "capture"].filter(function (kind) {
-            var re = new RegExp("^[ \\t]*" + kind.toUpperCase() + "_TAB[ \\t]*=.*$", "gm");   // the last line counts
-            return /=\s*["']?(0|off|false|no)\b/i.test((over.match(re) || env.match(re) || [""]).pop());
-        }));
+    function readTabs(over, env) {
+        function setting(key) {
+            var re = new RegExp("^[ \\t]*" + key + "[ \\t]*=.*$", "gm");       // the last line counts
+            return (over.match(re) || env.match(re) || [""]).pop().replace(/^[^=]*=?\s*["']?|["']?\s*$/g, "");
+        }
+        var said = {
+            kinds: ["music", "camera", "security", "capture"].filter(function (kind) {
+                return /^(0|off|false|no)\b/i.test(setting(kind.toUpperCase() + "_TAB")); }),
+            pages: LovelaceLayout.tabNames(setting("HIDDEN_PAGES")),
+            order: LovelaceLayout.tabNames(setting("TAB_ORDER"))
+        };
+        if (JSON.stringify(said) !== JSON.stringify(tabsSaid)) changeTabs(function () { tabsSaid = said; });
     }
-    // The page that is open stays open. Where it is the one that goes, Home (the first tab) opens.
-    function hideTabs(kinds) {
-        if (kinds.join() === hiddenTabs.join()) return;
-        var open = allPages[current];
-        hiddenTabs = kinds;              // makes allPages anew, and the list of pages goes to its first
+    // The page that is open stays open, wherever its tab goes. Where it is the one that is hidden, the
+    // first tab opens. So it does where the first one was open: that is where a panel rests.
+    function changeTabs(change) {
+        var open = current > 0 ? allPages[current] : null;
+        change();                        // makes allPages anew, and the list of pages goes to its first
         current = Math.max(0, allPages.indexOf(open));
+    }
+    // A tab by its name, or by its number among those that are shown. The first where there is none.
+    function openTab(which) {
+        var name = LovelaceLayout.tabName(which);
+        current = /^\s*\d+\s*$/.test(which) ? parseInt(which)
+            : Math.max(0, allPages.findIndex(function (p) { return p.tab === name; }));
     }
     Connections { target: Panel; function onShowSecurity() { if (win.securityIndex >= 0) win.current = win.securityIndex; } }
     property double captureProbeStart: 0
@@ -75,7 +88,7 @@ Window {
             win.captureStatus(function (s) {
                 if (!s) return;
                 captureProbe.stop();
-                if (s.enabled) { win.captureEnabled = true; console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
+                if (s.enabled) { win.changeTabs(function () { win.captureEnabled = true; }); console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
             });
         }
     }
@@ -232,9 +245,14 @@ Window {
     // Heartbeat for ha-kiosk-setup: the UI is drawing frames and knows its HA connection state.
     Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: Panel.bridgePost("/heartbeat", { ha: Ha.status }, null) }
-    // TAB_LABELS: auto (names hidden at TEXT_SCALE 1.25 and up, icons only), on, off.
+    // TAB_LABELS: auto (names hidden, icons only, at TEXT_SCALE 1.25 and up or where they do not fit), on, off.
     property string tabLabelsMode: "auto"
-    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)
+    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)
+    FontMetrics { id: tabFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
+    readonly property bool tabNamesFit: {
+        var wide = tabs.width / Math.max(1, allPages.length) - 4 * Theme.u, font = tabFont.font;     // again with another font
+        return allPages.every(function (p) { return tabFont.advanceWidth(p.title) <= wide; });
+    }
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
     // Read at the start, and when the bridge says that a settings file was written (Panel.kindChanged).
@@ -250,7 +268,7 @@ Window {
     }
     function readSettings() {
         var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
-        win.readHidden(over, env);
+        win.readTabs(over, env);
         function setting(re) { return re.exec(over) || re.exec(env); }
         var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
         if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
@@ -372,11 +390,11 @@ Window {
             if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
             win.displayState = s;
         }
-        // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (only acted on
+        // Remote tab switch for testing/automation: echo N, or a tab's name, > /run/ha-kiosk-display/page (only acted on
         // when it changes, so it can't keep pulling a swipe back).
         if (!page) return;
         var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
-        if (p !== lastPage) { lastPage = p; if (p !== "" && !isNaN(p)) win.current = parseInt(p); }
+        if (p !== lastPage) { lastPage = p; if (p !== "") win.openTab(p); }
     }
     // A touch on a dark screen wakes it. In case the notification of the new state is missed, the
     // state is also polled for the next three seconds (wakeLook), so the UI never stays blocked behind
@@ -541,7 +559,7 @@ Window {
     }
     // After waking from night/dim, go back to Home.
     onCurrentChanged: {
-        if (current > 0 && current >= allPages.length) current = 0;     // page:<n> of a tab that is hidden now
+        if (current > 0 && current >= allPages.length) current = 0;     // page:<n> where there are fewer
         else if (pages.currentIndex !== current) pages.currentIndex = current;
     }
     property string _prevDisplay: "awake"

@@ -159,6 +159,8 @@ def _sample(s: Any) -> list[tuple[str, str]]:
             "sleep_start": [("22:15", "22:15"), ("00:00", "00:00")],
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
             "light_sensor": [("sensor.hall_illuminance", "sensor.hall_illuminance"), ("", "")],
+            "tab_order": [("home, Küche & Bad,security", "home, Küche & Bad,security"), ("", "")],
+            "hidden_pages": [("garden", "garden"), ("", "")],
             "ha_photo_folder": [
                 ("Kitchen", "Kitchen"),
                 ("Rooms/Bobs", "Rooms/Bobs"),
@@ -231,6 +233,8 @@ UNSET = {
     "camera_tab": "ON",
     "security_tab": "ON",
     "capture_tab": "ON",
+    "tab_order": "",
+    "hidden_pages": "",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
     "dim_level": "4",
@@ -304,6 +308,8 @@ RUNS = {
     "camera_tab": [],
     "security_tab": [],
     "capture_tab": off("capture"),  # KIOSK_CAPTURE is not on
+    "tab_order": [],
+    "hidden_pages": [],
     "idle_dim_secs": DISPLAY,
     "night_wake_secs": DISPLAY,
     "dim_level": DISPLAY,
@@ -587,7 +593,14 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
     now[0] += panel.mod.RESEND_SECS - 1
     assert said() == []
     now[0] += 1
-    assert sorted(said()) == ["ha_photo_folder", "light_sensor", "slider_feed_1", "slider_target_1"]
+    assert sorted(said()) == [
+        "ha_photo_folder",
+        "hidden_pages",
+        "light_sensor",
+        "slider_feed_1",
+        "slider_target_1",
+        "tab_order",
+    ]
     now[0] += 60
     assert said() == []  # once
 

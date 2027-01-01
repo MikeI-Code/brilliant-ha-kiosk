@@ -1,4 +1,4 @@
-"""Tabs a setting takes off the panel's screen: which page is which tab, what is open afterwards, and
+"""The tabs of a panel: which a setting hides, in which order they are, what is open afterwards, and
 what shows when none is left. The JavaScript of native/main.qml, run in node (there is no QML engine here).
 """
 
@@ -36,7 +36,10 @@ LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
 # As readSettings calls it.
 READ_HERE = """function readHere() {
-    readHidden(Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+    readTabs(Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+}"""
+HIDE_TABS = """function hideTabs(kinds) {
+    changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [] }; });
 }"""
 ALL = ["Home", "Music", "Cameras", "Lights", "Security", "Capture"]
 
@@ -54,9 +57,9 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
     As on the panel, new tabs put the list of pages back to its first one."""
     return _node(f"""
       var LovelaceLayout = (function () {{ {LAYOUT_JS.replace(".pragma library", "")}
-          return {{ convert: convert, tabKind: tabKind }}; }})();
+          return {{ convert: convert, tabsOf: tabsOf, tabName: tabName, tabNames: tabNames }}; }})();
       var securityTab = {_property("securityTab")}, captureTab = {_property("captureTab")};
-      var win = globalThis, files = {{}}, hidden = [], out = [];
+      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [] }}, out = [];
       var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }} }};
       var layout = LovelaceLayout.convert({{ views: {json.dumps(views)} }}, String);
       var securityEnabled = true, captureEnabled = true;
@@ -66,11 +69,12 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
         securityIndex: {{ get: function () {{ return {_property("securityIndex")}; }} }},
         captureIndex: {{ get: function () {{ return {_property("captureIndex")}; }} }},
         allHidden: {{ get: function () {{ return {_property("allHidden")}; }} }},
-        hiddenTabs: {{ get: function () {{ return hidden; }},
-                       set: function (v) {{ hidden = v; pages.currentIndex = 0; current = 0; }} }},
+        tabsSaid: {{ get: function () {{ return said; }},
+                     set: function (v) {{ said = v; pages.currentIndex = 0; current = 0; }} }},
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
       function changed() {{ {_current_changed()} }}
-      {_functions("main.qml", "tabAt", "readHidden", "hideTabs")}
+      {_functions("main.qml", "tabAt", "readTabs", "changeTabs", "openTab")}
+      {HIDE_TABS}
       {READ_HERE}
       function titles() {{ return allPages.map(function (p) {{ return p.title; }}); }}
       function open() {{ return allPages.length ? allPages[current].title : null; }}
@@ -126,10 +130,11 @@ def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
         ("", "MUSIC_TAB=1\nMUSIC_TAB=0\n"): True,
     }
     script = (
-        "var hidden;\nfunction hideTabs(kinds) { hidden = kinds; }\n"
+        "var tabsSaid = {}, LovelaceLayout = { tabNames: function () { return []; } };\n"
+        "function changeTabs(change) { change(); }\n"
         f"{READ_HERE}\n"
-        f"{_functions('main.qml', 'readHidden')}\n"
-        "readHere(); return hidden.indexOf('music') >= 0;"
+        f"{_functions('main.qml', 'readTabs')}\n"
+        "readHere(); return tabsSaid.kinds.indexOf('music') >= 0;"
     )
     assert _ui(script, list(cases)) == list(cases.values())
 
@@ -152,7 +157,7 @@ def test_the_open_page_stays_open_or_home_opens() -> None:
 def test_nothing_moves_while_nothing_changes() -> None:
     """The settings are read at each change of any of them: the pages must not be made anew each time."""
     steps = """files["kiosk.env"] = "MUSIC_TAB=0"; readHere(); current = 2;
-      var before = hiddenTabs; readHere(); out = [before === hiddenTabs, open()];"""
+      var before = tabsSaid; readHere(); out = [before === tabsSaid, open()];"""
     assert _screen(steps) == [True, "Lights"]
 
 
@@ -232,7 +237,7 @@ def test_the_settings_are_read_before_the_pages_are_made_and_again_later() -> No
     start = MAIN.split("Component.onCompleted: {", 1)[1]
     assert start.index("readSettings();") < start.index("setLayout(")
     (again,) = re.findall(r"^    function readSettings\(\) \{\n(.*?)^    \}$", MAIN, re.M | re.S)
-    assert again.count("win.readHidden(over, env);") == 1
+    assert again.count("win.readTabs(over, env);") == 1
 
 
 def test_security_tab_0_hides_the_tab_that_brilliants_devices_bring() -> None:
@@ -246,6 +251,130 @@ def test_security_tab_0_hides_the_tab_that_brilliants_devices_bring() -> None:
 
 def test_a_hidden_capture_tab_is_not_asked_for_recordings() -> None:
     assert "running: win.captureIndex >= 0 && win.displayState" in MAIN
+
+
+# ---------------------------------------------------------------- the order, and hidden pages
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ("", ALL),
+        ('TAB_ORDER=""', ALL),
+        (
+            "TAB_ORDER=home,music,security,lights",  # the rest as it was, after those
+            ["Home", "Music", "Security", "Lights", "Cameras", "Capture"],
+        ),
+        (
+            "TAB_ORDER=' Capture , LIGHTS,,cams '",  # as a person types it
+            ["Capture", "Lights", "Cameras", "Home", "Music", "Security"],
+        ),
+        ("TAB_ORDER=attic,lights", ["Lights", "Home", "Music", "Cameras", "Security", "Capture"]),
+        (
+            "TAB_ORDER=lights,home,lights",
+            ["Lights", "Home", "Music", "Cameras", "Security", "Capture"],
+        ),
+        ("HIDDEN_PAGES=lights,home", ["Music", "Cameras", "Security", "Capture"]),
+        ("HIDDEN_PAGES=security,capture,attic", ALL),  # those have their own settings
+        (
+            "HIDDEN_PAGES=home\nTAB_ORDER=security,home,lights\nMUSIC_TAB=0",
+            ["Security", "Lights", "Cameras", "Capture"],
+        ),
+    ],
+)
+def test_the_order_and_the_pages_a_panel_was_given(settings: str, expected: list[str]) -> None:
+    steps = f"""files["kiosk.env"] = {json.dumps(settings)}; readHere(); out = titles();"""
+    assert _screen(steps) == expected
+
+
+def test_home_assistants_order_wins_and_an_empty_one_is_the_dashboards() -> None:
+    steps = """files["kiosk.env"] = "TAB_ORDER=lights";
+      files["overrides.env"] = 'TAB_ORDER="music"'; readHere(); out.push(titles()[0]);
+      files["overrides.env"] = 'TAB_ORDER=""'; readHere(); out.push(titles()[0]);
+      files["overrides.env"] = ""; readHere(); out.push(titles()[0]);"""
+    assert _screen(steps) == ["Music", "Home", "Lights"]
+
+
+def test_a_page_that_is_new_in_the_dashboard_is_the_last() -> None:
+    steps = """files["kiosk.env"] = "TAB_ORDER=capture,security,lights,cams,music,home"; readHere();
+      out = titles();"""
+    views = [{"title": "New", "path": "new", "cards": []}, *VIEWS]
+    assert _screen(steps, views) == [*reversed(ALL), "New"]
+
+
+@needs_node
+def test_every_page_has_a_name_of_its_own() -> None:
+    views = [
+        {"title": "Downstairs", "path": "Living_Room"},  # the URL before the title
+        {"title": "Living  room"},
+        {"title": "Küche, oben (neu)"},
+        {"title": "Alarm", "path": "security"},  # not the kiosk's own Security tab
+        {"title": ","},
+        {},
+    ]
+    call = (
+        "tabsOf(convert({ views: input }, String).pages.concat({ type: 'security' }),"
+        " { kinds: [], pages: [], order: [] }).map(function (p) { return p.tab; })"
+    )
+    assert _run("LovelaceLayout.js", call, views) == [
+        "living-room",
+        "living-room-2",
+        "küche-oben-neu",
+        "security-2",
+        "page",
+        "page-2",
+        "security",
+    ]
+
+
+def test_the_open_page_stays_open_when_it_moves() -> None:
+    """Except the first: a panel rests there, so it shows the new first one."""
+    steps = f"""{json.dumps(ALL)}.forEach(function (page) {{
+        files["kiosk.env"] = ""; readHere(); current = titles().indexOf(page);
+        files["kiosk.env"] = "TAB_ORDER=capture,lights"; readHere();
+        out.push([open(), pages.currentIndex === current]); }});"""
+    assert _screen(steps) == [[page if page != "Home" else "Capture", True] for page in ALL]
+
+
+def test_a_tab_that_comes_later_takes_its_place_and_moves_nobody() -> None:
+    """Security and Capture come once the services have answered, which can be in the middle."""
+    steps = """securityEnabled = false; files["kiosk.env"] = "TAB_ORDER=home,security"; readHere();
+      current = titles().indexOf("Lights");
+      changeTabs(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
+      out = [titles().indexOf("Security"), open()];"""
+    assert _screen(steps) == [1, "Lights"]
+    assert MAIN.count("win.changeTabs(function () { win.securityEnabled = true; })") == 1
+    assert MAIN.count("win.changeTabs(function () { win.captureEnabled = true; })") == 1
+
+
+def test_a_gesture_opens_a_tab_by_its_name_or_its_number() -> None:
+    steps = """files["kiosk.env"] = "TAB_ORDER=lights,security"; readHere();
+      ["music", "Security", "cams", "3", "0", "99", "attic", "", "-1"].forEach(function (name) {
+        current = 2; openTab(name); out.push(open()); });"""
+    assert _screen(steps) == [
+        "Music", "Security", "Cameras", "Music", "Lights", "Lights", "Lights", "Lights", "Lights",
+    ]  # fmt: skip
+    panel = (ROOT / "native" / "Panel.qml").read_text(encoding="utf-8")
+    assert 'action.indexOf("page:") === 0) win.openTab(action.substr(5));' in panel
+
+
+def test_the_names_give_way_to_the_icons_when_one_does_not_fit() -> None:
+    (body,) = re.findall(
+        r"^    readonly property bool tabNamesFit: \{\n(.*?)^    \}$", MAIN, re.M | re.S
+    )
+    fits: Any = _node(f"""
+      var Theme = {{ u: 2 }}, tabs = {{ width: 800 }}, allPages = [];
+      var tabFont = {{ font: {{}}, advanceWidth: function (t) {{ return t.length * 10; }} }};
+      function fit() {{ {body} }}
+      function names(count, title) {{ allPages = Array(count).fill({{ title: title }}); return fit(); }}
+      process.stdout.write(JSON.stringify([names(0), names(8, "Security"), names(8, "Living room"),
+        names(4, "Living room"), names(10, "Security")]));""")
+    assert fits == [True, True, False, True, False]
+    (shown,) = re.findall(r"^    readonly property bool tabLabels: (.*)$", MAIN, re.M)
+    assert shown == (
+        'tabLabelsMode === "on" || '
+        '(tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)'
+    )
 
 
 # ---------------------------------------------------------------- the capture service

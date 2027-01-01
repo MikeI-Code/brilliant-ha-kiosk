@@ -277,6 +277,7 @@ so they have no effect with the kiosk installed.
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
 | **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: turn one off to take that tab off the panel's screen (section 4, *Hiding tabs*). **Capture tab** also restarts the capture service |
+| **Tab order**, **Hidden pages** | `TAB_ORDER` and `HIDDEN_PAGES`: the order of this panel's tabs, and the dashboard pages it leaves out (section 4, *Hiding tabs* and *The order of the tabs*) |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
@@ -1008,15 +1009,40 @@ leave it out: turn off its switch on the panel's Home Assistant device, or set i
 | **Security tab** | `SECURITY_TAB=0` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
 | **Capture tab** | `CAPTURE_TAB=0` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
 
+To leave out any other page of the dashboard, name it in **Hidden pages** (`HIDDEN_PAGES=garden,office`).
+How a page is named is in *The order of the tabs* below.
+
 The screen follows at once, without a restart, and the page of a hidden tab is not
 loaded. If the tab that is open gets hidden, Home (the first tab) opens; any
 other tab stays open. If every tab is hidden, the screen says so and how to turn one back on. `page:<n>`
-in a gesture counts the tabs that are shown, so check those after hiding one; a number with no tab
-opens Home.
+in a gesture counts the tabs that are shown, so a number can mean another tab after you hide one. A
+name, as in `page:music`, always means the same tab. Without such a tab, the first one opens.
 
 This tidies the screen. It is not a lock: anyone who can change the panel's device in Home Assistant can
 turn a tab back on, also one that `kiosk.env` hides. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
 (section 2.13).
+
+### The order of the tabs
+
+Without a setting, the pages come in the dashboard's order, then Security, then Capture. To give a
+panel its own order, list the tabs in **Tab order** on the panel's Home Assistant device, or in its
+`kiosk.env`:
+
+```bash
+TAB_ORDER=home,music,security,lights
+```
+
+- A page is named by the end of its URL in the dashboard (**Edit view** > **URL**), or by its title if it has
+  no URL. Capital letters don't matter, and "Living room" and `living-room` are the same. Leave out
+  brackets and quotes: "Garden (back)" is `garden-back`.
+- `security` and `capture` are the kiosk's own tabs. They can go anywhere between the pages.
+- Tabs that are not listed come after those that are. So a page you add to the dashboard later is at the
+  end, until you list it.
+- A name that no tab has is ignored.
+- The first tab is the one that opens after the screen was asleep, and after two minutes without a touch.
+
+Only this panel changes: the dashboard and the other panels keep their order. The screen follows at
+once, and the tab that is open stays open.
 
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
 > `native/layout.example.json`), then re-run `scripts/install.sh`.
@@ -1098,12 +1124,13 @@ gesture never presses the tile under your fingers.
 GESTURE_3_TAP=scene.turn_on:scene.goodnight
 GESTURE_2_SWIPE_LEFT=media_player.media_next_track:media_player.kitchen
 GESTURE_2_SWIPE_RIGHT=media_player.media_previous_track:media_player.kitchen
-GESTURE_3_SWIPE_LEFT=page:3
+GESTURE_3_SWIPE_LEFT=page:music
 ```
 
 | Action | Meaning |
 |---|---|
 | `load.toggle`, `load.on`, `load.off` | This switch's wired load |
+| `page:<name>` | Jump to a tab by its name, such as `page:music` (section 4, *The order of the tabs*) |
 | `page:<n>` | Jump to tab *n* (0 = first), counting the tabs that are shown |
 | `<domain>.<service>` | Any HA action with no target, e.g. `script.turn_on` |
 | `<domain>.<service>:<entity_id>` | Any HA action on an entity, e.g. `light.turn_off:all` |
@@ -1281,8 +1308,10 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `TZ` / `TZ_LOCAL` | US Eastern | POSIX time zone for the clock (`TZ`) and the display schedule (`TZ_LOCAL`); set both the same (the panel runs in UTC) |
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
-| `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
+| `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, or when there are too many tabs for the names to fit, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
 | `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Hiding tabs*). Also the panel's **Music tab** and **Cameras tab** switches |
+| `TAB_ORDER` | empty | The order of the tabs on this panel, such as `home,music,security,lights`; tabs that are not listed come last, and empty is the dashboard's order (section 4, *The order of the tabs*). Also the panel's **Tab order** text |
+| `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Hiding tabs*). Also the panel's **Hidden pages** text |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
@@ -1469,7 +1498,7 @@ integration's `logs` action returns the same, redacted.
 | `/run/ha-kiosk/heartbeat.json` | The UI's heartbeat and Home Assistant connection state |
 | `/var/lib/ha-kiosk/overrides.env` | Runtime overrides from the MQTT switches |
 | `/var/lib/ha-kiosk/setup.log` | `ha-kiosk-setup` log |
-| `echo 2 > /run/ha-kiosk-display/page` | Switch the UI to tab 2 (handy for testing) |
+| `echo 2 > /run/ha-kiosk-display/page` | Switch the UI to tab 2 (handy for testing); a tab's name works too |
 
 **Updating**: `git pull`, then `scripts/install.sh all` (or `scripts/install.sh <panel>` for one).
 To follow the nightly channel instead of stable, see *Release channels* at the end of this section.

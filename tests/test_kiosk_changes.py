@@ -1038,7 +1038,7 @@ def test_the_display_state_and_the_page_are_read_as_before() -> None:
     out: Any = _node(f"""
       var files = {{ "/run/ha-kiosk-display/state": "asleep\\n", "/run/ha-kiosk-display/page": "" }}, reads = [];
       var Ha = {{ readFile(path) {{ reads.push(path.split("/").pop()); return files[path]; }} }};
-      var win = {{ displayState: "awake", current: 0 }}, lastPage = "";
+      var win = {{ displayState: "awake", current: 0, openTab(p) {{ this.current = parseInt(p); }} }}, lastPage = "";
       {_functions("main.qml", "readDisplay")}
       var steps = [];
       function step() {{ steps.push([win.displayState, win.current, reads.join(",")]); reads = []; }}
@@ -1062,7 +1062,7 @@ def test_the_settings_are_read_from_each_file_once() -> None:
         "/etc/ha-kiosk/kiosk.env": 'TEXT_SCALE=1.0\\nTAB_LABELS=on\\nCLOCK_WEIGHT=bold\\n' }};
       var Ha = {{ readFile(path) {{ reads.push(path); return files[path]; }} }};
       var Font = {{ Normal: 50, DemiBold: 63, Bold: 75, Light: 25 }};
-      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto", readHidden() {{}} }};
+      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto", readTabs() {{}} }};
       {_functions("main.qml", "readSettings")}
       readSettings();
       process.stdout.write(JSON.stringify([Theme.textScale, win.tabLabelsMode, Theme.clockWeight, reads.length]));""")

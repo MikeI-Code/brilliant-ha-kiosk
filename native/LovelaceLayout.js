@@ -132,6 +132,40 @@ function tabKind(page) {
     return items.length > 0 && items.every(function (it) { return it.type === "camera"; }) ? "camera" : "";
 }
 
+// What TAB_ORDER, HIDDEN_PAGES, and a gesture's "page:" call a tab by: "Living room" is living-room, and
+// "Garden (back)" is garden-back. Everything in ASCII that is no letter or digit counts as a space.
+function tabName(text) {
+    return String(text || "").toLowerCase().replace(/[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g, "-").replace(/^-|-$/g, "");
+}
+function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
+
+// Gives every page its name, as page.tab: the end of the view's URL, or its title where it has none.
+// Two pages never have the same one: the second is lights-2. security and capture are the kiosk's own.
+function nameTabs(pages) {
+    var taken = ["security", "capture"];
+    pages.forEach(function (page) {
+        if (taken.indexOf(page.type) >= 0) { page.tab = page.type; return; }
+        var name = tabName(page.path) || tabName(page.title) || "page", free = name;
+        for (var n = 2; taken.indexOf(free) >= 0; n++) free = name + "-" + n;
+        taken.push(free);
+        page.tab = free;
+    });
+}
+
+// The tabs of a panel. said: { kinds, pages, order }, the kinds (tabKind) and the names of pages that
+// are hidden, and the names in the order that is wanted. A tab that is not in it comes after those
+// that are, so a page that is new in the dashboard is the last one.
+function tabsOf(pages, said) {
+    nameTabs(pages);
+    function place(page) { var i = said.order.indexOf(page.tab); return i < 0 ? said.order.length : i; }
+    return pages.filter(function (page) {
+        return said.kinds.indexOf(tabKind(page)) < 0
+            && (page.type === "security" || page.type === "capture" || said.pages.indexOf(page.tab) < 0);
+    }).map(function (page, i) { return { page: page, was: i }; })
+      .sort(function (a, b) { return place(a.page) - place(b.page) || a.was - b.was; })
+      .map(function (each) { return each.page; });
+}
+
 // Lovelace config -> { weather, insideTemp, pages: [...] }. nameOf(entity) gives HA friendly names.
 function convert(config, nameOf) {
     var layout = { weather: "", insideTemp: "", pages: [], source: "ha" };
@@ -147,6 +181,7 @@ function convert(config, nameOf) {
         });
 
         var vpath = String(view.path || "").toLowerCase();
+        if (vpath) page.path = vpath;
         if (vpath === "music" || vpath === "sonos") {
             page.type = "music"; page.speakers = [];
             groups.forEach(function (g) { g.forEach(function (c) { itemsOf(c).forEach(function (it) {
