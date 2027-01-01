@@ -223,20 +223,24 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   lock     the privacy lock in kiosk.env that refuses switching it on
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
-#            nearest the number that is set
+#            nearest the number that is set; "stock_art": where it is not set, what the setting's
+#            old name STOCK_ART says (OLD_STOCK_ART)
+#   names    what Home Assistant calls the options of a select, one for each, where the words of the
+#            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
 #            attribute "explanation" (setting_config)
 Setting = namedtuple(
-    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says",
-    defaults=("", 0, 0, "", (), "", "", "", "", ""))
+    "Setting", "key var kind name icon restart default low high unit options lock reader pattern refusal says names",
+    defaults=("", 0, 0, "", (), "", "", "", "", "", ()))
 
 
 def _number(key, var, name, icon, low, high, default, unit, restart, reader="", says=""):
     return Setting(key, var, "number", name, icon, restart, str(default), low, high, unit, reader=reader, says=says)
 
 
-def _select(key, var, name, icon, options, default, restart, reader="", says=""):
-    return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says)
+def _select(key, var, name, icon, options, default, restart, reader="", says="", names=()):
+    return Setting(key, var, "select", name, icon, restart, default, options=options, reader=reader, says=says,
+                   names=names)
 
 
 def _switch(key, var, name, icon, restart, default="0", lock="", reader="", says=""):
@@ -248,13 +252,49 @@ def _text(key, var, name, icon, pattern, low, high, default, refusal, restart, s
                    pattern=pattern, refusal=refusal, says=says)
 
 
+# STOCK_ART, the old name of SCREENSAVER_PHOTOS, and what its values are called now (ha-kiosk-display.sh).
+OLD_STOCK_ART = {"fallback": "fallback", "mix": "mix", "off": "only_mine"}
 SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch sliders
+# The places of the screensaver's widgets: three rows at each edge of the screen (outer: at the edge), and three
+# places in each. SaverForeground.qml reads them.
+SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
+                     for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
+
+
+def _saver_place(widget, name, icon, default):
+    return _select(f"screensaver_{widget}_position", f"SCREENSAVER_{widget.upper()}_POSITION",
+                   f"Screensaver {name} position", icon, SAVER_PLACES, default, (),
+                   says=(f"Where the {name} stands on the screensaver: at the top or the bottom, in the outer (at the "
+                         "edge), middle, or inner row, and left, center, or right. Two widgets can share a place."))
+
+
+def _field(kind, things, color, icon, wind=False):
+    """The settings that the starfield, the rain, and the snow each have (SaverField.qml)."""
+    key, var, name = f"screensaver_{kind}", f"SCREENSAVER_{kind.upper()}", f"Screensaver {kind}"
+    used = f"Used when Screensaver background is {'starfield' if kind == 'stars' else kind}. "
+    winds = _select(f"{key}_wind", f"{var}_WIND", f"{name} wind", "mdi:weather-windy",
+                    ("calm", "light_left", "light_right", "strong_left", "strong_right"), "calm", (),
+                    says=f"{used}How strong the wind is, and where it blows the {things}.")
+    return (
+        _select(f"{key}_speed", f"{var}_SPEED", f"{name} speed", "mdi:speedometer", ("slow", "normal", "fast"), "normal", (),
+                says=f"{used}How fast the {things} move. It costs the panel nothing."),
+        *((winds,) if wind else ()),
+        _select(f"{key}_count", f"{var}_COUNT", f"{name} number", icon, ("few", "normal", "many"), "normal", (),
+                says=f"{used}How many {things} there are. few: 60. normal: 120. many: 300."),
+        _text(f"{key}_color", f"{var}_COLOR", f"{name} color", "mdi:palette", r"#[0-9A-Fa-f]{6}", 7, 7, color, "not_a_color", (),
+              says=f"{used}The color of the {things}, such as #6fb7ff. The space behind them stays black."),
+        _select(f"{key}_rate", f"{var}_RATE", f"{name} frame rate", "mdi:filmstrip", ("10", "15", "20", "30"), "15", (),
+                says=(f"{used}How many pictures are drawn a second. More looks smoother, and makes the panel work "
+                      "harder and get warmer. The default is 15 on a 1st generation panel, and 30 on a 2nd generation one.")),
+    )
+
+
 SETTINGS = (
     # The display service (ha-kiosk-display.sh). A restart of it wakes the screen.
     _switch("screensaver", "SCREENSAVER", "Screensaver", "mdi:image-multiple", (DISPLAY_UNIT,),
             default="1",
-            says=("On: a clock and other information atop a photo slideshow. Off: the screen only dims, to "
-                  "Dimmed brightness.")),
+            says=("On: a clock and other widgets atop a photo slideshow or a color. Off: the screen "
+                  "only dims, to Dimmed brightness.")),
     _switch("night_mode", "NIGHT_MODE", "Night mode", "mdi:weather-night", (DISPLAY_UNIT,),
             default="1",
             says=("During the night hours the screen is off and a touch wakes it. Off: the panel behaves as "
@@ -327,13 +367,109 @@ SETTINGS = (
     _number("min_level", "MIN_LEVEL", "Darkest brightness", "mdi:brightness-3", 1, 15, 5, "", (),
             says=("The lowest brightness Smart dimming goes down to in a dark room, 1 to 15. Does nothing with "
                   "Smart dimming off.")),
-    # Screensaver.qml reads these two each time the screensaver starts.
     _number("photo_secs", "PHOTO_SECS", "Seconds per photo", "mdi:image-multiple-outline",
             5, 3600, 15, "s", (),
             says=("How long each photo stays on the screensaver.")),
     _switch("screensaver_weather", "SCREENSAVER_WEATHER", "Screensaver weather",
             "mdi:weather-partly-cloudy", (), default="1", reader="unless_off",
-            says=("Shows the current weather on the photo screensaver.")),
+            says=("Shows the weather on the screensaver.")),
+    # Screensaver.qml reads these, the two above, and the ones up to the frame rates below when the screensaver starts, and in it when a
+    # settings file is written.
+    _saver_place("weather", "weather", "mdi:weather-partly-cloudy", "bottom_outer_right"),
+    _select("screensaver_weather_form", "SCREENSAVER_WEATHER_FORM", "Screensaver weather form",
+            "mdi:weather-partly-cloudy", ("large", "small", "text", "hours", "days"), "large", (),
+            says=("How the weather looks. Large: icon, temperature, condition, high, and low. Small: icon and "
+                  "temperature. Text Only: as Large, in small text. Next Hours and Next Days: five in a row, if the "
+                  "weather entity has such a forecast."),
+            names=("Large", "Small", "Text Only", "Next Hours", "Next Days")),
+    _switch("screensaver_clock", "SCREENSAVER_CLOCK", "Screensaver clock",
+            "mdi:clock-outline", (), default="1", reader="unless_off",
+            says=("Shows the time on the screensaver.")),
+    _saver_place("clock", "clock", "mdi:clock-outline", "bottom_outer_left"),
+    _select("screensaver_clock_form", "SCREENSAVER_CLOCK_FORM", "Screensaver clock form", "mdi:clock-outline",
+            ("large", "small", "giant", "stacked", "analog", "tiny"), "large", (),
+            says=("How the clock looks. Large, Small, or Giant: as wide as the screen allows. Stacked: the hour above "
+                  "the minutes. Analog: a face with two hands. Tiny: very small, and in the corner if its place is one."),
+            names=("Large", "Small", "Giant", "Stacked", "Analog", "Tiny")),
+    _switch("screensaver_date", "SCREENSAVER_DATE", "Screensaver date",
+            "mdi:calendar-blank-outline", (), default="1", reader="unless_off",
+            says=("Shows the date on the screensaver.")),
+    _saver_place("date", "date", "mdi:calendar-blank-outline", "bottom_outer_left"),
+    _select("screensaver_date_form", "SCREENSAVER_DATE_FORM", "Screensaver date form", "mdi:calendar-blank-outline",
+            ("long", "short", "weekday", "tiny_mdy", "tiny_dmy"), "long", (),
+            says=("How the date looks. Long: Wednesday, December 30. Short: Wed, Dec 30. Large Weekday: the weekday in "
+                  "large letters. Tiny: 12/30/26 or 30/12/26, very small, and in the corner if its place is one."),
+            names=("Long", "Short", "Large Weekday", "Tiny MM/DD/YY", "Tiny DD/MM/YY")),
+    _select("screensaver_foreground", "SCREENSAVER_FOREGROUND", "Screensaver foreground", "mdi:layers-outline",
+            ("panel", "off"), "panel", (),
+            says=("The widgets in front of the background. panel: those switched on for this panel, such as the clock, "
+                  "the date, and the weather. off: none.")),
+    # Not "none": Home Assistant takes that for a select without a value.
+    _select("screensaver_shade", "SCREENSAVER_SHADE", "Screensaver behind the text", "mdi:gradient-vertical",
+            ("gradient", "shadow", "nothing"), "gradient", (),
+            says=("What helps to read the widgets on the background. gradient: it is darker behind "
+                  "them. shadow: the texts have a large, soft shadow. nothing: only the texts, which can be hard to "
+                  "read on a light background.")),
+    _number("screensaver_shade_gradient_level", "SCREENSAVER_SHADE_GRADIENT_LEVEL", "Screensaver text gradient level",
+            "mdi:gradient-vertical", 0, 100, 60, "%", (),
+            says=("Used when Screensaver behind the text is gradient. How dark it is at the edge of the screen: 0 cannot "
+                  "be seen, and 100 is black.")),
+    _number("screensaver_shade_shadow_level", "SCREENSAVER_SHADE_SHADOW_LEVEL", "Screensaver text shadow level",
+            "mdi:box-shadow", 0, 100, 85, "%", (),
+            says=("Used when Screensaver behind the text is shadow. How dark the shadow of the texts is at most: 0 cannot "
+                  "be seen, and 100 is the darkest.")),
+    _number("screensaver_tint", "SCREENSAVER_TINT", "Screensaver tint", "mdi:circle-opacity", 0, 100, 0, "%", (),
+            says=("Covers the whole background with the Screensaver tint color, behind the widgets. 0: no tint. 100: only "
+                  "the color can be seen. It adds to what Screensaver behind the text does.")),
+    _text("screensaver_tint_color", "SCREENSAVER_TINT_COLOR", "Screensaver tint color", "mdi:palette",
+          r"#[0-9A-Fa-f]{6}", 7, 7, "#000000", "not_a_color", (),
+          says="The color of the Screensaver tint, such as #3a2410. Black makes the background darker."),
+    # What fills the screen behind them.
+    _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
+            ("photos", "color", "moving_gradient", "starfield", "rain", "snow"), "photos", (),
+            says=("Fills the screen behind the widgets. Still Photos: see Screensaver photos. Still Color/Gradient: "
+                  "the Screensaver color. Moving Color/Gradient: colors that flow. Starfield: stars that fly toward "
+                  "you. Rain: with splashes and lightning. Snow: it settles."),
+            names=("Still Photos", "Still Color/Gradient", "Moving Color/Gradient", "Starfield", "Rain", "Snow")),
+    # Which photos. ha-kiosk-display.sh lists them when it starts.
+    _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
+            ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",
+            says=("Used when Screensaver background is Still Photos. fallback: your photos, or the built-in pictures if "
+                  "you have none. only_mine: only your photos. mix: both. only_stock: only the built-in pictures.")),
+    # One color, or two to four and the direction they run in, in degrees as in CSS (180: top to
+    # bottom), or "theme": the background of the kiosk's screens. Screensaver.qml reads it
+    # when the screensaver starts, and in it when a settings file is written.
+    _text("screensaver_color", "SCREENSAVER_COLOR", "Screensaver color", "mdi:palette",
+          r"[Tt]heme|#[0-9A-Fa-f]{6}(( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3})?", 5, 35, "#000000", "not_a_color", (),
+          says=("For the background Still Color/Gradient: a color such as #1b2a41, a gradient of two to four colors and its "
+                "direction in degrees, such as #1b2a41 #5b7fa6 180 (180: top to bottom, 90: left to right), "
+                "or theme: the background of the panel's screens.")),
+    # The moving gradient (SaverDrift.qml), read as the color above.
+    _select("screensaver_gradient_look", "SCREENSAVER_GRADIENT_LOOK", "Screensaver gradient look", "mdi:waves",
+            ("bands", "waves", "areas"), "waves", (),
+            says=("For the background Moving Color/Gradient. bands: straight bands that slowly turn. waves: "
+                  "bent bands, like cloth in the wind. areas: large, soft areas that wander.")),
+    _text("screensaver_gradient_color", "SCREENSAVER_GRADIENT_COLOR", "Screensaver gradient colors", "mdi:palette",
+          r"[Tt]heme|#[0-9A-Fa-f]{6}( #[0-9A-Fa-f]{6}){1,3} [0-9]{1,3}", 5, 35, "#0b1d3a #1f5f8b #6a3d7c 180",
+          "not_a_color", (),
+          says=("For the background Moving Color/Gradient: two to four colors and the direction in degrees "
+                "they start from, such as #0b1d3a #1f5f8b #6a3d7c 180 (blue and purple), or theme: the background of "
+                "the panel's screens. The look areas has no direction.")),
+    _number("screensaver_gradient_speed", "SCREENSAVER_GRADIENT_SPEED", "Screensaver gradient speed", "mdi:speedometer",
+            1, 6, 3, "", (),
+            says=("How fast the colors move, 1 (slow) to 6 (fast). It costs the panel nothing.")),
+    _select("screensaver_gradient_rate", "SCREENSAVER_GRADIENT_RATE", "Screensaver gradient frame rate", "mdi:filmstrip",
+            ("10", "15", "30"), "15", (),
+            says=("How many pictures a second the moving gradient draws. More looks smoother, and makes the panel work "
+                  "harder and get warmer. The default is 15 on a 1st generation panel, and 30 on a 2nd generation one.")),
+    # The starfield (SaverStars.qml), read as the color above.
+    _select("screensaver_stars_trails", "SCREENSAVER_STARS_TRAILS", "Screensaver stars trails", "mdi:star-shooting",
+            ("off", "short", "medium", "long"), "off", (),
+            says=("How long a trail each star of the starfield leaves behind.")),
+    *_field("stars", "stars", "#ffffff", "mdi:star-outline"),
+    # The rain and the snow (SaverRain.qml and SaverSnow.qml), which are read as the starfield.
+    *_field("rain", "raindrops", "#a9c8f0", "mdi:weather-pouring", wind=True),
+    *_field("snow", "snowflakes", "#ffffff", "mdi:weather-snowy", wind=True),
     # How long this service's Motion sensor stays on: it takes the new value at once.
     _number("motion_clear_secs", "MOTION_CLEAR_SECS", "Motion clear time", "mdi:motion-sensor-off",
             10, 600, 60, "s", (),
@@ -399,6 +535,10 @@ FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", 
 # After a restart from here a unit is left alone for this many seconds: the changes that come
 # sooner are collected, and it restarts once for all of them (Service._hold).
 RESTART_GAP = 3.0
+# The frame rates of the moving screensaver backgrounds: SETTINGS has the default of an i.MX6, and an i350 draws
+# more unless one is chosen (Ha.usualRate in native/Ha.qml).
+I350_RATE = "30"
+RATES = tuple(s.key for s in SETTINGS if s.key.startswith("screensaver_") and s.key.endswith("_rate"))
 NOT_ALLOWED = "not_allowed_on_this_panel"      # why something that needs a permission is refused
 # Brilliant's firmware updates (common.FirmwareUpdates). Not a line of SETTINGS: no setting is written.
 FIRMWARE_KEY = "firmware_update_block"
@@ -447,7 +587,11 @@ def setting_config(s, base):
         if s.unit:
             cfg["unit_of_measurement"] = s.unit
     elif s.kind == "select":
-        cfg["options"] = list(s.options)
+        cfg["options"] = list(s.names or s.options)
+        if s.names:
+            pairs = list(zip(s.options, s.names))
+            cfg["value_template"] = "{{ %s.get(value, value) }}" % json.dumps(dict(pairs))
+            cfg["command_template"] = "{{ %s.get(value, value) }}" % json.dumps({n: o for o, n in pairs})
     elif s.kind == "text":
         cfg.update({"mode": "text", "min": s.low, "max": s.high, "pattern": s.pattern})
     if s.kind == "switch":          # besides its state: what is stored, and what keeps it off (switch_said)
@@ -511,6 +655,8 @@ def setting_state(s, cfg, base=None):
             except (TypeError, ValueError):
                 return s.default
             return min(s.options, key=lambda option: abs(float(option) - number))
+        if s.reader == "stock_art" and not raw:
+            raw = OLD_STOCK_ART.get(cfg.get("STOCK_ART"))
         return raw if raw in s.options else s.default
     if s.kind == "text":
         value = s.default if raw is None else raw
@@ -926,12 +1072,15 @@ class KioskMqtt:
 
     @property
     def offered(self):
-        """The lines of SETTINGS this panel has, by key."""
+        """The lines of SETTINGS this panel has, by key, with this panel's defaults."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
-        without += I350_ONLY if common.is_imx6(BL) else IMX6_ONLY
+        imx6 = common.is_imx6(BL)
+        without += I350_ONLY if imx6 else IMX6_ONLY
         if not CAMERA_HERE:
             without += NEEDS_CAMERA
-        return {key: s for key, s in SETTING_BY_KEY.items() if key not in without}
+        faster = () if imx6 else RATES
+        return {key: s._replace(default=I350_RATE) if key in faster else s
+                for key, s in SETTING_BY_KEY.items() if key not in without}
 
     def _withdraw_recorded(self, component, pattern, keep):
         """Remove our retained discovery for the entities of ``component`` whose key matches

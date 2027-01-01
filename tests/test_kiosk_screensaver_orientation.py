@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _photo_images() -> list[str]:
-    src = (ROOT / "native" / "Screensaver.qml").read_text(encoding="utf-8")
+    src = (ROOT / "native" / "SaverPhotos.qml").read_text(encoding="utf-8")
     images = re.findall(r"    Image \{(.*?)\n    \}", src, re.S)
     return [block for block in images if "PreserveAspectCrop" in block]
 

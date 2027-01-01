@@ -1,7 +1,19 @@
-// Photo screensaver: crossfading slideshow of the panel's photos with a clock and current weather.
-// Weather comes from the layout's weather entity; SCREENSAVER_WEATHER=0 in kiosk.env hides it.
-// Playlist: /run/ha-kiosk-display/photos.txt (written by ha-kiosk-display.sh).
+// The screensaver: one background over the whole screen, and the foreground with the widgets.
 // Shown while the display state is "photos"; the waking tap is swallowed by main.qml.
+//
+// The two are separate, and neither affects the other: a background is not told whether there are widgets or where,
+// and the foreground is not told what is behind it. Each has settings of its own.
+//
+// Background: SCREENSAVER_BACKGROUND, a name of `backgrounds`. Each is a file of its own that exists only while
+// the screensaver shows, so it needs no switch to stop its timers. It fills the screen and has
+//   function read(settings)       called when it is there, and when the settings may have changed. `settings` is
+//                                 what Ha.settings() gives. Called again with nothing new, it must change nothing
+// and, only if it moves all the time:
+//   property bool moving          true: the pages under it are not drawn, or every picture would draw them again
+// It draws the same picture with and without widgets.
+// To add one: its file, its name in `backgrounds`, and the option in ha-kiosk-mqtt.py.
+//
+// Foreground: SaverForeground.qml says what a widget is.
 import QtQuick 2.15
 import "."
 
@@ -9,135 +21,54 @@ Rectangle {
     id: ss
     color: "black"
     property bool active: false
-    property int photoSecs: 15
-    property var photos: []
-    property int pos: 0
-    property bool frontIsA: true
-    property date now: minute.now
     property string weatherEntity: ""
-    property bool showWeather: true
-    property var w: null
-    property var today: null
-    readonly property var condIcon: ({
-        "clear-night": "weather-night", "cloudy": "weather-cloudy", "exceptional": "alert-circle-outline",
-        "fog": "weather-fog", "hail": "weather-hail", "lightning": "weather-lightning",
-        "lightning-rainy": "weather-lightning-rainy", "partlycloudy": "weather-partly-cloudy",
-        "pouring": "weather-pouring", "rainy": "weather-rainy", "snowy": "weather-snowy",
-        "snowy-rainy": "weather-snowy-rainy", "sunny": "weather-sunny", "windy": "weather-windy",
-        "windy-variant": "weather-windy-variant" })
-    readonly property var condText: ({
-        "clear-night": "Clear", "partlycloudy": "Partly cloudy", "lightning-rainy": "Storms",
-        "snowy-rainy": "Sleet", "windy-variant": "Windy", "exceptional": "Alert" })
-    function cond(s) { return condText[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : ""); }
-    function loadWeather() {
-        w = weatherEntity ? Ha.get(weatherEntity) : null;
-        if (!weatherEntity || !showWeather) return;
-        Ha.getForecast(weatherEntity, "daily", function (l) { ss.today = l.length ? l[0] : null; });
-    }
-    Connections {
-        target: Ha
-        function onEntityUpdated(id) { if (ss.active && id === ss.weatherEntity) ss.w = Ha.get(id); }
-    }
 
-    function shuffle(a) {
-        for (var i = a.length - 1; i > 0; i--) {
-            var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-        return a;
-    }
-    function load() {
-        // Home Assistant can set both ("Seconds per photo", "Screensaver weather"): it writes them to
-        // overrides.env, where a value wins over kiosk.env. Read each time the screensaver starts.
-        var env = Ha.readFile("/etc/ha-kiosk/kiosk.env"), over = Ha.readFile("/var/lib/ha-kiosk/overrides.env");
-        // The last line of a file counts: kiosk.env can be several files put together.
-        function last(text, key) {
-            var re = new RegExp("^" + key + "=[\"']?(\\w*)", "gm"), m, found = null;
-            while ((m = re.exec(text)) !== null) found = m[1];
-            return found;
-        }
-        var secs = last(over, "PHOTO_SECS"); if (secs === null) secs = last(env, "PHOTO_SECS");
-        photoSecs = /^\d+/.test(secs || "") ? Math.max(5, parseInt(secs)) : 15;
-        var weather = last(over, "SCREENSAVER_WEATHER");
-        showWeather = weather !== null ? !/^(0|off|false|no)$/i.test(weather)
-                                       : !/^SCREENSAVER_WEATHER=["']?(0|off|false|no)\b/mi.test(env);
-        var list = Ha.readFile("/run/ha-kiosk-display/photos.txt").split("\n")
-                     .map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
-        photos = shuffle(list); pos = 0;
-        console.log("screensaver: " + photos.length + " photos, " + photoSecs + "s each");
-    }
-    // Load the next photo into the hidden image; it fades in once decoded.
-    function advance() {
-        if (photos.length === 0) return;
-        var back = frontIsA ? imgB : imgA;
-        back.source = "file://" + photos[pos % photos.length];
-        pos = (pos + 1) % photos.length;
-        if (pos === 0) photos = shuffle(photos);
-    }
-    function swapIfReady(img) {
-        if (img.status !== Image.Ready || img === (frontIsA ? imgA : imgB)) return;
-        frontIsA = (img === imgA);
-    }
+    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml", starfield: "SaverStars.qml", rain: "SaverRain.qml", snow: "SaverSnow.qml" })
+    property string background: "photos"
+    property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
+    property var settings: null          // as last read
+    property bool showing: false         // active, and the settings are read
+    readonly property bool covers: showing && back.item !== null && back.item.moving === true
 
+    // A background that is none is photos, and the log says so once.
+    function known(name) {
+        name = (name || "photos").split(" ")[0];
+        if (backgrounds[name]) { unknown = null; return name; }
+        if (name !== unknown)
+            console.log("screensaver: SCREENSAVER_BACKGROUND is not " + Object.keys(backgrounds).join(", ") + ", showing photos: " + name.slice(0, 40));
+        unknown = name;
+        return "photos";
+    }
+    function read() {
+        settings = Ha.settings();
+        background = known(settings.get("SCREENSAVER_BACKGROUND"));
+        front.read(settings);
+        if (back.item) back.item.read(settings);
+    }
     onActiveChanged: {
-        if (active) { load(); loadWeather(); imgA.source = ""; imgB.source = ""; frontIsA = false; advance(); }
-        else { imgA.source = ""; imgB.source = ""; }   // free the decoded images
+        if (active) read();
+        showing = active;
     }
 
-    Image {
-        id: imgA
+    Loader {
+        id: back
         anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true; cache: false
-        autoTransform: true
-        sourceSize: Qt.size(ss.width, ss.height)
-        opacity: ss.frontIsA ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }
-        onStatusChanged: ss.swapIfReady(imgA)
+        active: ss.showing
+        source: ss.backgrounds[ss.background]
+        onLoaded: item.read(ss.settings)
     }
-    Image {
-        id: imgB
+    SaverForeground {
+        id: front
         anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true; cache: false
-        autoTransform: true
-        sourceSize: Qt.size(ss.width, ss.height)
-        opacity: ss.frontIsA ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }
-        onStatusChanged: ss.swapIfReady(imgB)
+        active: ss.showing && on
+        weatherEntity: ss.weatherEntity
     }
 
-    // Clock over a soft gradient so it reads on bright photos.
-    Rectangle {
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 220 * Theme.u
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "#00000000" }
-            GradientStop { position: 1.0; color: "#99000000" }
-        }
+    // What is being chosen in Home Assistant is seen on the panel meanwhile: the settings are read again when
+    // the bridge says that a settings file was written (Panel.kindChanged), and only without that every 5 s.
+    Connections {
+        target: Panel
+        function onKindChanged(kind) { if (kind === "settings" && ss.showing) ss.read(); }
     }
-    Column {
-        anchors { left: parent.left; bottom: parent.bottom; leftMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
-        Label { size: 64; font.weight: Theme.clockWeight; color: "white"
-                text: Qt.formatTime(ss.now, "h:mm AP").replace(/\s*[AP]M$/i, "") }
-        Label { size: 16; color: "#e0e0e0"; text: Qt.formatDate(ss.now, "dddd, MMMM d") }
-    }
-    Column {
-        visible: ss.showWeather && ss.w !== null && ss.w.state !== "unavailable"
-        anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24 * Theme.u; bottomMargin: 28 * Theme.u }
-        spacing: 2 * Theme.u
-        Row {
-            anchors.right: parent.right; spacing: 8 * Theme.u
-            Icon { size: 44; color: "white"; anchors.verticalCenter: parent.verticalCenter
-                   name: ss.w ? (ss.condIcon[ss.w.state] || "weather-cloudy") : "weather-cloudy" }
-            Label { size: 48; font.weight: Theme.clockWeight; color: "white"
-                    text: ss.w && ss.w.attributes.temperature !== undefined ? Math.round(ss.w.attributes.temperature) + "°" : "" }
-        }
-        Label { anchors.right: parent.right; size: 16; color: "#e0e0e0"
-                text: ss.w ? ss.cond(ss.w.state) + (ss.today && ss.today.templow !== undefined
-                      ? "  ·  " + Math.round(ss.today.temperature) + "° / " + Math.round(ss.today.templow) + "°" : "") : "" }
-    }
-
-    Timer { interval: ss.photoSecs * 1000; running: ss.active; repeat: true; onTriggered: ss.advance() }
-    Minute { id: minute; running: ss.active }
-    Timer { interval: 30 * 60 * 1000; running: ss.active; repeat: true; onTriggered: ss.loadWeather() }
+    Timer { interval: 5000; running: ss.showing && !Panel.told.settings; repeat: true; onTriggered: ss.read() }
 }

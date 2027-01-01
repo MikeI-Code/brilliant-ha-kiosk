@@ -25,6 +25,7 @@ from tests.test_kiosk_always_on_load import ALWAYS_ON, DIMMER, Control
 from tests.test_kiosk_dashboard_buttons import NODE as NODE_JS
 from tests.test_kiosk_dashboard_buttons import _node
 from tests.test_kiosk_discovery_withdraw import NODE, _kiosk_mqtt
+from tests.test_kiosk_hardening import _functions
 from tests.test_kiosk_i350 import _shell_function
 from tests.test_kiosk_overrides import (
     mqtt_mod,  # noqa: F401  (fixture)
@@ -162,6 +163,20 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("Rooms/Bobs", "Rooms/Bobs"),
                 ("", ""),
             ],
+            "screensaver_color": [
+                ("#1b2a41", "#1b2a41"),
+                ("theme", "theme"),
+                ("#1B2A41 #5b7fa6 180", "#1B2A41 #5b7fa6 180"),
+                ("#111111 #222222 #333333 #444444 359", "#111111 #222222 #333333 #444444 359"),
+            ],
+            "screensaver_gradient_color": [
+                ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
+                ("theme", "theme"),
+            ],
+            "screensaver_tint_color": [("#3a2410", "#3a2410")],
+            "screensaver_stars_color": [("#6fb7ff", "#6fb7ff"), ("#FFFFFF", "#FFFFFF")],
+            "screensaver_rain_color": [("#6fb7ff", "#6fb7ff")],
+            "screensaver_snow_color": [("#6fb7ff", "#6fb7ff")],
         }[s.key]
     if s.reader == "word":
         return [("ON", "day"), ("OFF", "off")]
@@ -218,6 +233,42 @@ UNSET = {
     "min_level": "5",
     "photo_secs": "15",
     "screensaver_weather": "ON",
+    "screensaver_weather_position": "bottom_outer_right",
+    "screensaver_weather_form": "large",
+    "screensaver_clock": "ON",
+    "screensaver_clock_position": "bottom_outer_left",
+    "screensaver_clock_form": "large",
+    "screensaver_date": "ON",
+    "screensaver_date_position": "bottom_outer_left",
+    "screensaver_date_form": "long",
+    "screensaver_foreground": "panel",
+    "screensaver_shade": "gradient",
+    "screensaver_shade_gradient_level": "60",
+    "screensaver_shade_shadow_level": "85",
+    "screensaver_tint": "0",
+    "screensaver_tint_color": "#000000",
+    "screensaver_background": "photos",
+    "screensaver_photos": "fallback",
+    "screensaver_color": "#000000",
+    "screensaver_gradient_look": "waves",
+    "screensaver_gradient_color": "#0b1d3a #1f5f8b #6a3d7c 180",
+    "screensaver_gradient_speed": "3",
+    "screensaver_gradient_rate": "30",
+    "screensaver_stars_trails": "off",
+    "screensaver_stars_speed": "normal",
+    "screensaver_stars_count": "normal",
+    "screensaver_stars_color": "#ffffff",
+    "screensaver_stars_rate": "30",
+    "screensaver_rain_speed": "normal",
+    "screensaver_rain_wind": "calm",
+    "screensaver_rain_count": "normal",
+    "screensaver_rain_color": "#a9c8f0",
+    "screensaver_rain_rate": "30",
+    "screensaver_snow_speed": "normal",
+    "screensaver_snow_wind": "calm",
+    "screensaver_snow_count": "normal",
+    "screensaver_snow_color": "#ffffff",
+    "screensaver_snow_rate": "30",
     "motion_clear_secs": "60",
     "kiosk_capture": "OFF",
     "capture_video": "OFF",
@@ -250,7 +301,43 @@ RUNS = {
     "photo_level": DISPLAY,
     "min_level": [],
     "photo_secs": [],
-    "screensaver_weather": [],
+    "screensaver_weather": [],  # Screensaver.qml reads these when it starts, and while it shows
+    "screensaver_weather_position": [],
+    "screensaver_weather_form": [],
+    "screensaver_clock": [],
+    "screensaver_clock_position": [],
+    "screensaver_clock_form": [],
+    "screensaver_date": [],
+    "screensaver_date_position": [],
+    "screensaver_date_form": [],
+    "screensaver_foreground": [],
+    "screensaver_shade": [],
+    "screensaver_shade_gradient_level": [],
+    "screensaver_shade_shadow_level": [],
+    "screensaver_tint": [],
+    "screensaver_tint_color": [],
+    "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
+    "screensaver_photos": DISPLAY,
+    "screensaver_color": [],  # as screensaver_background
+    "screensaver_gradient_look": [],
+    "screensaver_gradient_color": [],
+    "screensaver_gradient_speed": [],
+    "screensaver_gradient_rate": [],
+    "screensaver_stars_trails": [],
+    "screensaver_stars_speed": [],
+    "screensaver_stars_count": [],
+    "screensaver_stars_color": [],
+    "screensaver_stars_rate": [],
+    "screensaver_rain_speed": [],
+    "screensaver_rain_wind": [],
+    "screensaver_rain_count": [],
+    "screensaver_rain_color": [],
+    "screensaver_rain_rate": [],
+    "screensaver_snow_speed": [],
+    "screensaver_snow_wind": [],
+    "screensaver_snow_count": [],
+    "screensaver_snow_color": [],
+    "screensaver_snow_rate": [],
     "motion_clear_secs": [],
     "kiosk_capture": [*on("capture"), *UI],
     "capture_video": off("capture"),  # KIOSK_CAPTURE is not on: the unit stays off
@@ -332,7 +419,7 @@ def test_every_setting_is_offered_on_the_panels_device(
             assert (config["min"], config["max"], config["step"]) == (s.low, s.high, 1)
             assert config.get("unit_of_measurement", "") == s.unit
         if s.kind == "select":
-            assert config["options"] == list(s.options)
+            assert config["options"] == list(s.names or s.options)
         if s.kind == "text":
             assert (config["mode"], config["min"], config["max"]) == ("text", s.low, s.high)
             assert config["pattern"] == s.pattern
@@ -351,6 +438,10 @@ def test_an_older_panel_is_not_offered_what_only_an_i350_has(
     assert set(mqtt_mod.IMX6_ONLY) <= set(k.offered)  # and it has what only an i.MX6 offers
     assert ("switch", "bluetooth_scan_less") in _configs(k)
     assert ("switch", "camera_wifi_first") not in _configs(k)
+    rates = [f"screensaver_{kind}_rate" for kind in ("gradient", "stars", "rain", "snow")]
+    assert sorted(mqtt_mod.RATES) == sorted(rates)
+    k._poll_settings()
+    assert [k.last[key] for key in rates] == ["15"] * 4  # an i350 shows 30 (UNSET)
     _send(k, "camera_wifi_first", "ON")
     assert not Path(mqtt_mod.OVERRIDES).exists()
     assert _change(k) == ("none", None, None)
@@ -518,6 +609,28 @@ def test_a_switch_takes_its_command_in_any_case(panel: Any, payload: str) -> Non
         ("SCREENSAVER_WEATHER=No", "screensaver_weather", "OFF"),
         ("SCREENSAVER_WEATHER=1", "screensaver_weather", "ON"),
         ("SCREENSAVER_WEATHER=nope", "screensaver_weather", "ON"),
+        ("SCREENSAVER_CLOCK=off", "screensaver_clock", "OFF"),
+        ("SCREENSAVER_CLOCK=1", "screensaver_clock", "ON"),
+        ("SCREENSAVER_DATE=0", "screensaver_date", "OFF"),
+        ("SCREENSAVER_CLOCK_FORM=analog", "screensaver_clock_form", "analog"),
+        ("SCREENSAVER_CLOCK_FORM=Analog", "screensaver_clock_form", "large"),
+        ("SCREENSAVER_DATE_FORM=tiny_dmy", "screensaver_date_form", "tiny_dmy"),
+        ("SCREENSAVER_WEATHER_FORM=week", "screensaver_weather_form", "large"),
+        (
+            "SCREENSAVER_CLOCK_POSITION=top_inner_center",
+            "screensaver_clock_position",
+            "top_inner_center",
+        ),
+        ("SCREENSAVER_CLOCK_POSITION=top", "screensaver_clock_position", "bottom_outer_left"),
+        ("SCREENSAVER_WEATHER_POSITION=", "screensaver_weather_position", "bottom_outer_right"),
+        ("SCREENSAVER_FOREGROUND=off", "screensaver_foreground", "off"),
+        ("SCREENSAVER_FOREGROUND=0", "screensaver_foreground", "panel"),
+        ("SCREENSAVER_SHADE=shadow", "screensaver_shade", "shadow"),
+        ("SCREENSAVER_SHADE=none", "screensaver_shade", "gradient"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=0", "screensaver_shade_gradient_level", "0"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=150", "screensaver_shade_gradient_level", "100"),
+        ("SCREENSAVER_SHADE_SHADOW_LEVEL=dark", "screensaver_shade_shadow_level", "85"),
+        ("SCREENSAVER_TINT=40", "screensaver_tint", "40"),
         ("KIOSK_VOICE=1", "kiosk_voice", "ON"),
         ("KIOSK_VOICE=true", "kiosk_voice", "OFF"),  # the service wants exactly 1
     ],
@@ -575,6 +688,7 @@ def test_a_valid_command_is_written_and_restarts_what_reads_it(panel: Any, key: 
         ("tab_labels", "", "not_an_option"),
         ("screensaver", "yes", "not_an_option"),
         ("screensaver", "", "not_an_option"),
+        ("screensaver_color", "blue", "not_a_color"),
     ],
 )
 def test_a_bad_value_is_refused_and_the_old_one_stays(
@@ -617,6 +731,21 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("sleep_start", "7:00"),
         ("sleep_end", "07:60"),
         ("sleep_end", ""),
+        ("screensaver_color", ""),
+        ("screensaver_color", "blue"),
+        ("screensaver_color", "themes"),
+        ("screensaver_color", "theme 180"),
+        ("screensaver_color", "#fff"),
+        ("screensaver_color", "#1b2a41 #5b7fa6"),  # a gradient without its direction
+        ("screensaver_color", "#1b2a41 180"),  # a direction without a second color
+        ("screensaver_color", "#1b2a41  #5b7fa6 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 1800"),
+        ("screensaver_color", "#111111 #222222 #333333 #444444 #555555 180"),
+        ("screensaver_color", "#1b2a41 #5b7fa6 180deg"),
+        ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
+        ("screensaver_stars_color", "#1b2a41 #5b7fa6 180"),  # no gradient
+        ("screensaver_stars_color", "theme"),
+        ("screensaver_tint_color", "theme"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:
@@ -1092,11 +1221,21 @@ var input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 
 def _ui(script: str, cases: list[tuple[str, str]]) -> Any:
     """What ``script`` (it returns) makes of each (overrides.env, kiosk.env)."""
-    files = [{"overrides.env": over, "kiosk.env": env} for over, env in cases]
+    return _on_files(script, [{"overrides.env": over, "kiosk.env": env} for over, env in cases])
+
+
+def _on_files(script: str, files: list[dict[str, str]]) -> Any:
+    """What ``script`` (it returns) makes of each set of files, by their names."""
     return _node(
         f"{UI_FILES}\nlog(JSON.stringify(input.map(function (f) {{ files = f;\n{script}\n}})));",
         files,
     )
+
+
+# Ha.settings() of the screen, on the files of _ui.
+UI_SETTINGS = "function readFile(path) { return Ha.readFile(path); }\n" + _functions(
+    "Ha.qml", "settings"
+)
 
 
 @needs_node
@@ -1118,17 +1257,19 @@ def test_the_screensaver_reads_its_two_settings_from_the_overrides_first() -> No
         ("", "SCREENSAVER_WEATHER=0\nSCREENSAVER_WEATHER=1"): [15, False],
         ('SCREENSAVER_WEATHER="1"', "SCREENSAVER_WEATHER=1\nSCREENSAVER_WEATHER=0"): [15, True],
     }
-    saver = (ROOT / "native" / "Screensaver.qml").read_text(encoding="utf-8")
-    load = re.search(r"^    function load\(.*?^    }$", saver, re.M | re.S)
-    first = re.search(r"property int photoSecs: (\d+)", saver)
-    weather = re.search(r"property bool showWeather: (\w+)", saver)
-    assert load and first and weather
+    read = {
+        name: re.search(r"^    function read\(.*?(?: }|^    })$", text, re.M | re.S)
+        for name in ("SaverPhotos.qml", "SaverWeather.qml")
+        for text in [(ROOT / "native" / name).read_text(encoding="utf-8")]
+    }
+    photos, weather = read["SaverPhotos.qml"], read["SaverWeather.qml"]
+    assert photos and weather
     script = (
-        f"var photoSecs = 99, showWeather = {weather.group(1)}, photos, pos;\n"
-        "function shuffle(list) { return list; }\n"
-        f"{load.group()}\nload(); return [photoSecs, showWeather];"
+        "var photoSecs = 99, on = null, list = [];\n"
+        f"{UI_SETTINGS}\n{photos.group()}\nread(settings());\n"
+        f"(function () {{ {weather.group()}\nread(settings()); }})();\n"
+        "return [photoSecs, on];"
     )
-    assert first.group(1) == "15"
     assert _ui(script, list(cases)) == list(cases.values())
 
 

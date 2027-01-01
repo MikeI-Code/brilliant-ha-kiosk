@@ -41,6 +41,29 @@ Item {
         return true;
     }
     function readFile(path) { return readUrl("file://" + path); }
+    // The settings of the panel as they are now: get(KEY) is null where it is not set, on(KEY) is for a switch that
+    // is on unless a file says otherwise. From overrides.env (Home Assistant) before kiosk.env, the last line of
+    // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for.
+    function settings() {
+        function parse(text, off) {
+            var re = /^([A-Z0-9_]+)=(.*)$/gm, m, found = {};
+            while ((m = re.exec(text)) !== null) {
+                found[m[1]] = m[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+                if (/^["']?(0|off|false|no)\b/i.test(m[2])) off[m[1]] = true;
+            }
+            return found;
+        }
+        // In kiosk.env any line that says off counts, as SCREENSAVER_WEATHER always did.
+        var off = {}, over = parse(readFile("/var/lib/ha-kiosk/overrides.env"), {}), env = parse(readFile("/etc/ha-kiosk/kiosk.env"), off);
+        return {
+            get: function (key) { return over[key] !== undefined ? over[key] : env[key] !== undefined ? env[key] : null; },
+            on: function (key) { return over[key] !== undefined ? !/^(0|off|false|no)\b/i.test(over[key]) : !off[key]; }
+        };
+    }
+    function setting(key) { return settings().get(key); }
+    // Pictures a second of a moving screensaver background where none are set: 30 on a 2nd generation panel (i350),
+    // and 15 on a 1st generation one (i.MX6), which gets warmer. ha-kiosk-ui.sh writes which it is.
+    readonly property int usualRate: readFile("/run/ha-kiosk/video-decoder").trim() === "v4l2" ? 30 : 15
 
     function start() {
         if (sock.active) return;
