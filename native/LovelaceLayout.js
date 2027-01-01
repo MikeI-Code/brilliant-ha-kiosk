@@ -141,11 +141,13 @@ function tabNames(list) { return String(list || "").split(",").map(tabName).filt
 var OWN_TABS = ["security", "capture"];
 
 // Gives every page its name, as page.tab: the end of the view's URL, or its title where it has none.
-// The MQTT service reads the names in the layout that main.qml keeps, for a switch for each page.
+// And its kind, as page.kind (tabKind). The MQTT service reads both in the layout that main.qml keeps: a page
+// without a kind gets a switch of its own.
 // Two pages never have the same one: the second is lights-2. The names of OWN_TABS are taken.
 function nameTabs(pages) {
     var taken = OWN_TABS.slice();
     pages.forEach(function (page) {
+        page.kind = tabKind(page);
         if (OWN_TABS.indexOf(page.type) >= 0) { page.tab = page.type; return; }
         var name = tabName(page.path) || tabName(page.title) || "page", free = name;
         for (var n = 2; taken.indexOf(free) >= 0; n++) free = name + "-" + n;
@@ -161,7 +163,7 @@ function tabsOf(pages, said) {
     nameTabs(pages);
     function place(page) { return said.order.indexOf(page.tab); }
     var shown = pages.filter(function (page) {
-        return said.kinds.indexOf(tabKind(page)) < 0
+        return said.kinds.indexOf(page.kind) < 0
             && (OWN_TABS.indexOf(page.type) >= 0 || said.pages.indexOf(page.tab) < 0);
     });
     return shown.filter(function (page) { return place(page) >= 0; })

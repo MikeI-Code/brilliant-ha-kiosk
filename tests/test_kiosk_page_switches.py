@@ -18,7 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from tests.test_kiosk_discovery_withdraw import NODE
-from tests.test_kiosk_ha_settings import OFFICE, _change, _overrides, _panel, _send
+from tests.test_kiosk_ha_settings import OFFICE, _change, _overrides, _panel, _send, _state
 from tests.test_kiosk_hardening import _node
 from tests.test_kiosk_hide_tabs import LAYOUT_JS, _screen, needs_node
 from tests.test_kiosk_overrides import mqtt_mod  # noqa: F401  (fixture)
@@ -37,6 +37,7 @@ PAGES = {
     "garden": "Garden",
     "küche": "Küche",
 }
+KINDS = {"music": "music", "cameras": "camera"}
 KITCHEN = "page_d4b04d033b0e"  # küche: a topic of MQTT discovery is ASCII
 
 
@@ -47,7 +48,9 @@ class Dashboard:
         self.path, self.at = path, 1_000_000_000
 
     def write(self, pages: dict[str, str]) -> None:
-        made = [{"tab": tab, "title": title, "path": tab} for tab, title in pages.items()]
+        made = [
+            {"tab": tab, "title": title, "kind": KINDS.get(tab, "")} for tab, title in pages.items()
+        ]
         self.text(json.dumps({"pages": made}))
 
     def text(self, text: str) -> None:
@@ -118,8 +121,7 @@ def test_a_switch_changes_its_own_page_and_leaves_the_others(
     panel: Any, before: str, key: str, payload: str, after: str
 ) -> None:
     panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nHIDDEN_PAGES='{before}'\n")
-    panel._poll_settings()
-    assert panel.last[key] == ("OFF" if payload == "ON" else "ON")
+    assert _state(panel, key) == ("OFF" if payload == "ON" else "ON")
     _send(panel, key, payload)
     assert _overrides(panel) == {"HIDDEN_PAGES": after}
     assert panel.last[key] == payload.upper()
@@ -155,8 +157,7 @@ def test_the_switches_follow_the_dashboard(panel: Any) -> None:
     panel.dashboard.write({"home": "Home"})
     panel._poll_settings()
     panel.dashboard.write({"home": "Home", "garden": "Garden"})
-    panel._poll_settings()
-    assert panel.last["page_garden"] == "OFF"  # it is back, and as it was left
+    assert _state(panel, "page_garden") == "OFF"  # it is back, and as it was left
 
 
 @pytest.mark.parametrize(
@@ -184,7 +185,7 @@ def test_no_switch_goes_away_while_the_settings_file_cannot_be_read(panel: Any) 
 
 def test_a_page_that_went_while_the_service_was_off_loses_its_switch(panel: Any) -> None:
     panel.c.published.clear()
-    panel.pages, panel.pages_seen = None, 0  # as after a restart
+    panel.pages, panel.pages_seen = None, None  # as after a restart
     panel.dashboard.path.unlink()
     panel.publish_discovery()
     assert _published(panel) == {}  # not known yet: nothing is taken away
@@ -236,8 +237,7 @@ def test_start_tab_offers_every_tab_once(panel: Any) -> None:
 )
 def test_start_tab_shows_what_opens(panel: Any, written: str, shown: str) -> None:
     panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nSTART_TAB='{written}'\n")
-    panel._poll_settings()
-    assert panel.last["start_tab"] == shown
+    assert _state(panel, "start_tab") == shown
 
 
 def test_start_tab_takes_a_page_that_is_there(panel: Any) -> None:
@@ -293,15 +293,12 @@ ODD = [
 @needs_node
 def test_both_make_the_same_name_of_a_text(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
     script = LAYOUT_JS.replace(".pragma library", "") + (
-        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS,"
-        ' ["music", "sonos", "cameras", "camera", "home", "security"].filter(function (path) {'
-        " return tabKind(convert({ views: [{ path: path }] }, String).pages[0]); })]));"
+        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS]));"
     )
-    names, own, switched = _node(script)
+    names, own = _node(script)
     assert [mqtt_mod.tab_name(text) for text in ODD] == names
     assert mqtt_mod.FIRST_TAB not in names
     assert own == list(mqtt_mod.OWN_TABS)
-    assert switched == list(mqtt_mod.SWITCHED_PAGES)
 
 
 @needs_node
@@ -318,24 +315,24 @@ def test_a_switch_takes_the_page_it_says_off_the_screen(
         {"title": "Music", "cards": []},  # MUSIC_TAB goes by the URL, and this one has none
         {"title": "Küche & Bad", "cards": []},
     ]
-    k = _with_pages(mqtt_mod, tmp_path, None)
-    k.dashboard.text(json.dumps(_screen("out = made;", views)))
-    k._poll_settings()
-    assert [s.name for key, s in k.offered.items() if key.startswith("page_")] == [
-        f"{view['title']} tab" for view in views
+    own = [  # these have the switches Music tab and Cameras tab
+        {"title": "Songs", "path": "sonos", "cards": []},
+        {"title": "Doors", "path": "camera", "cards": []},
     ]
-    for at, (key, s) in enumerate(
-        [(key, s) for key, s in k.offered.items() if key.startswith("page_")]
-    ):
-        _send(k, key, "OFF")
+    k = _with_pages(mqtt_mod, tmp_path, None)
+    k.dashboard.text(json.dumps(_screen("out = made;", views + own)))
+    k._poll_settings()
+    titles = [view["title"] for view in views]
+    switches = [s for s in k.offered.values() if s.reader == "page"]
+    assert [s.name for s in switches] == [f"{title} tab" for title in titles]
+    for at, s in enumerate(switches):
+        _send(k, s.key, "OFF")
         over = Path(mqtt_mod.OVERRIDES).read_text(encoding="utf-8")
         shown = _screen(
             f'files["overrides.env"] = {json.dumps(over)}; readHere(); out = titles();', views
         )
-        titles = [view["title"] for view in views]
-        del titles[at]
-        assert shown == [*titles, "Security", "Capture"], s.name
-        _send(k, key, "ON")
+        assert shown == [*titles[:at], *titles[at + 1 :], "Security", "Capture"], s.name
+        _send(k, s.key, "ON")
 
 
 # ---------------------------------------------------------------- in Home Assistant itself

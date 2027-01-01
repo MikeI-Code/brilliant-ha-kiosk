@@ -35,7 +35,7 @@ CAMERAS = {
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
 HIDE_TABS = """function hideTabs(kinds) {
-    changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [], start: "" }; });
+    changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [] }; });
 }"""
 ALL = ["Home", "Music", "Cameras", "Lights", "Security", "Capture"]
 
@@ -55,7 +55,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
       var LovelaceLayout = (function () {{ {LAYOUT_JS.replace(".pragma library", "")}
           return {{ convert: convert, tabsOf: tabsOf, tabName: tabName, tabNames: tabNames }}; }})();
       var securityTab = {_property("securityTab")}, captureTab = {_property("captureTab")};
-      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [], start: "" }}, out = [];
+      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [] }}, startTab = "", out = [];
       console.log = function () {{}};
       var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }},
         want: function () {{}} }};
@@ -74,7 +74,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
         tabsSaid: {{ get: function () {{ return said; }},
                      set: function (v) {{ said = v; pages.currentIndex = 0; current = 0; }} }},
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
-      function changed() {{ {_current_changed()}; }}
+      function changed() {{ {_line("main.qml", "onCurrentChanged: ").removeprefix("onCurrentChanged: ")}; }}
       {_functions("main.qml", "tabAt", "readTabs", "changeTabs", "openTab", "rest", "setLayout")}
       {_line("main.qml", "function restIfIdle")}
       {HIDE_TABS}
@@ -93,12 +93,6 @@ def _line(name: str, start: str) -> str:
         rf"^ *({re.escape(start)}.*)$", (ROOT / "native" / name).read_text(encoding="utf-8"), re.M
     )
     return str(found)
-
-
-def _current_changed() -> str:
-    found = re.search(r"^    onCurrentChanged: (.*)$", MAIN, re.M)
-    assert found
-    return found.group(1)
 
 
 @pytest.mark.parametrize(
@@ -142,7 +136,7 @@ def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
         ("", "MUSIC_TAB=1\nMUSIC_TAB=0\n"): True,
     }
     script = (
-        "var tabsSaid = {}, LovelaceLayout = { tabNames: String, tabName: String };\n"
+        "var current = 0, startIndex = 0, startTab = '', tabsSaid = {}, LovelaceLayout = { tabNames: String, tabName: String };\n"
         "function changeTabs(change) { change(); }\n"
         f"{UI_SETTINGS}\n"
         f"{_functions('main.qml', 'readTabs')}\n"
@@ -403,6 +397,16 @@ def test_a_start_tab_that_comes_later_opens_on_a_panel_at_rest_only() -> None:
         changeTabs(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
         out.push(open()); });"""
     assert _screen(steps) == ["Security", "Lights"]
+
+
+def test_another_start_tab_moves_a_panel_at_rest_and_makes_no_page_anew() -> None:
+    steps = """var anew = 0, change = changeTabs;
+      changeTabs = function (what) { anew++; change(what); };
+      ["home", "lights"].forEach(function (name) {
+        files["kiosk.env"] = ""; readHere(); openTab(name);
+        files["kiosk.env"] = "START_TAB=security"; readHere(); out.push(open()); });
+      out.push(anew);"""
+    assert _screen(steps) == ["Security", "Lights", 0]
 
 
 def test_who_closes_a_camera_is_on_the_tab_they_came_from() -> None:

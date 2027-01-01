@@ -266,10 +266,7 @@ SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
 # The tabs that are no pages of the dashboard (OWN_TABS in LovelaceLayout.js), and what they are called.
 OWN_TABS = {"security": "Security", "capture": "Capture"}
 FIRST_TAB = "first_tab"                 # "Start tab" while none is chosen. No tab has this name: see tab_name
-PAGES = "/var/lib/ha-kiosk/layout-cache.json"    # the dashboard as the screen last read it (cachePath in main.qml)
-# The pages that MUSIC_TAB and CAMERA_TAB are for, by the end of their URL, not by their name: a page without
-# a URL that is called Music is a page like any other (tabKind in LovelaceLayout.js).
-SWITCHED_PAGES = ("music", "sonos", "cameras", "camera")
+PAGES = common.LAYOUT_CACHE
 PAGE_KEY = re.compile(r"page_.+")       # the entity keys of the other pages' switches (page_key)
 
 
@@ -1102,10 +1099,11 @@ class KioskMqtt:
         self._cfg("sensor", "room_light", {"name": "Room light level", "state_topic": f"{b}/room_light",
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
         self._look_for_pages(read_env(KIOSK_ENV))
-        for s in self.offered.values():
+        offered = self.offered
+        for s in offered.values():
             self._cfg(s.kind, s.key, setting_config(s, b))
         if self.pages is not None:      # those that went while this service was not running
-            self._withdraw_recorded("switch", PAGE_KEY, self.offered)
+            self._withdraw_recorded("switch", PAGE_KEY, offered)
         if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
             self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
         self._publish_sliders()
@@ -1141,8 +1139,8 @@ class KioskMqtt:
     resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
     on_written = None                   # the bridge's: called with the settings a command wrote
     night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
-    pages = None                        # {name: (title, end of the URL)} of the dashboard's pages; None: not known yet
-    pages_seen = 0                      # the file they are from, as it was then (_look_for_pages)
+    pages = None                        # {name: (title, kind)} of the dashboard's pages; None: not known yet
+    pages_seen = None                   # the file they are from, as it was then (_look_for_pages)
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
@@ -1170,14 +1168,13 @@ class KioskMqtt:
         faster = () if imx6 else RATES
         offered = {key: s._replace(default=I350_RATE) if key in faster else s
                    for key, s in SETTING_BY_KEY.items() if key not in without}
-        pages = {name: title for name, (title, _path) in (self.pages or {}).items()}
-        start = offered["start_tab"]
-        names = [start.names[0]]
-        for name, title in {**pages, **OWN_TABS}.items():       # no two of the same, such as a page called Security
-            names.append(title if title not in names else f"{title} ({name})")
-        offered["start_tab"] = start._replace(options=(FIRST_TAB, *pages, *OWN_TABS), names=tuple(names))
-        offered.update({page_key(name): _page(name, title) for name, (title, path) in (self.pages or {}).items()
-                        if path not in SWITCHED_PAGES})
+        pages = self.pages or {}
+        tabs = {FIRST_TAB: offered["start_tab"].names[0]}
+        for name, title in {**{name: title for name, (title, _kind) in pages.items()}, **OWN_TABS}.items():
+            tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # such as a page called Security
+        offered["start_tab"] = offered["start_tab"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
+        # Not for a page with a kind: that is the Music or the Cameras tab, which has its switch.
+        offered.update({page_key(name): _page(name, title) for name, (title, kind) in pages.items() if not kind})
         return offered
 
     def _look_for_pages(self, base):
@@ -1185,30 +1182,32 @@ class KioskMqtt:
         What cannot be read changes nothing: no switch goes away on the strength of it."""
         if not base:                    # no kiosk.env to read just now
             return False
-        pages, seen = {}, None          # without LAYOUT_DASHBOARD there is no dashboard, whatever is in the file
-        try:
-            if base.get("LAYOUT_DASHBOARD"):
+        was = self.pages
+        if not base.get("LAYOUT_DASHBOARD"):    # no dashboard, whatever is in the file
+            self.pages, self.pages_seen = {}, None
+        else:
+            try:
                 about = os.stat(PAGES)
                 seen = (about.st_mtime_ns, about.st_size)
-            if seen == self.pages_seen:
-                return False
-            if seen:
+                if seen == self.pages_seen:
+                    return False
                 with open(PAGES, encoding="utf-8") as f:
-                    pages = {page["tab"]: (" ".join(page["title"].split()), page.get("path"))
+                    pages = {page["tab"]: (" ".join(page["title"].split()), page["kind"])
                              for page in json.load(f)["pages"]}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return False                # not there yet, written just now, or by an older version
-        was, self.pages, self.pages_seen = self.pages, pages, seen
-        return list(pages.items()) != list((was or {}).items())
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return False            # not there yet, written just now, or by an older version
+            self.pages, self.pages_seen = pages, seen
+        return list(self.pages.items()) != list((was or {}).items())
 
     def _publish_pages(self):
         """A switch for each page that is there, none for one that is gone, and the options of Start tab."""
         offered = self.offered
-        keep = {key for key, s in offered.items() if s.reader == "page"}
-        for key in ("start_tab", *keep):
-            self._cfg(offered[key].kind, key, setting_config(offered[key], self.base))
-            self.last.pop(key, None)    # say it again: Start tab may have another word for the same state
-        self._withdraw_recorded("switch", PAGE_KEY, keep)
+        for s in offered.values():
+            if s.reader in ("page", "tab"):
+                self._cfg(s.kind, s.key, setting_config(s, self.base))
+                self.last.pop(s.key, None)      # say it again: Start tab may have another word for the same state
+        self._withdraw_recorded("switch", PAGE_KEY, offered)
+        self.said = None
         self.resend_at = time.time() + RESEND_SECS
 
     def _withdraw_recorded(self, component, pattern, keep):
@@ -1556,7 +1555,7 @@ class KioskMqtt:
             self._publish_pages()
         # This runs once a second. The states come from the two files alone: with the same settings
         # as at the last look, and nothing to say again, there is nothing to work out.
-        seen = (cfg, base, self.strips, self.gangs, self.pages)
+        seen = (cfg, base, self.strips, self.gangs)
         if seen != self.said:
             self.said = seen
             self._publish_settings(cfg, base)

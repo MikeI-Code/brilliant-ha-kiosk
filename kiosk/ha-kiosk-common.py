@@ -90,6 +90,7 @@ def read_env(path):
 
 KIOSK_ENV = "/etc/ha-kiosk/kiosk.env"
 OVERRIDES_ENV = "/var/lib/ha-kiosk/overrides.env"
+LAYOUT_CACHE = "/var/lib/ha-kiosk/layout-cache.json"     # the dashboard as the UI last read it (cachePath in main.qml)
 
 
 # ---------- privacy locks ----------
