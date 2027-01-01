@@ -16,6 +16,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Brilliant's Smart Dimmers and Smart Plugs in Home Assistant.** They have no Wi-Fi, so a panel passes your commands on over Brilliant's Bluetooth mesh network. This needs MQTT.
   - Nothing is added by itself. Home Assistant gets a new device, **Brilliant Smart Switches**, with one **Add …** switch for each device the panels find, all off at first. Turn one on to add that Smart Dimmer as a light, or that Smart Plug as a switch (outlet). Turn it off to take it out again.
   - One panel serves all of them, and another takes over by itself when that panel goes offline. `MESH_LIGHTS=off` in a panel's settings file keeps that panel out of it.
+  - A device you remove in the Brilliant app leaves Home Assistant by itself: after about 30 seconds, or after about 10 minutes when it was the last one in the home.
   - Tested with a Smart Dimmer. A Smart Plug has not been tried on a real one yet.
 - **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
   Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the

@@ -40,11 +40,15 @@ class Mesh(Control):
         self.switches: dict[str, dict[str, Any]] = {k: dict(v) for k, v in SWITCHES.items()}
         self.sent: list[tuple[dict[str, Any], str]] = []
         self.broken = False
+        self.absent = False  # the bus has no mesh device
+        self.garbled = False  # it lists them, but their values cannot be read
 
-    def mesh(self) -> dict[str, dict[str, Any]]:
+    def mesh(self) -> dict[str, dict[str, Any]] | None:
         if self.broken:
             raise OSError("bus")
-        return self.switches
+        if self.garbled:
+            return {i: {} for i in self.switches}
+        return None if self.absent else self.switches
 
     def apply_mesh(self, req: dict[str, Any], switch: str) -> None:
         self.sent.append((req, switch))
@@ -54,6 +58,7 @@ def _with_mesh(mod: types.ModuleType, tmp_path: Path, env: dict[str, str] | None
     mod.MESH_ADDED = str(tmp_path / "var" / "mesh-added")
     k = _kiosk_mqtt(mod, tmp_path, env or {})
     k.control = Mesh({"gangbox_peripheral_0": DIMMER})
+    k.mesh_connected = float("-inf")  # long ago, also on a computer that has just started
     return k
 
 
@@ -86,6 +91,66 @@ def _serving(mod: types.ModuleType, tmp_path: Path, *added: str) -> Any:
     k._poll_mesh()  # its turn: serves
     _said(k)
     return k
+
+
+def _steps_back(k: Any, mod: types.ModuleType) -> None:
+    """So many looks in a row that show no device: the panel does not offer any more."""
+    for _ in range(mod.MESH_FAILS):
+        k._poll_mesh()
+
+
+def _later(k: Any, seconds: float = 0) -> None:
+    """That much time goes by, and a panel that stepped back looks again."""
+    k.mesh_left_since -= seconds
+    k.mesh_wait = 0.0
+    k._poll_mesh()
+
+
+class TwoPanels:
+    """Two panels of one home, on one broker and one mesh. Their clock goes on by a second a look."""
+
+    def __init__(
+        self, mod: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *added: str
+    ) -> None:
+        self.now = 1000.0
+        self.kept: dict[str, str] = {}  # what the broker keeps
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: self.now))
+        self.first, self.second = self.panels = [_with_mesh(mod, tmp_path) for _ in range(2)]
+        self.second.control.switches = self.first.control.switches
+        for k, node in zip(self.panels, (FIRST, "brilliant_zzzzzzzzzzzz"), strict=True):
+            k.node, k.base = node, f"{ROOT}/{node}"
+            k.c = SimpleNamespace(publish=self.publish)
+        for k in self.panels:
+            self.publish(f"{k.base}/availability", "online", retain=True)
+        for i in added:
+            self.publish(f"{ROOT}/mesh/{i}/added", "ON", retain=True)
+        self.looks(3)
+
+    def publish(self, topic: str, payload: str, *, retain: bool) -> None:
+        assert retain
+        self.kept[topic] = payload
+        if topic.startswith(f"{ROOT}/"):
+            for k in self.panels:
+                k._mesh_message(topic, payload, False)
+
+    def available(self, topic: str) -> bool | None:
+        """As Home Assistant sees the entity of that discovery topic; None: it has none."""
+        config = self.kept.get(topic)
+        if not config:
+            return None
+        return all(
+            self.kept.get(a["topic"]) == "online" for a in json.loads(config)["availability"]
+        )
+
+    def looks(self, seconds: int) -> list[bool | None]:
+        """So many seconds go by: whether the light was available after each."""
+        seen = []
+        for _ in range(seconds):
+            self.now += 1
+            for k in self.panels:
+                k._poll_mesh()
+            seen.append(self.available(LIGHT.format(RECESSED)))
+        return seen
 
 
 def test_the_first_by_name_of_those_connected_serves_them(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
@@ -426,6 +491,7 @@ def test_a_panel_that_cannot_read_them_steps_back_for_another(
     k._poll_mesh()
     k._poll_mesh()
     assert _said(k) == {}  # a hiccup: it stays, and nothing is taken away
+    assert not k.mesh_left  # nor remembered for later
     k._poll_mesh()
     # the third time: no offer any more, and with no other panel the devices say so
     assert _said(k) == {
@@ -477,9 +543,59 @@ def test_stepping_back_leaves_the_devices_available_when_another_panel_is_there(
     k = _serving(mqtt_mod, tmp_path)
     _peer(k, "brilliant_zzzzzzzzzzzz")
     k.control.broken = True
-    for _ in range(mqtt_mod.MESH_FAILS):
-        k._poll_mesh()
+    _steps_back(k, mqtt_mod)
     assert _said(k) == {f"{ROOT}/mesh/offers/{k.node}": ""}
+
+
+def test_with_two_panels_the_last_one_removed_is_unavailable_at_once_and_goes_later(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The serving panel leaves them to the other one, which finds none either: then no panel
+    serves them, and the first one's word that it does must not stay."""
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    assert home.looks(1) == [True]
+    home.first.control.switches.clear()
+    seen = home.looks(10)  # both have a few looks each
+    assert seen[-1] is False
+    assert home.available(ADD.format(HALL)) is False
+    assert set(home.looks(mqtt_mod.MESH_NONE - 30)) == {False}
+    home.looks(60)
+    for topic in (LIGHT.format(RECESSED), ADD.format(RECESSED), ADD.format(HALL)):
+        assert home.kept[topic] == ""
+
+
+@pytest.mark.parametrize("fault", ["broken", "absent", "garbled"])
+def test_with_two_panels_that_cannot_read_them_they_are_unavailable_until_one_can(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+) -> None:
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    for k in home.panels:
+        setattr(k.control, fault, True)
+    assert home.looks(10)[-1] is False
+    assert set(home.looks(2 * mqtt_mod.MESH_NONE)) == {False}  # and none is taken out
+    setattr(home.second.control, fault, False)
+    assert home.looks(mqtt_mod.MESH_STALE + 2)[-1] is True
+    setattr(home.first.control, fault, False)  # its turn again, without a gap
+    assert set(home.looks(2 * mqtt_mod.MESH_STALE)) == {True}
+    assert home.first.mesh and not home.second.mesh
+
+
+def test_a_panel_that_takes_over_keeps_them_available(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = TwoPanels(mqtt_mod, tmp_path, monkeypatch, RECESSED)
+    home.first.control.broken = True
+    assert set(home.looks(3 * mqtt_mod.MESH_STALE)) == {True}
+    assert home.second.mesh and not home.first.mesh
+    home.second.control.broken = True  # now this one too: no panel is left
+    assert home.looks(mqtt_mod.MESH_FAILS)[-1] is False
 
 
 def test_a_device_that_cannot_be_read_is_left_out_and_the_rest_goes_on(
@@ -534,6 +650,116 @@ def test_one_taken_out_of_the_home_goes_after_a_while_and_not_at_one_look(
     k.control.switches[HALL] = hall  # set up again in Brilliant's app: it is still added
     k._poll_mesh()
     assert LIGHT.format(HALL) in _said(k)
+
+
+def test_the_last_one_taken_out_of_the_home_goes_too_but_only_after_a_long_while(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With none left a look finds nothing, as when the bus has nothing to show for a moment. So
+    the panel steps back first, and takes them out when the bus has listed none for a long time."""
+    k = _serving(mqtt_mod, tmp_path, RECESSED)
+    k.control.switches = {}  # both removed in Brilliant's app
+    _steps_back(k, mqtt_mod)
+    assert _said(k) == {
+        f"{ROOT}/mesh/offers/{k.node}": "",
+        f"{ROOT}/{k.node}/mesh_serving": "offline",
+    }
+    _later(k, mqtt_mod.MESH_NONE - 60)
+    assert _said(k) == {}  # not yet
+    capsys.readouterr()
+    _later(k, mqtt_mod.MESH_NONE)
+    # the light that was added and both "Add" switches; the other one had no light
+    assert _said(k) == {LIGHT.format(RECESSED): "", ADD.format(RECESSED): "", ADD.format(HALL): ""}
+    assert "none left, 2 taken out" in capsys.readouterr().out
+    _later(k, mqtt_mod.MESH_NONE)
+    assert _said(k) == {}  # once
+    assert RECESSED in k._mesh_picks()  # set up again in Brilliant's app, it is still added
+
+
+@pytest.mark.parametrize("fault", ["broken", "absent", "garbled"])
+def test_a_bus_that_cannot_be_read_takes_none_out_however_long_it_lasts(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    fault: str,
+) -> None:
+    k = _serving(mqtt_mod, tmp_path, RECESSED)
+    setattr(k.control, fault, True)
+    _steps_back(k, mqtt_mod)
+    _said(k)
+    for _ in range(6):
+        _later(k, mqtt_mod.MESH_NONE / 3)
+    assert _said(k) == {}
+    # read again, and it lists none: the time counts from here
+    setattr(k.control, fault, False)
+    k.control.switches = {}
+    _later(k)
+    assert _said(k) == {}
+    _later(k, mqtt_mod.MESH_NONE)
+    assert ADD.format(RECESSED) in _said(k)
+
+
+def test_none_is_taken_out_while_another_panel_offers_to_serve_them(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A panel that offers can read them: they are still in the home."""
+    k = _serving(mqtt_mod, tmp_path, RECESSED)
+    k.control.switches = {}
+    _steps_back(k, mqtt_mod)
+    _said(k)
+    for _ in range(3):
+        _peer(k, "brilliant_zzzzzzzzzzzz")  # its word, every few seconds
+        _later(k, mqtt_mod.MESH_NONE)
+    assert _said(k) == {}
+    _peer(k, "brilliant_zzzzzzzzzzzz", offers=False)  # it found none either
+    _later(k)
+    assert _said(k) == {}  # the time counts from when nobody offers
+    _later(k, mqtt_mod.MESH_NONE)
+    assert ADD.format(RECESSED) in _said(k)
+
+
+def test_those_that_come_back_stay_and_one_that_does_not_goes_as_any_other(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The bus showed none for a while, or the last one was replaced by a new one."""
+    k = _serving(mqtt_mod, tmp_path, RECESSED, HALL)
+    switches = k.control.switches
+    k.control.switches = {}
+    _steps_back(k, mqtt_mod)
+    k.control.switches = {RECESSED: switches[RECESSED]}  # one is back, the other is not
+    _later(k, mqtt_mod.MESH_NONE - 60)  # reads them: offers
+    _said(k)
+    k._poll_mesh()  # serves
+    said = _said(k)
+    assert said[f"{ROOT}/{k.node}/mesh_serving"] == "online"
+    assert said[LIGHT.format(RECESSED)] and said[LIGHT.format(HALL)]  # both stay for now
+    for _ in range(mqtt_mod.MESH_GONE - 2):
+        k._poll_mesh()
+    assert _said(k) == {}
+    k._poll_mesh()
+    said = _said(k)
+    assert (said[LIGHT.format(HALL)], said[ADD.format(HALL)]) == ("", "")
+    assert said[LIGHT.format(RECESSED)]
+    _later(k, mqtt_mod.MESH_NONE)
+    assert _said(k) == {}  # nothing is left to take out later
+
+
+def test_a_panel_told_to_keep_out_of_it_forgets_what_it_served(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    k = _serving(mqtt_mod, tmp_path, RECESSED)
+    k.control.switches = {}
+    _steps_back(k, mqtt_mod)
+    k.env["MESH_LIGHTS"] = "off"
+    k._poll_mesh()
+    k.env["MESH_LIGHTS"] = "on"
+    _said(k)
+    _later(k, mqtt_mod.MESH_NONE)
+    assert _said(k) == {}
 
 
 def test_a_restart_of_home_assistant_brings_them_back(
@@ -738,7 +964,13 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
     with pytest.raises(KeyError):
         control.apply_mesh({"on": True}, "0d" * 16)
     device.peripherals = {}
+    assert control.mesh() == {}  # a mesh device that lists none
+    device.peripherals = None
     assert control.mesh() == {}
+    device = None
+    assert control.mesh() is None  # no mesh device: nothing is known about them
+    with pytest.raises(KeyError):
+        control.apply_mesh({"on": True}, RECESSED)
 
 
 def test_a_wired_load_is_still_written_on_its_own_scale(bridge: types.ModuleType) -> None:  # noqa: F811
