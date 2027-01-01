@@ -322,7 +322,7 @@ def test_the_ui_unit_leaves_the_backend_to_the_launcher() -> None:
 RTSP = "rtsp://user:pw@10.0.0.5:8554/front_door"
 HEAD = (
     f"gst-pipeline: rtspsrc location={RTSP} protocols=tcp latency=200 name=s "
-    "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse ! "
+    "s. ! rtph264depay ! h264parse ! "  # no caps filter: see pipeline() in Doorbell.qml
 )
 SINK = "qtvideosink sync=false"
 

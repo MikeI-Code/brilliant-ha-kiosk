@@ -81,13 +81,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Live video froze soon after it started on i350 panels.** The panel's video chip stops when a camera
   changes the size of its picture, and Ring cameras can do that in the first seconds. Now the video
   plays on.
-- **Each live view that closed kept about 15 MB of memory on i350 panels**, until the screen restarted.
-  The video decoder in Brilliant's software never gives back the memory of its pictures. The kiosk now
-  uses its own corrected copy of it, and leaves Brilliant's as it is. If a firmware update changes the
-  decoder, the kiosk uses the panel's own again and says so in its log.
-- **The screen could freeze when a camera's stream broke off while it opened or closed on i350 panels.**
-  The panel's GStreamer waited for something that never came. The kiosk now uses its own corrected copy
-  of that part too, with the fix that newer GStreamer versions have.
+- **Each live view that closed kept about 15 MB of memory on i350 panels**, until the screen restarted. The video decoder in Brilliant's software never releases the memory of its pictures. The kiosk now uses its own corrected copy of the decoder and does not change Brilliant's. If a firmware update changes the decoder, the kiosk uses the panel's own again and writes that to its log.
+- **The screen could freeze when a camera's stream ended while its live view was opening or closing on i350 panels.** The panel's GStreamer waited without a limit for the stream's timers. The kiosk now uses its own corrected copy of that plugin too, with the fix from GStreamer 1.22.
+- **Live video sometimes did not start, or left errors in the log when it closed.** When a camera's video and audio were set up at the same time, GStreamer could connect the video twice, or not at all. The kiosk no longer uses the filter that caused this.
 - **Live video that stopped sending stayed on its last picture, still marked LIVE.** That picture now
   gets its age after 4 seconds, and the panel opens the stream again after 10. It stays up until the
   video is back, because the still can be hours old.
