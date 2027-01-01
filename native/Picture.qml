@@ -71,7 +71,7 @@ Item {
     }
 
     Timer { id: turn; onTriggered: pic.go = true }
-    onVisibleChanged: arm()
+    onVisibleChanged: if (pic) arm()         // pic is null while a page that is out of sight is deleted
     onFromChanged: { arm(); load(); }
     onGoChanged: load()
     Component.onCompleted: arm()
