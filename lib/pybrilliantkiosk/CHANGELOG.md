@@ -9,6 +9,7 @@
 - `CAMERA_WIFI_FIRST` is a known setting: Bluetooth makes room for Wi-Fi during live video on an i350 panel.
 - `MUSIC_TAB`, `CAMERA_TAB`, and `CAPTURE_TAB` are accepted: `0` leaves that tab out on a panel, as `SECURITY_TAB=0` does.
 - `TAB_ORDER` and `HIDDEN_PAGES` are accepted: the order of a panel's tabs, and the dashboard pages it leaves out.
+- `START_TAB` is accepted: the tab that is open when a panel wakes.
 - Every key in the panel's `overrides.env` is now treated as a runtime override: `get_settings`
   and `poll` show it, and `set_env` purges it when that key is set. Before, only the keys
   listed in `OVERRIDE_KEYS` were, so a setting changed from Home Assistant over MQTT, such as

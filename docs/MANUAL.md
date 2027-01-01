@@ -278,7 +278,7 @@ so they have no effect with the kiosk installed.
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
 | **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: turn one off to take that tab off the panel's screen (section 4, *Hiding tabs*). **Capture tab** also restarts the capture service |
-| **Tab order**, **Hidden pages** | `TAB_ORDER` and `HIDDEN_PAGES`: the order of this panel's tabs, and the dashboard pages it leaves out (section 4, *Hiding tabs* and *The order of the tabs*) |
+| **Tab order**, **Start tab**, **Hidden pages** | `TAB_ORDER`, `START_TAB`, and `HIDDEN_PAGES`: the order of this panel's tabs, the one that is open when it wakes, and the dashboard pages it leaves out (section 4, *Hiding tabs* and *The order of the tabs*) |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
@@ -1022,7 +1022,7 @@ To leave out any other page of the dashboard, name it in **Hidden pages** (`HIDD
 How a page is named is in *The order of the tabs* below.
 
 The screen follows at once, without a restart, and the page of a hidden tab is not
-loaded. If the tab that is open gets hidden, Home (the first tab) opens; any
+loaded. If the tab that is open gets hidden, the start tab opens (the first one, unless you chose another); any
 other tab stays open. If every tab is hidden, the screen says so and how to turn one back on. `page:<n>`
 in a gesture counts the tabs that are shown, so a number can mean another tab after you hide one. A
 name, as in `page:music`, always means the same tab. Without such a tab, the first one opens.
@@ -1048,11 +1048,15 @@ TAB_ORDER=home,music,security,lights
 - Tabs that are not listed come after those that are. So a page you add to the dashboard later is at the
   end, until you list it.
 - A name that no tab has is ignored.
-- The first tab is the one that opens after the screen was asleep, and after two minutes without a touch.
+- The first tab is the one that opens after the screensaver or the night, and after two minutes without a
+  touch. To open another one then, name it in **Start tab** (`START_TAB=security`). It keeps its place in the
+  bar. Where there is no such tab, the first one opens.
+- While a camera is open, the panel does not go back. Close the camera, and you are on the tab you came from.
+  If the camera closes by itself during the screensaver or the night, the start tab opens.
 
 Only this panel changes: the dashboard and the other panels keep their order. The screen follows at
-once, and the tab that is open stays open. Only a panel that is on its first tab, where it rests, goes
-to the new first tab.
+once, and the tab that is open stays open, also when you save the dashboard. Only a panel that is on its start tab,
+where it rests, goes to the new start tab.
 
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
 > `native/layout.example.json`), then re-run `scripts/install.sh`.
@@ -1178,7 +1182,7 @@ The **`ha-kiosk-display`** service owns the screen:
     The 10 minutes start then.
   * This needs the native UI. With `KIOSK_MODE=web` the clock always decides.
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
-  screensaver or night, the panel returns to the Home tab.
+  screensaver or night, the panel returns to its start tab: the first one, or the one in **Start tab**.
 * **Motion wake**: walking up to the panel wakes it (`MOTION_WAKE=day`, `always` or `off`). It uses
   the faceplate's motion sensor, through Brilliant's own logic. Motion does not end the photo screensaver
   (a touch does) unless you set `MOTION_ENDS_SCREENSAVER=1` (or turn on the panel's **Motion ends screensaver** switch).
@@ -1334,6 +1338,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, or when there are too many tabs for the names to fit, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
 | `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Hiding tabs*). Also the panel's **Music tab** and **Cameras tab** switches |
 | `TAB_ORDER` | empty | The order of the tabs on this panel, such as `home,music,security,lights`; tabs that are not listed come last, and empty is the dashboard's order (section 4, *The order of the tabs*). Also the panel's **Tab order** text |
+| `START_TAB` | empty | The tab that is open when the panel wakes, and after two minutes without a touch, such as `security`; empty is the first tab (section 4, *The order of the tabs*). Also the panel's **Start tab** text |
 | `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Hiding tabs*). Also the panel's **Hidden pages** text |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |

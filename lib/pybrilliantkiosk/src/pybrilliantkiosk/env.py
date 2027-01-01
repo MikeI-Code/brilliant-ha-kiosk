@@ -176,6 +176,7 @@ KNOWN_KEYS = frozenset(
         "CAMERA_TAB",
         "CAPTURE_TAB",
         "TAB_ORDER",
+        "START_TAB",
         "HIDDEN_PAGES",
         "PANEL_GROUP",
         "ALLOW_MIC",

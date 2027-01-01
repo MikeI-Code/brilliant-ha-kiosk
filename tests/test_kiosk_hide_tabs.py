@@ -35,7 +35,7 @@ CAMERAS = {
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
 HIDE_TABS = """function hideTabs(kinds) {
-    changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [] }; });
+    changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [], start: "" }; });
 }"""
 ALL = ["Home", "Music", "Cameras", "Lights", "Security", "Capture"]
 
@@ -55,21 +55,28 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
       var LovelaceLayout = (function () {{ {LAYOUT_JS.replace(".pragma library", "")}
           return {{ convert: convert, tabsOf: tabsOf, tabName: tabName, tabNames: tabNames }}; }})();
       var securityTab = {_property("securityTab")}, captureTab = {_property("captureTab")};
-      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [] }}, out = [];
-      var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }} }};
-      var layout = LovelaceLayout.convert({{ views: {json.dumps(views)} }}, String);
+      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [], start: "" }}, out = [];
+      console.log = function () {{}};
+      var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }},
+        want: function () {{}} }};
+      var made = LovelaceLayout.convert({{ views: {json.dumps(views)} }}, String);
       var securityEnabled = true, captureEnabled = true;
       var pages = {{ currentIndex: 0 }}, at = 0;
+      var Panel = {{ cameraOpen: false, home: 0, goHome: function () {{ this.home++; }} }}, displayState = "awake", layoutJson = "";
       Object.defineProperties(globalThis, {{
         allPages: {{ get: function () {{ return {_property("allPages")}; }} }},
         securityIndex: {{ get: function () {{ return {_property("securityIndex")}; }} }},
         captureIndex: {{ get: function () {{ return {_property("captureIndex")}; }} }},
+        startIndex: {{ get: function () {{ return {_property("startIndex")}; }} }},
+        layout: {{ get: function () {{ return made; }},
+                   set: function (v) {{ made = v; pages.currentIndex = 0; current = 0; }} }},
         allHidden: {{ get: function () {{ return {_property("allHidden")}; }} }},
         tabsSaid: {{ get: function () {{ return said; }},
                      set: function (v) {{ said = v; pages.currentIndex = 0; current = 0; }} }},
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
       function changed() {{ {_current_changed()}; }}
-      {_functions("main.qml", "tabAt", "readTabs", "changeTabs", "openTab")}
+      {_functions("main.qml", "tabAt", "readTabs", "changeTabs", "openTab", "rest", "setLayout")}
+      {_line("main.qml", "function restIfIdle")}
       {HIDE_TABS}
       {UI_SETTINGS}
       function readHere() {{ readTabs(settings()); }}
@@ -78,6 +85,14 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
       {steps}
       process.stdout.write(JSON.stringify(out));
     """)
+
+
+def _line(name: str, start: str) -> str:
+    """The one line of a QML file that starts so."""
+    (found,) = re.findall(
+        rf"^ *({re.escape(start)}.*)$", (ROOT / "native" / name).read_text(encoding="utf-8"), re.M
+    )
+    return str(found)
 
 
 def _current_changed() -> str:
@@ -127,7 +142,7 @@ def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
         ("", "MUSIC_TAB=1\nMUSIC_TAB=0\n"): True,
     }
     script = (
-        "var tabsSaid = {}, LovelaceLayout = { tabNames: function () { return []; } };\n"
+        "var tabsSaid = {}, LovelaceLayout = { tabNames: String, tabName: String };\n"
         "function changeTabs(change) { change(); }\n"
         f"{UI_SETTINGS}\n"
         f"{_functions('main.qml', 'readTabs')}\n"
@@ -356,6 +371,73 @@ def test_the_names_give_way_to_the_icons_when_one_does_not_fit() -> None:
         'tabLabelsMode === "on" || '
         '(tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)'
     )
+
+
+# ---------------------------------------------------------------- where the panel rests
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ("", "Home"),
+        ("START_TAB=security", "Security"),
+        ("START_TAB=' Lights '", "Lights"),
+        ("START_TAB=attic", "Home"),  # no such tab
+        ("START_TAB=security\nSECURITY_TAB=0", "Home"),
+        ("START_TAB=lights\nHIDDEN_PAGES=lights\nTAB_ORDER=music", "Music"),
+    ],
+)
+def test_the_panel_goes_back_to_its_start_tab(settings: str, expected: str) -> None:
+    """After the screensaver, the night, and two minutes without a touch. The bar stays as it is."""
+    steps = f"""files["kiosk.env"] = {json.dumps(settings)}; readHere(); out.push(open());
+      ["photos", "asleep", "awake"].forEach(function (state) {{
+        openTab("cameras"); displayState = state; restIfIdle(); out.push(open()); }});
+      rest(); out.push(open(), pages.currentIndex === current, Panel.home);"""
+    assert _screen(steps) == [expected, expected, expected, "Cameras", expected, True, 3]
+
+
+def test_a_start_tab_that_comes_later_opens_on_a_panel_at_rest_only() -> None:
+    steps = """files["kiosk.env"] = "START_TAB=security";
+      ["home", "lights"].forEach(function (name) {
+        securityEnabled = false; readHere(); openTab(name);
+        changeTabs(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
+        out.push(open()); });"""
+    assert _screen(steps) == ["Security", "Lights"]
+
+
+def test_who_closes_a_camera_is_on_the_tab_they_came_from() -> None:
+    """The screensaver starts behind an open camera, and opened the first tab there."""
+    (alone,) = re.findall(r"^    Doorbell \{.*; onUnattended: (.*) \}$", MAIN, re.M)
+    steps = f"""openTab("lights"); Panel.cameraOpen = true;
+      displayState = "photos"; restIfIdle(); rest(); out.push(open(), Panel.home);
+      Panel.cameraOpen = false; displayState = "awake"; restIfIdle(); out.push(open());
+      {alone}; out.push(open());  // it closed by itself, but the panel is in use
+      displayState = "photos"; {alone}; out.push(open(), Panel.home);"""
+    assert _screen(steps) == ["Lights", 0, "Lights", "Lights", "Home", 1]
+    _line("Doorbell.qml", "Timer { id: closeTimer; onTriggered: { db.close(); db.unattended(); } }")
+    _line(
+        "Doorbell.qml", "MouseArea { id: closeArea; anchors.fill: parent; onClicked: db.close() }"
+    )
+    assert _line("main.qml", "Timer { id: idleHome;").endswith("onTriggered: win.rest() }")
+    assert "onCameraOpenChanged() { if (!Panel.cameraOpen) idleHome.restart(); }" in MAIN
+    handler = MAIN.split("    onDisplayStateChanged: {\n", 1)[1].split("\n    }\n", 1)[0]
+    assert "        restIfIdle(); " in handler
+
+
+def test_a_saved_dashboard_leaves_the_open_tab_open() -> None:
+    views = [LIGHTS, {"title": "Attic", "path": "attic", "cards": [_tile("light.attic")]}, HOME]
+    steps = f"""var saved = JSON.stringify(LovelaceLayout.convert({{ views: {json.dumps(views)} }}, String));
+      var first = JSON.stringify(layout);
+      ["home", "lights", "music", "capture"].forEach(function (name) {{
+        setLayout(first, "test"); openTab(name); setLayout(saved, "test");
+        out.push([open(), pages.currentIndex === current]); }});"""
+    # At rest: the new first tab. The Music page is gone.
+    assert _screen(steps) == [
+        ["Lights", True],
+        ["Lights", True],
+        ["Lights", True],
+        ["Capture", True],
+    ]
 
 
 # ---------------------------------------------------------------- the capture service

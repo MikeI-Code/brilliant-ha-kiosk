@@ -262,6 +262,7 @@ SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
 TAB_NAMES = r"""[^"'`$\\;<>\(\)\|]*"""      # names of tabs with commas between them (TAB_ORDER, HIDDEN_PAGES)
+TAB_NAME = r"""[^"'`$\\;<>\(\)\|,]*"""      # one of them (START_TAB)
 
 
 def _saver_place(widget, name, icon, default):
@@ -383,6 +384,10 @@ SETTINGS = (
           says=("The order of the tabs on this panel, such as home, music, security, lights. A page is named by the "
                 "end of its URL, or by its title. Security and Capture can be anywhere. Tabs that are not listed "
                 "come last. Empty = the dashboard's order.")),
+    _text("start_tab", "START_TAB", "Start tab", "mdi:tab-search",
+          TAB_NAME, 0, 255, "", "not_a_tab_name", (),
+          says=("The tab that is open when the panel wakes, and after two minutes without a touch, named as in Tab "
+                "order, such as security. It can be anywhere in the order. Empty = the first tab.")),
     _text("hidden_pages", "HIDDEN_PAGES", "Hidden pages", "mdi:tab-remove",
           TAB_NAMES, 0, 255, "", "not_tab_names", (),
           says=("Pages of the dashboard that this panel does not show, named as in Tab order, such as garden, "

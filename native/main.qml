@@ -36,26 +36,40 @@ Window {
         return (allPages || []).findIndex(function (p) { return p.tab === name; });
     }
 
+    // The tab where the panel rests: START_TAB, else the first one.
+    readonly property int startIndex: Math.max(0, tabAt(tabsSaid.start))
+    // Back to it when nobody uses the panel. Not behind an open camera: whoever closes that one is still there,
+    // and finds the tab they came from.
+    function rest() {
+        if (Panel.cameraOpen) return;
+        current = startIndex;
+        Panel.goHome();
+    }
+    function restIfIdle() { if (displayState === "asleep" || displayState === "photos") rest(); }
+
     // What the settings say of the tabs: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab),
-    // HIDDEN_PAGES, and TAB_ORDER. The page of a hidden tab is not made. Read with TEXT_SCALE (readSettings
+    // HIDDEN_PAGES, TAB_ORDER, and START_TAB. The page of a hidden tab is not made. Read with TEXT_SCALE (readSettings
     // below), so a change needs no restart.
-    property var tabsSaid: ({ kinds: [], pages: [], order: [] })
+    property var tabsSaid: ({ kinds: [], pages: [], order: [], start: "" })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
     function readTabs(set) {             // set: what Ha.settings() gives
         var said = {
             kinds: ["music", "camera", "security", "capture"].filter(function (kind) {
                 return /^(0|off|false|no)\b/i.test(set.get(kind.toUpperCase() + "_TAB")); }),
             pages: LovelaceLayout.tabNames(set.get("HIDDEN_PAGES")),
-            order: LovelaceLayout.tabNames(set.get("TAB_ORDER"))
+            order: LovelaceLayout.tabNames(set.get("TAB_ORDER")),
+            start: LovelaceLayout.tabName(set.get("START_TAB"))
         };
         if (JSON.stringify(said) !== JSON.stringify(tabsSaid)) changeTabs(function () { tabsSaid = said; });
     }
-    // The page that is open stays open, wherever its tab goes. Where it is the one that is hidden, the
-    // first tab opens. So it does where the first one was open: that is where a panel rests.
+    // The page that is open stays open, wherever its tab goes. Where it is the one that is gone, the start
+    // tab opens. So it does where that one was open: a panel at rest stays at rest. By name, because a
+    // dashboard that is read again brings new pages.
     function changeTabs(change) {
-        var open = current > 0 ? allPages[current] : null;
+        var open = current === startIndex ? "" : allPages[current].tab;
         change();                        // makes allPages anew, and the list of pages goes to its first
-        current = Math.max(0, allPages.indexOf(open));
+        var at = tabAt(open);
+        current = at >= 0 ? at : startIndex;
     }
     // A tab by its name, or by its number among those that are shown. The first where there is none.
     function openTab(which) {
@@ -109,8 +123,8 @@ Window {
         try { var l = JSON.parse(txt); } catch (e) { console.log("native: bad layout from " + from + ": " + e); return false; }
         if (!l.pages || l.pages.length === 0) return false;
         Ha.want(txt);                    // before what shows them is made
-        layoutJson = txt; layout = l;
-        if (current >= allPages.length) current = 0;
+        layoutJson = txt;
+        changeTabs(function () { layout = l; });
         console.log("native: layout from " + from + ", " + l.pages.length + " pages");
         return true;
     }
@@ -568,7 +582,7 @@ Window {
     }
 
     // Doorbell / camera pop-up: above everything, including the screensaver and the touch shield.
-    Doorbell { anchors.fill: parent; z: 120 }
+    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.restIfIdle() }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
     // The PIN for unlocking, over the camera pop-up too.
@@ -592,12 +606,11 @@ Window {
         MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }
         MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }
     }
-    // After waking from night/dim, go back to Home.
     onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
-        if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }
-        else if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
+        restIfIdle();                    // so that it wakes on the start tab
+        if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
         _prevDisplay = displayState;
     }
     Timer { id: wakeFx; interval: 350; onTriggered: Panel.woke() }   // after the screen is lit
@@ -615,7 +628,8 @@ Window {
             function onGoHome() { weatherPage.active = false; } }
     }
 
-    // Idle: after 2 minutes without a touch, go back to Home and scroll pages to the top.
-    Timer { id: idleHome; interval: 120000; running: true
-            onTriggered: { win.current = 0; Panel.goHome(); } }
+    // Idle: after 2 minutes without a touch, go back to the start tab and scroll pages to the top. They count
+    // from when a camera is closed.
+    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.rest() }
+    Connections { target: Panel; function onCameraOpenChanged() { if (!Panel.cameraOpen) idleHome.restart(); } }
 }
