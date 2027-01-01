@@ -1062,7 +1062,7 @@ def test_the_settings_are_read_from_each_file_once() -> None:
         "/etc/ha-kiosk/kiosk.env": 'TEXT_SCALE=1.0\\nTAB_LABELS=on\\nCLOCK_WEIGHT=bold\\n' }};
       var Ha = {{ readFile(path) {{ reads.push(path); return files[path]; }} }};
       var Font = {{ Normal: 50, DemiBold: 63, Bold: 75, Light: 25 }};
-      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto" }};
+      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto", readHidden() {{}} }};
       {_functions("main.qml", "readSettings")}
       readSettings();
       process.stdout.write(JSON.stringify([Theme.textScale, win.tabLabelsMode, Theme.clockWeight, reads.length]));""")

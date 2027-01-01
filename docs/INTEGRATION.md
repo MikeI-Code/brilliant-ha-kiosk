@@ -381,7 +381,7 @@ KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_
 MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
-MUSIC_HIDE_TAB CAMERA_HIDE_TAB SECURITY_HIDE_TAB CAPTURE_HIDE_TAB
+MUSIC_TAB CAMERA_TAB CAPTURE_TAB
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
 CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
@@ -604,8 +604,8 @@ hand-written until they became its first lines, and these:
 | `photo_secs` | number | `PHOTO_SECS` | 5-3600 | nothing (`Screensaver.qml` reads both files when the screensaver starts) |
 | `screensaver_weather` | switch | `SCREENSAVER_WEATHER` | `ON`/`OFF` | nothing (as `photo_secs`) |
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
-| `music_hide_tab`, `camera_hide_tab`, `security_hide_tab` | switch | `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB` | `ON`/`OFF`; `ON` = no such tab. `security_hide_tab` cannot bring back a tab that `SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides | nothing (`main.qml` reads both files every 5 s) |
-| `capture_hide_tab` | switch | `CAPTURE_HIDE_TAB` | `ON`/`OFF`; `ON` = no Capture tab, and `record` on `capture/command` is refused with a `capture_error` | `ha-kiosk-capture.service`; the tab as above |
+| `music_tab`, `camera_tab`, `security_tab` | switch | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB` | `ON`/`OFF`; `OFF` = no such tab. `security_tab` cannot bring back a tab that `SECURITY_ACCESS=off` hides | nothing (`main.qml` reads both files when the settings file is written) |
+| `capture_tab` | switch | `CAPTURE_TAB` | `ON`/`OFF`; `OFF` = no Capture tab, and `record` on `capture/command` is refused with a `capture_error` | `ha-kiosk-capture.service`; the tab as above |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
 | `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
@@ -674,7 +674,7 @@ hand-written until they became its first lines, and these:
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
   (the locks from `kiosk.env` alone, and a `"1"` there for the camera or a microphone only with
   its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
-  `KIOSK_INTERCOM`, from `overrides.env` first. `main.qml` reads the `*_HIDE_TAB` settings the
+  `KIOSK_INTERCOM`, from `overrides.env` first. `main.qml` reads the `*_TAB` settings the
   same way.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
   in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and

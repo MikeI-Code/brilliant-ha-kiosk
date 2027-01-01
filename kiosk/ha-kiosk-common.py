@@ -101,6 +101,11 @@ def denied(value):
     return str(value or "").strip().lower() not in ALLOW_WORDS
 
 
+def switched_off(value):
+    """True for a setting that is on unless it says 0/off/false/no (SCREENSAVER_WEATHER, CAPTURE_TAB)."""
+    return bool(re.match(r"(0|off|false|no)\b", str(value or ""), re.I))
+
+
 # ---------- what Home Assistant may only set with the panel's permission ----------
 # Everyone who can write to the MQTT broker can write overrides.env. Some things take more than that:
 # a plain yes to one of these in the panel's own kiosk.env, which nothing sent over MQTT changes. What

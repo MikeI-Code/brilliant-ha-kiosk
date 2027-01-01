@@ -276,7 +276,7 @@ so they have no effect with the kiosk installed.
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
-| **Disable Music tab**, **Disable Cameras tab**, **Disable Security tab**, **Disable Capture tab** | `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB`, and `CAPTURE_HIDE_TAB`: take that tab off the panel's screen (section 4, *Hiding tabs*). **Disable Capture tab** also restarts the capture service |
+| **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: turn one off to take that tab off the panel's screen (section 4, *Hiding tabs*). **Capture tab** also restarts the capture service |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
@@ -690,7 +690,7 @@ at the time of writing; this is one of the reasons the project builds on Brillia
 **On the panel**
 
 * A **Security** tab appears by itself when Brilliant reports any of these devices
-  (`SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides it on a panel). It has three sections:
+  (`SECURITY_TAB=0`, the panel's **Security tab** switch, or `SECURITY_ACCESS=off` hides it on a panel). It has three sections:
   * **Alarm:** status, **Arm home** / **Arm away**, and **Disarm** with your alarm code.
   * **Locks:** one card per lock. Tap to lock; unlocking needs a second tap within 3 s.
   * **Doorbells & cameras:** each Ring device as a camera tile (Home Assistant's still pictures,
@@ -988,23 +988,24 @@ behind a Universal Devices eisy/Polisy/ISY hub appear as normal entities once Ho
 ### Hiding tabs
 
 All panels build their tabs from the same dashboard. A panel that does not need one of these tabs can
-leave it out, with a switch of its Home Assistant device or in its own `kiosk.env`:
+leave it out: turn off its switch on the panel's Home Assistant device, or set it in the panel's own
+`kiosk.env`. All of them are on by default.
 
-| Switch | Setting | What goes, and what stays |
+| Switch | Off in `kiosk.env` | What goes, and what stays |
 |---|---|---|
-| **Disable Music tab** | `MUSIC_HIDE_TAB=1` | The view with the URL `music` or `sonos`. Media tiles on other tabs stay |
-| **Disable Cameras tab** | `CAMERA_HIDE_TAB=1` | A view with the URL `cameras` or `camera`, and every view that has cameras on it and nothing else. Camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
-| **Disable Security tab** | `SECURITY_HIDE_TAB=1` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. The switch cannot bring back a tab that `SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides |
-| **Disable Capture tab** | `CAPTURE_HIDE_TAB=1` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
+| **Music tab** | `MUSIC_TAB=0` | The view with the URL `music` or `sonos`. Media tiles on other tabs stay |
+| **Cameras tab** | `CAMERA_TAB=0` | A view with the URL `cameras` or `camera`, and every view that has cameras on it and nothing else. Camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
+| **Security tab** | `SECURITY_TAB=0` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
+| **Capture tab** | `CAPTURE_TAB=0` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
 
-The screen follows within a few seconds, without a restart, and the page of a hidden tab is not
+The screen follows at once, without a restart, and the page of a hidden tab is not
 loaded. If the tab that is open gets hidden, Home (the first tab) opens; any
 other tab stays open. If every tab is hidden, the screen says so and how to turn one back on. `page:<n>`
 in a gesture counts the tabs that are shown, so check those after hiding one; a number with no tab
 opens Home.
 
 This tidies the screen. It is not a lock: anyone who can change the panel's device in Home Assistant can
-turn a tab back on. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
+turn a tab back on, also one that `kiosk.env` hides. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
 (section 2.13).
 
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
@@ -1180,11 +1181,11 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
-| `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB` | `0` | `1` = no Music, Cameras, or Security tab on this panel (section 4, *Hiding tabs*). Also the panel's **Disable Music tab**, **Disable Cameras tab**, and **Disable Security tab** switches |
+| `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Hiding tabs*). Also the panel's **Music tab** and **Cameras tab** switches |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
-| `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |
+| `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel. Also the panel's **Security tab** switch, which can show it again: to lock it, use `SECURITY_ACCESS` |
 | `SECURITY_ACCESS` | `control` | `control`, `view` (status only) or `off` (no Security tab, alarm, locks or doorbell pop-up) on this panel. See 2.13 |
 | `SECURITY_DEVICES` | — (all) | Comma-separated device names this panel may see and control (case-insensitive); `alarm` includes the Ring Alarm |
 | `UNLOCK_SECRET_PIN` | — (off) | A PIN of 4 to 8 digits that the panel asks for before it unlocks any lock. See the Security tab section |
@@ -1298,7 +1299,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 |---|---|---|
 | `KIOSK_CAPTURE` | `0` | `1` = Capture screen and clip API (§2.11) |
 | `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips |
-| `CAPTURE_HIDE_TAB` | `0` | `1` = no Capture tab on the panel, and recordings started by Home Assistant are refused (section 4, *Hiding tabs*) |
+| `CAPTURE_TAB` | `1` | `0` = no Capture tab on the panel, and recordings started by Home Assistant are refused (section 4, *Hiding tabs*). Also the panel's **Capture tab** switch |
 | `CAPTURE_PORT` | `10720` | LAN port serving clips; local control port is this + 1 |
 | `CAPTURE_ALLOW` | host in `HA_URL` | Addresses allowed to download clips |
 | `CAPTURE_BIND` | auto | LAN address the clip server listens on |
@@ -1527,7 +1528,7 @@ file first.
 | **Intercom**: no microphone button | It needs `KIOSK_INTERCOM=1` **and** `INTERCOM_MIC=1` on this panel, and at least one other intercom panel online. `journalctl -u ha-kiosk-intercom` lists `peers: …`. |
 | **Intercom**: the other panel stays silent | Press **Intercom test tone**. The receiving panel's log should show `listening to <room>`; if not, check that both panels reach each other on UDP `INTERCOM_PORT`. Check its speaker volume. |
 | **Capture**: clip URL gives 403 | The downloading host is not in `CAPTURE_ALLOW` (default: the host in `HA_URL`). |
-| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off` / `SECURITY_HIDE_TAB=1`. |
+| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off`, or the panel's **Security tab** switch in Home Assistant is off. |
 | The stock UI came back after a firmware update | `/var/lib/ha-kiosk/ha-kiosk-setup reapply` on the panel. |
 | Want the stock UI back | `scripts/uninstall.sh panel1` |
 

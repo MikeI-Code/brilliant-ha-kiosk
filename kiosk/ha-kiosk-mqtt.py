@@ -308,21 +308,22 @@ SETTINGS = (
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
             says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more.")),
-    # Tabs that are not wanted on this panel. The UI reads them every 5 seconds (readHidden in main.qml).
-    _switch("music_hide_tab", "MUSIC_HIDE_TAB", "Disable Music tab", "mdi:tab-remove", (),
-            says=("Takes the Music tab off the panel's screen. What plays still shows on Home, where the "
+    # The tabs a panel may leave out. Nothing to restart: the UI reads these when the settings file is
+    # written (readHidden in main.qml).
+    _switch("music_tab", "MUSIC_TAB", "Music tab", "mdi:tab", (), default="1", reader="unless_off",
+            says=("Shows the Music tab on the panel's screen. Off: what plays still shows on Home, where the "
                   "dashboard has a tile for it.")),
-    _switch("camera_hide_tab", "CAMERA_HIDE_TAB", "Disable Cameras tab", "mdi:tab-remove", (),
-            says=("Takes the Cameras tab off the panel's screen: a view of the dashboard with the URL cameras, or "
-                  "one with nothing but cameras on it. Doorbell and camera pop-ups stay.")),
-    # Only takes the tab away: SECURITY_TAB=0 and SECURITY_ACCESS, in kiosk.env alone, still count.
-    _switch("security_hide_tab", "SECURITY_HIDE_TAB", "Disable Security tab", "mdi:tab-remove", (),
-            says=("Takes the Security tab off the panel's screen, and with it arming, disarming, and the locks "
-                  "there. The status on Home and the doorbell pop-up stay.")),
+    _switch("camera_tab", "CAMERA_TAB", "Cameras tab", "mdi:tab", (), default="1", reader="unless_off",
+            says=("Shows the Cameras tab on the panel's screen: a view of the dashboard with the URL cameras, or "
+                  "one with nothing but cameras on it. Off: doorbell and camera pop-ups stay.")),
+    # Only the tab. What the panel may see and do is SECURITY_ACCESS, in kiosk.env alone.
+    _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
+            says=("Shows the Security tab on the panel's screen, where Brilliant has an alarm, locks, or doorbells. "
+                  "Off: no arming, disarming, or locks there. The status on Home and the doorbell pop-up stay.")),
     # The capture service reads it too: without the tab it refuses recordings from Home Assistant.
-    _switch("capture_hide_tab", "CAPTURE_HIDE_TAB", "Disable Capture tab", "mdi:tab-remove", (CAPTURE_UNIT,),
-            says=("Takes the Capture tab off the panel's screen. The panel then records nothing, also not for Home "
-                  "Assistant, because nothing on the screen would show it.")),
+    _switch("capture_tab", "CAPTURE_TAB", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
+            says=("Shows the Capture tab on the panel's screen while Capture is on. Off: the panel records nothing, "
+                  "also not for Home Assistant, because nothing on the screen would show it.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "
@@ -533,7 +534,7 @@ def setting_state(s, cfg, base=None):
     if s.reader == "word":              # ha-kiosk-display.sh: off|0
         return "OFF" if raw in ("off", "0") else "ON"
     if s.reader == "unless_off":        # Screensaver.qml: off for a deny word, else on
-        return "OFF" if re.match(r"(0|off|false|no)\b", str(raw or ""), re.I) else "ON"
+        return "OFF" if common.switched_off(raw) else "ON"
     if (s.default if raw is None else raw) != "1":
         return "OFF"
     return "OFF" if base is not None and switch_blocked(s, base, cfg) else "ON"

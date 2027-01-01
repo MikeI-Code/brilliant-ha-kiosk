@@ -24,8 +24,7 @@ Window {
     // Security tab: appears by itself when Brilliant reports Ring/Schlage devices (SECURITY_TAB=0 hides it).
     // Latched once shown so the tab bar doesn't rebuild if a poll misses.
     property bool securityEnabled: false
-    readonly property bool securityAllowed: !/^\s*SECURITY_TAB\s*=\s*"?(0|off|false|no)/mi.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))
-    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && win.securityAllowed) win.securityEnabled = true; } }
+    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity) win.securityEnabled = true; } }
     readonly property int securityIndex: tabAt("security")
     readonly property var securityTab: ({ type: "security", title: "Security", icon: "shield-home" })
     readonly property var captureTab: ({ type: "capture", title: "Capture", icon: "microphone" })
@@ -38,15 +37,14 @@ Window {
         return (allPages || []).findIndex(function (p) { return p.type === type; });
     }
 
-    // MUSIC_HIDE_TAB, CAMERA_HIDE_TAB, SECURITY_HIDE_TAB, CAPTURE_HIDE_TAB (1 = no such tab, and its page
-    // is not made). Read with TEXT_SCALE below, so a change needs no restart.
+    // MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab, and its page is not made).
+    // Read with TEXT_SCALE (readSettings below), so a change needs no restart.
     property var hiddenTabs: []
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
-    function readHidden() {
-        var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
+    function readHidden(over, env) {
         hideTabs(["music", "camera", "security", "capture"].filter(function (kind) {
-            var re = new RegExp("^[ \\t]*" + kind.toUpperCase() + "_HIDE_TAB[ \\t]*=.*$", "gm");   // the last line counts
-            return /=\s*["']?1["']?\s*$/.test((over.match(re) || env.match(re) || [""]).pop());
+            var re = new RegExp("^[ \\t]*" + kind.toUpperCase() + "_TAB[ \\t]*=.*$", "gm");   // the last line counts
+            return /=\s*["']?(0|off|false|no)\b/i.test((over.match(re) || env.match(re) || [""]).pop());
         }));
     }
     // The page that is open stays open. Where it is the one that goes, Home (the first tab) opens.
@@ -134,7 +132,7 @@ Window {
         Theme.u = Math.max(1, Math.min(width, height) / 360);
         var m = /^\s*LAYOUT_DASHBOARD\s*=\s*"?([A-Za-z0-9_-]+)/m.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
         layoutDashboard = m ? m[1] : "";
-        readHidden();                    // before the pages are made
+        readSettings();                  // before the pages are made
         if (!(layoutDashboard && setLayout(Ha.readFile(cachePath), "cache")))
             setLayout(Ha.readUrl(Qt.resolvedUrl("layout.json")), "layout.json");
         console.log("native: u=" + Theme.u + (layoutDashboard ? ", layout dashboard: " + layoutDashboard : ""));
@@ -251,8 +249,8 @@ Window {
         }
     }
     function readSettings() {
-        win.readHidden();
         var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
+        win.readHidden(over, env);
         function setting(re) { return re.exec(over) || re.exec(env); }
         var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
         if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));

@@ -17,7 +17,7 @@ from tests.test_kiosk_privacy_locks import _load
 
 MAIN = (ROOT / "native" / "main.qml").read_text(encoding="utf-8")
 LAYOUT_JS = (ROOT / "native" / "LovelaceLayout.js").read_text(encoding="utf-8")
-# The kind of a tab -> title; the setting is <KIND>_HIDE_TAB.
+# The kind of a tab -> title; the setting is <KIND>_TAB.
 TABS = {"music": "Music", "camera": "Cameras", "security": "Security", "capture": "Capture"}
 
 
@@ -34,6 +34,10 @@ CAMERAS = {
 }
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
+# As readSettings calls it.
+READ_HERE = """function readHere() {
+    readHidden(Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env"));
+}"""
 ALL = ["Home", "Music", "Cameras", "Lights", "Security", "Capture"]
 
 
@@ -67,6 +71,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
       function changed() {{ {_current_changed()} }}
       {_functions("main.qml", "tabAt", "readHidden", "hideTabs")}
+      {READ_HERE}
       function titles() {{ return allPages.map(function (p) {{ return p.title; }}); }}
       function open() {{ return allPages.length ? allPages[current].title : null; }}
       {steps}
@@ -92,8 +97,8 @@ def _current_changed() -> str:
     ],
 )
 def test_each_setting_takes_its_own_tab_away(kinds: list[str], left: list[str]) -> None:
-    text = "".join(f'{kind.upper()}_HIDE_TAB="1"\n' for kind in kinds)
-    steps = f"""files["overrides.env"] = {json.dumps(text)}; readHidden();
+    text = "".join(f'{kind.upper()}_TAB="0"\n' for kind in kinds)
+    steps = f"""files["overrides.env"] = {json.dumps(text)}; readHere();
       out = [titles(), securityIndex, captureIndex];"""
     titles, security, capture = _screen(steps)
     assert titles == left
@@ -105,22 +110,26 @@ def test_each_setting_takes_its_own_tab_away(kinds: list[str], left: list[str]) 
 def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
     cases = {
         ("", ""): False,
-        ("", "MUSIC_HIDE_TAB=1"): True,
-        ("", "MUSIC_HIDE_TAB='1'"): True,
-        ("", "MUSIC_HIDE_TAB=0"): False,
-        ("", "MUSIC_HIDE_TAB="): False,
-        ("", "MUSIC_HIDE_TAB=10"): False,
-        ("", "#MUSIC_HIDE_TAB=1"): False,
-        ('MUSIC_HIDE_TAB="0"', "MUSIC_HIDE_TAB=1"): False,  # Home Assistant's choice wins
-        ('MUSIC_HIDE_TAB="1"', "MUSIC_HIDE_TAB=0"): True,
-        ('DAY_LEVEL="9"', "MUSIC_HIDE_TAB=1"): True,
-        ("", "MUSIC_HIDE_TAB=1\nMUSIC_HIDE_TAB=0"): False,  # several files in one: the last line
-        ("", "MUSIC_HIDE_TAB=0\nMUSIC_HIDE_TAB=1\n"): True,
+        ("", "MUSIC_TAB=0"): True,
+        ("", "MUSIC_TAB='0'"): True,
+        ("", "MUSIC_TAB=Off"): True,
+        ("", "MUSIC_TAB=false"): True,
+        ("", "MUSIC_TAB=no"): True,
+        ("", "MUSIC_TAB=1"): False,
+        ("", "MUSIC_TAB="): False,
+        ("", "MUSIC_TAB=none"): False,
+        ("", "#MUSIC_TAB=0"): False,
+        ('MUSIC_TAB="1"', "MUSIC_TAB=0"): False,  # Home Assistant's choice wins
+        ('MUSIC_TAB="0"', "MUSIC_TAB=1"): True,
+        ('DAY_LEVEL="9"', "MUSIC_TAB=0"): True,
+        ("", "MUSIC_TAB=0\nMUSIC_TAB=1"): False,  # several files in one: the last line
+        ("", "MUSIC_TAB=1\nMUSIC_TAB=0\n"): True,
     }
     script = (
         "var hidden;\nfunction hideTabs(kinds) { hidden = kinds; }\n"
+        f"{READ_HERE}\n"
         f"{_functions('main.qml', 'readHidden')}\n"
-        "readHidden(); return hidden.indexOf('music') >= 0;"
+        "readHere(); return hidden.indexOf('music') >= 0;"
     )
     assert _ui(script, list(cases)) == list(cases.values())
 
@@ -141,9 +150,9 @@ def test_the_open_page_stays_open_or_home_opens() -> None:
 
 
 def test_nothing_moves_while_nothing_changes() -> None:
-    """The settings are read every 5 seconds: the pages must not be made anew each time."""
-    steps = """files["kiosk.env"] = "MUSIC_HIDE_TAB=1"; readHidden(); current = 2;
-      var before = hiddenTabs; readHidden(); out = [before === hiddenTabs, open()];"""
+    """The settings are read at each change of any of them: the pages must not be made anew each time."""
+    steps = """files["kiosk.env"] = "MUSIC_TAB=0"; readHere(); current = 2;
+      var before = hiddenTabs; readHere(); out = [before === hiddenTabs, open()];"""
     assert _screen(steps) == [True, "Lights"]
 
 
@@ -221,9 +230,18 @@ def test_a_cameras_view_by_its_url_is_still_a_page_of_tiles() -> None:
 
 def test_the_settings_are_read_before_the_pages_are_made_and_again_later() -> None:
     start = MAIN.split("Component.onCompleted: {", 1)[1]
-    assert start.index("readHidden();") < start.index("setLayout(")
+    assert start.index("readSettings();") < start.index("setLayout(")
     (again,) = re.findall(r"^    function readSettings\(\) \{\n(.*?)^    \}$", MAIN, re.M | re.S)
-    assert again.count("win.readHidden();") == 1
+    assert again.count("win.readHidden(over, env);") == 1
+
+
+def test_security_tab_0_hides_the_tab_that_brilliants_devices_bring() -> None:
+    """It never did: a control character stood in the pattern where \\b was meant."""
+    steps = """files["kiosk.env"] = "SECURITY_TAB=0\\n"; readHere(); out.push(titles());
+      files["overrides.env"] = 'SECURITY_TAB="1"\\n'; readHere(); out.push(titles());"""
+    assert _screen(steps) == [[title for title in ALL if title != "Security"], ALL]
+    for path in sorted((ROOT / "native").glob("*.[qj]*")):
+        assert not re.search(r"[\x01-\x08\x0b-\x1f]", path.read_text(encoding="utf-8")), path.name
 
 
 def test_a_hidden_capture_tab_is_not_asked_for_recordings() -> None:
@@ -233,16 +251,16 @@ def test_a_hidden_capture_tab_is_not_asked_for_recordings() -> None:
 # ---------------------------------------------------------------- the capture service
 
 
-@pytest.mark.parametrize("hidden", ["0", "1"])
+@pytest.mark.parametrize("shown", ["1", "0"])
 def test_without_the_tab_home_assistant_starts_no_recording_nobody_would_see(
-    monkeypatch: pytest.MonkeyPatch, hidden: str
+    monkeypatch: pytest.MonkeyPatch, shown: str
 ) -> None:
     for key in ("ALLOW_MIC", "ALLOW_CAMERA"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("KIOSK_CAPTURE", "1")
-    monkeypatch.setenv("CAPTURE_HIDE_TAB", hidden)
+    monkeypatch.setenv("CAPTURE_TAB", shown)
     capture = _load(monkeypatch, "ha-kiosk-capture")
     monkeypatch.setattr(capture.Recorder, "_run", lambda self, target: None)
-    refused = (False, "the Capture tab is off (CAPTURE_HIDE_TAB=1)")
+    refused = (False, "the Capture tab is off (CAPTURE_TAB=0)")
     answer = capture.Recorder(None, None).start("audio", "ha")
-    assert answer == (refused if hidden == "1" else (True, ""))
+    assert answer == (refused if shown == "0" else (True, ""))

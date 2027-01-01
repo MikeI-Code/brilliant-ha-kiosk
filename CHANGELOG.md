@@ -25,7 +25,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   or with `CAMERA_WIFI_FIRST=1`.
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
-- **Hide tabs you don't use on a panel**: the Music, Cameras, Security, or Capture tab, each with a switch of the panel in Home Assistant or in `kiosk.env` (`MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB`, `CAPTURE_HIDE_TAB`). The screen follows within a few seconds, without a restart. Without the Capture tab the panel records nothing, also not for Home Assistant.
+- **Hide tabs you don't use on a panel**: the Music, Cameras, Security, or Capture tab, each with a switch of the panel in Home Assistant or in `kiosk.env` (`MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, `CAPTURE_TAB`). All are on by default. The screen follows at once, without a restart. A tab that `kiosk.env` hides can be shown again from Home Assistant: to keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`. Without the Capture tab the panel records nothing, also not for Home Assistant.
 - **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
   Unlocking takes two taps, and view-only panels don't show them
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
@@ -85,6 +85,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 - **`PHOTO_SECS` did nothing on a panel installed from Home Assistant.** The setup tool writes every setting in quotes, and the screensaver only read the number without them, so each photo stayed 15 seconds. It now reads both. Where `kiosk.env` has the setting twice, the last line now counts, as for the other settings.
 - **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This needs a new release of `pybrilliantkiosk`.
+- **`SECURITY_TAB=0` did not hide the Security tab.** An invisible character had got into the line that reads the setting, so it never matched. It works now.
 
 ## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
 
