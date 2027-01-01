@@ -750,9 +750,12 @@ def test_the_mqtt_service_waits_for_a_change_instead_of_a_second(
     assert asked[-1] == (kinds, 3.0, 1)
     k.env = {}
     assert k._quiet_secs() == k.QUIET_SECS == 10
-    # Another integration has the loads and the movement: then only the display and the settings.
+    # Another integration has the loads and the movement: then only what the kiosk itself decides.
     source = (ROOT / "kiosk" / "ha-kiosk-mqtt.py").read_text(encoding="utf-8")
-    assert 'changes.reader(("display", "settings") if self.kiosk_only else self.KINDS)' in source
+    assert (
+        'changes.reader(("display", "settings", "night") if self.kiosk_only else self.KINDS)'
+        in source
+    )
 
 
 def test_a_state_that_changed_without_a_word_is_found(mqtt_mod: types.ModuleType) -> None:  # noqa: F811

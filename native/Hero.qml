@@ -31,10 +31,11 @@ Item {
         w = Ha.get(weatherEntity);
         inside = Ha.get(insideEntity);
     }
+    // An answer can come when this is gone: the pages are made anew when the layout changes. `hero` is null then.
     function loadForecast() {
         if (!weatherEntity) return;
-        Ha.getForecast(weatherEntity, "daily", function (l) { hero.forecast = l.slice(0, 5); });
-        Ha.getForecast(weatherEntity, "hourly", function (l) { hero.hourly = l.slice(0, 12); });
+        Ha.getForecast(weatherEntity, "daily", function (l) { if (hero) hero.forecast = l.slice(0, 5); });
+        Ha.getForecast(weatherEntity, "hourly", function (l) { if (hero) hero.hourly = l.slice(0, 12); });
     }
     Connections {
         target: Ha

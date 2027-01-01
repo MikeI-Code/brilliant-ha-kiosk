@@ -301,6 +301,7 @@ for its own `kiosk.env` writes, so they never interleave with a setup run.
 | `/run/ha-kiosk-setup.lock` | Lock file (0.6) | | setup |
 | `/run/ha-kiosk-display/state`, `levels`, `photos.txt` | Display state (`awake`, `photos`, `dim`, `asleep`), smart-dim levels, screensaver playlist | | `ha-kiosk-display.sh` |
 | `/run/ha-kiosk-shadow/brightness`, `bl_power`, `blank` | Dummy backlight files seen by Brilliant's services | 0666 | tmpfiles |
+| `/run/ha-kiosk-shadow/night` | `<epoch s> <on\|off> <entity id>`: the last answer about `NIGHT_ENTITY`, only with `NIGHT_SOURCE=entity`. `ha-kiosk-display.sh` believes it for 600 s | | bridge |
 
 `/etc/ha-kiosk` is rebuilt from `releases/<current>` and `config/` by `reapply`, `enable`,
 `rollback` and `install`. The running copy and the saved copy of `kiosk.env` can therefore drift
@@ -346,6 +347,27 @@ server (`BRIDGE_PORT`, default 8765) every 10 s, starting immediately. The bridg
 atomically (temp file + rename). The heartbeat says the UI's event loop is running and what its
 HA connection state is; it does not say that a frame was rendered.
 
+**Night by an entity.** The reply to a heartbeat is `{"ok": true, "night": "<entity id>"}`: `NIGHT_ENTITY`
+while `NIGHT_SOURCE=entity`, else empty. The UI follows that entity over its own connection to Home
+Assistant (`subscribe_entities`) and adds `"night": {"entity": "<id>", "state": "<state>"}` to the heartbeat
+(`state` is null for an entity Home Assistant does not have). It omits `night` while it is disconnected,
+and after a reconnect until the new states have been received. `"order": [<start time of the UI, ms>, <sequence
+number>]` lets the bridge ignore the `night` of a heartbeat that it handles after a newer one. A change of the
+entity sends a heartbeat at once. The bridge writes `on` and `off` to `/run/ha-kiosk-shadow/night`, which
+`ha-kiosk-display.sh` reads every 2 s while the screen is idle, and at once when the answer is new (the
+bridge ends its wait). The state is never requested on a timer.
+
+**Lost connection.** Any message on the WebSocket proves that the connection works. Without one, the UI sends a
+`ping`, shows "Waiting for Home Assistant to respond", and then closes the socket, sets `ha` to `reconnecting`,
+and tries to connect every 5 s. The times depend on what started the check:
+
+| Started by | `ping` | "Waiting" banner | Reconnect |
+|---|---|---|---|
+| No message, checked every 30 s | 1 to 1.5 min | 1.5 to 2 min | 2 to 2.5 min |
+| A service call without a reply | 3 s | 5 s | 20 s |
+| The screen wakes after at least one check without a message | at once | 2 s | 17 s |
+| Connecting and signing in takes too long | none | none, the red banner is already shown | 75 s |
+
 There is no transaction log and no boot-time recovery: an interruption during activation leaves
 `state=activating`, which `status` reports as `failed`; re-running `install` or `reapply` is safe.
 
@@ -384,6 +406,7 @@ SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POS
 SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
 SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
+NIGHT_SOURCE NIGHT_ENTITY
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
@@ -483,6 +506,8 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
 | `select/firmware_update_block` "Firmware updates (experimental)" (config; only on panels whose `hardware_peripheral` has `software_update_enabled`) | kiosk | same name: `allowed`, `lighter block` (Brilliant's updater, `update_manager.service`, does not run), or `stronger block` (it is disabled too). Read after each discovery and command, and when the bridge applied the block again (until there is a clear answer: every `DIAG_SECS`; while the panel has not started the updater yet, the state stays what it was); a change made outside the kiosk shows at the next of these. `<key>/attributes` JSON `{explanation, needs_permission}`: `ALLOW_FIRMWARE_BLOCK` while `kiosk.env` does not have it, else empty | `<key>/set` one of the options, not retained. Writes `software_update_enabled`, and enables or disables the service. Where Brilliant's software refuses that or does not follow (it is not ready until up to two minutes after a restart), the service is started or stopped directly. The block is kept in `/var/lib/ha-kiosk/firmware-updates-off` (as `lighter` or `stronger`), not in `overrides.env`, and the bridge applies it again after a restart. Refused with `not_allowed_on_this_panel`, `not_an_option`, `no_updater`, or `updater_did_not_follow` |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
+| `select/night_source`, `text/night_entity` (config) | kiosk | same name | `<key>/set`, see 0.12 |
+| `sensor/night_decided_by` "Night decided by" (diagnostic, enum) | kiosk | `night_decided_by`: `none`, `clock`, `entity`, `clock_fallback`; `night_decided_by/attributes` JSON `{entity, entity_state, reason}`, reason `no_entity`, `not_found`, `not_on_or_off`, `no_answer`, or null | |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
 | `sensor/privacy` (diagnostic, enum) | kiosk | `privacy`: `open`, `mic_locked`, `camera_locked`, `mic_and_camera_locked`; `privacy/attributes` JSON `{mic, camera, group}` | |
@@ -524,7 +549,16 @@ second, apart from the polling of the panel's own rows. An entity is available w
 the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
 (`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
 serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
-the discovery anew, with its own availability topics.
+the discovery anew, with its own availability topics. A panel that leaves them to another one keeps
+its `online` until no other panel offers, and then says `offline`.
+
+A device that the serving panel no longer finds, while it still finds another, is withdrawn after
+30 looks in a row (an empty discovery config for its "Add" switch and its light or outlet). When
+`ble_mesh` lists none at all, the panel withdraws its offer as above, remembers what it served,
+and withdraws those entities once `ble_mesh` has listed none for 600 s on end with no other panel
+offering in that time. A look that cannot read `ble_mesh` starts that time anew. This is kept in
+memory only: a bridge that restarts meanwhile leaves the entities in place, unavailable. The
+retained `mesh/<id>/added` stays, so a device that is set up again is still added.
 
 What was added is the retained `mesh/<id>/added`, which only the serving panel writes. The other
 panels follow it, and each keeps the ids in `/var/lib/ha-kiosk/mesh-added`. A panel that starts to
@@ -604,6 +638,8 @@ hand-written until they became its first lines, and these:
 | Key (`<base>/<key>/set`) | Entity | Setting | Accepted | Applied by |
 |---|---|---|---|---|
 | `sleep_start`, `sleep_end` | text | `SLEEP_START`, `SLEEP_END` | `HH:MM`, two digits each, 00:00-23:59; anything else is refused (`not_a_time`) | restart `ha-kiosk-display` |
+| `night_source` | select | `NIGHT_SOURCE` | `clock`, `entity` | nothing (the bridge tells the UI which entity to follow with its next heartbeat) |
+| `night_entity` | text | `NIGHT_ENTITY` | an entity id or empty (anything else is refused, `not_an_entity`) | nothing (as `night_source`) |
 | `ha_photo_folder` | text | `HA_PHOTO_FOLDER` | a folder path inside My media, or empty (letters, digits, spaces and `_()&+,.-`; anything else is refused, `not_a_folder`); outside the folder in `kiosk.env` only with its permission (below) | none: the bridge tells the photo sync, which syncs from the new folder at once (no polling) |
 | `light_sensor` | text | `LIGHT_SENSOR` | a `sensor.` entity id or empty (anything else is refused, `not_a_sensor`) | none: `ha-kiosk-ambient.py` reads it at every look |
 | `idle_dim_secs` | number | `IDLE_DIM_SECS` | 10-3600 | restart `ha-kiosk-display` |
@@ -1212,6 +1248,7 @@ Validators (excerpt; `config.v1.json` is the authority and also marks each key `
 | `*_LEVEL` | integer 0–15 |
 | `*_SECS`, `*_MINS`, `SWAP_MB`, `SWAPPINESS`, `LUX_*`, `PHOTO_SYNC_MAX_MB` | integer in a per-key range |
 | `SLEEP_START`, `SLEEP_END` | `HH:MM` |
+| `NIGHT_SOURCE` | `clock`, `entity` |
 | boolean keys | `0`/`1` |
 | `MOTION_WAKE` | `day`, `always`, `off` |
 | entity keys (`LOAD_ENTITY`, `LIGHT_SENSOR`, `ROOM_*`) | `^[a-z_]+\.[a-z0-9_]+$`, comma-separated where plural |
