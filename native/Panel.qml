@@ -286,10 +286,27 @@ Item {
         _dimStart = m; _dimSent = {};
         return Object.keys(m).length > 0;
     }
-    // Move every gesture light by the same amount from where it started, keeping their balance.
-    function setLightsDelta(delta) {
-        for (var e in _dimStart) {
-            var v = Math.max(0, Math.min(1, _dimStart[e] + delta)), pct = v < 0.02 ? 0 : Math.round(v * 100);
+    // Where each light is once the fingers have moved by `by` (1: from off to full): entity -> 0..1. Each
+    // goes from its own start, and all of them reach full, or off, at the same point of the slide: where
+    // the one with the longest way to go gets there. One light alone just follows the fingers.
+    function _slid(by) {
+        var ids = Object.keys(_dimStart), from = ids.map(function (e) { return _dimStart[e]; }), m = {};
+        var high = Math.max.apply(null, from), way = by > 0 ? 1 - Math.min.apply(null, from) : high;
+        var t = way > 0 ? Math.min(1, Math.abs(by) / way) : 1, last = high * (1 - t) < 0.02;
+        ids.forEach(function (e, i) {
+            var v = by > 0 ? from[i] + (1 - from[i]) * t : from[i] * (1 - t);
+            m[e] = by <= 0 && from[i] >= 0.02 && !last ? Math.max(0.02, v) : v;     // below 2 % is off: not before the others
+        });
+        return m;
+    }
+    function lightsAt(by) {              // what the screen shows during a slide: their average
+        var m = _slid(by), ids = Object.keys(m);
+        return ids.reduce(function (sum, e) { return sum + m[e]; }, 0) / Math.max(1, ids.length);
+    }
+    function slideLights(by) {
+        var m = _slid(by);
+        for (var e in m) {
+            var v = m[e], pct = v < 0.02 ? 0 : Math.round(v * 100);
             if (_dimSent[e] === pct) continue;                   // it is at its end already
             _dimSent[e] = pct;
             _targetSet(e, v);

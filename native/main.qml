@@ -421,7 +421,8 @@ Window {
         property double tCount: 0            // when the finger count last changed
         property bool ended: false
         property string sliding: ""          // "", "dim" (2 fingers) or "volume" (3 fingers)
-        property real slideStart: 0
+        property real slideStart: 0          // the speakers' volume when the slide began
+        property real slideBy: 0             // how far the fingers have moved since: 1 is from nothing to full
         property real slideValue: 0
         property real sent: -1
         property string toast: ""
@@ -451,10 +452,12 @@ Window {
                         && Math.abs(dy) > 28 * Theme.u && Math.abs(dy) > 1.5 * Math.abs(dx)
                         && (mode !== "dim" || Panel.captureLights())) {      // no light to reach: it stays a swipe
                     sliding = mode; start = cur; sent = -1;
-                    if (mode === "dim") slideStart = Panel.lightsLevel();
-                    else { Panel.captureVolumes(); slideStart = Panel.speakerVolume(); }
+                    if (mode === "volume") { Panel.captureVolumes(); slideStart = Panel.speakerVolume(); }
                 }
-                if (sliding) slideValue = Math.max(0, Math.min(1, slideStart + (start.y - cur.y) / (gest.height * 0.55)));
+                if (sliding) {
+                    slideBy = (start.y - cur.y) / (gest.height * 0.55);
+                    slideValue = sliding === "dim" ? Panel.lightsAt(slideBy) : Math.max(0, Math.min(1, slideStart + slideBy));
+                }
             }
             var was = fingers;
             fingers = n;
@@ -462,10 +465,10 @@ Window {
         }
 
         function push() {
+            if (sliding === "dim") return Panel.slideLights(slideBy);        // it sends what has changed
             if (Math.abs(slideValue - sent) < 0.01) return;
             sent = slideValue;
-            if (sliding === "dim") Panel.setLightsDelta(slideValue - slideStart);
-            else if (sliding === "volume") Panel.setVolumeDelta(slideValue - slideStart);
+            if (sliding === "volume") Panel.setVolumeDelta(slideValue - slideStart);
         }
 
         function finish() {

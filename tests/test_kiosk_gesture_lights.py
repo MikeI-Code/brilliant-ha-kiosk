@@ -409,27 +409,56 @@ def test_a_gang_without_a_load_is_not_switched_and_is_asked_once_a_minute_after_
 
 
 # ---------- the gesture lights ----------
-def test_the_slide_moves_every_chosen_light_by_the_same_amount() -> None:
-    calls = _panel(
-        OFFICE, "function () { captureLights(); said(lightsLevel()); setLightsDelta(0.25); }"
-    )
-    assert calls == [
-        ["now", 0.5],  # the readout shows the brightest one
+def test_the_slide_moves_every_chosen_light_towards_the_same_end() -> None:
+    """The ceiling is at 50 %, the lamp at 20 %: the lamp has 80 % to go, and a quarter of the way
+    from off to full is 25/80 of that, for both."""
+    run = """function () {
+        captureLights(); said(lightsAt(0), Math.round(lightsAt(0.25) * 100)); slideLights(0.25);
+    }"""
+    assert _panel(OFFICE, run) == [
+        ["now", 0.35, 55],  # the screen shows their average
         [
             "POST",
             "/load?n=1",
-            {"brightness": 75},
+            {"brightness": 66},
         ],  # the ceiling: wired to this panel, so through the bridge
         ["light.turn_on", {"brightness_pct": 45}, "light.lamp"],  # the lamp: through Home Assistant
     ]  # and the back steps light, which was not chosen, is left alone
 
 
-def test_a_light_dimmed_to_nothing_is_switched_off_and_none_goes_past_full() -> None:
-    assert _panel(OFFICE, "function () { captureLights(); setLightsDelta(-0.3); }") == [
+def test_lights_at_different_levels_reach_the_end_at_the_same_point() -> None:
+    """Not one after the other: with the brightest one full already, the others still come up."""
+    down = (
+        "function () { captureLights(); slideLights(-0.3); slideLights(-0.48); slideLights(-0.5); }"
+    )
+    assert _panel(OFFICE, down) == [
         ["POST", "/load?n=1", {"brightness": 20}],
+        ["light.turn_on", {"brightness_pct": 8}, "light.lamp"],
+        ["POST", "/load?n=1", {"brightness": 2}],
+        ["light.turn_on", {"brightness_pct": 2}, "light.lamp"],  # not off before the ceiling is
+        ["POST", "/load?n=1", {"on": False}],
         ["light.turn_off", None, "light.lamp"],
     ]
-    assert _panel(OFFICE, "function () { captureLights(); setLightsDelta(0.9); }") == [
+    lamp = {"light.lamp": {"state": "off", "attributes": {"friendly_name": "Lamp"}}}
+    full = {**OFFICE, "own": {"available": True, "on": True, "level": 1}, "ha": lamp}
+    up = """function () {
+        captureLights(); said(lightsAt(0)); slideLights(0.5); said(lightsAt(0.5)); slideLights(1);
+    }"""
+    assert _panel(full, up) == [
+        ["now", 0.5],
+        ["POST", "/load?n=1", {"brightness": 100}],
+        ["light.turn_on", {"brightness_pct": 50}, "light.lamp"],
+        ["now", 0.75],
+        ["light.turn_on", {"brightness_pct": 100}, "light.lamp"],
+    ]
+
+
+def test_a_light_dimmed_to_nothing_is_switched_off_and_none_goes_past_full() -> None:
+    assert _panel(OFFICE, "function () { captureLights(); slideLights(-0.9); }") == [
+        ["POST", "/load?n=1", {"on": False}],
+        ["light.turn_off", None, "light.lamp"],
+    ]
+    assert _panel(OFFICE, "function () { captureLights(); slideLights(0.9); }") == [
         ["POST", "/load?n=1", {"brightness": 100}],
         ["light.turn_on", {"brightness_pct": 100}, "light.lamp"],
     ]
@@ -439,7 +468,7 @@ def test_the_slide_keeps_to_the_lights_it_began_with() -> None:
     """A light that comes back in the middle of a slide has no level to start from."""
     run = """function () {
         captureLights(); cfg.ha["light.lamp"] = { state: "on", attributes: { brightness: 255 } };
-        setLightsDelta(0.1);
+        slideLights(0.1);
     }"""
     gone = {**OFFICE, "ha": {"light.lamp": {"state": "unavailable", "attributes": {}}}}
     assert _panel(gone, run) == [["POST", "/load?n=1", {"brightness": 60}]]
@@ -447,7 +476,7 @@ def test_the_slide_keeps_to_the_lights_it_began_with() -> None:
 
 def test_a_light_at_its_end_is_told_once_in_each_slide() -> None:
     run = """function () {
-        for (let i = 0; i < 2; i++) { captureLights(); setLightsDelta(0.8); setLightsDelta(0.9); }
+        for (let i = 0; i < 2; i++) { captureLights(); slideLights(0.8); slideLights(0.9); }
     }"""
     full = [
         ["POST", "/load?n=1", {"brightness": 100}],
@@ -498,21 +527,21 @@ def test_with_no_list_the_gestures_are_about_every_load_in_load_entities() -> No
     every = {**OFFICE, "gestureLights": []}
     assert _panel(
         every,
-        "function () { captureLights(); setLightsDelta(-0.25); said(lightsLocal, lightsName()); }",
+        "function () { captureLights(); slideLights(-0.25); said(lightsLocal, lightsName()); }",
     ) == [
         ["POST", "/load?n=0", {"brightness": 75}],
-        ["POST", "/load?n=1", {"brightness": 25}],
+        ["POST", "/load?n=1", {"brightness": 38}],
         ["now", True, "Lights"],
     ]
 
 
 def test_a_one_load_panel_with_nothing_set_is_as_it_was() -> None:
-    run = "function () { said(captureLights(), lightsLocal, lightsName()); setLightsDelta(0.1); }"
+    run = "function () { said(captureLights(), lightsLocal, lightsName()); slideLights(0.1); }"
     assert _panel(ONE_LOAD, run) == [
         ["now", True, True, "Table"],
         ["POST", "/load", {"brightness": 50}],
     ]
-    assert _panel(ONE_LOAD, "function () { captureLights(); setLightsDelta(-0.39); }") == [
+    assert _panel(ONE_LOAD, "function () { captureLights(); slideLights(-0.39); }") == [
         ["POST", "/load", {"on": False}]
     ]
     for action, body in (
@@ -535,7 +564,7 @@ def test_one_home_assistant_light_alone_can_be_the_gesture_light() -> None:
     lamp = {"gestureLights": ["light.lamp"], "ha": OFFICE["ha"], "own": ONE_LOAD["own"]}
     run = """function () {
         said(captureLights(), lightsLocal, lightsLevel(), lightsName());
-        setLightsDelta(0.3); toggleLights();
+        slideLights(0.3); toggleLights();
     }"""
     assert _panel(lamp, run) == [
         ["now", True, False, 0.2, "Lamp"],
@@ -549,7 +578,7 @@ def test_one_home_assistant_light_alone_can_be_the_gesture_light() -> None:
 def test_a_light_that_cannot_be_reached_is_left_out(state: str | None) -> None:
     lamp = {"light.lamp": {"state": state, "attributes": {}}} if state else {}
     gone = {**OFFICE, "ha": lamp}
-    assert _panel(gone, "function () { said(captureLights()); setLightsDelta(0.25); }") == [
+    assert _panel(gone, "function () { said(captureLights()); slideLights(0.25); }") == [
         ["now", True],
         ["POST", "/load?n=1", {"brightness": 75}],
     ]
@@ -565,7 +594,7 @@ def test_with_no_light_to_reach_there_is_no_slide() -> None:
         "own": {"available": False, "on": True, "level": 0.5},
         "ha": {"light.lamp": {"state": "unavailable", "attributes": {}}},
     }
-    run = "function () { said(captureLights(), lightsLevel()); setLightsDelta(0.25); }"
+    run = "function () { said(captureLights(), lightsLevel()); slideLights(0.25); }"
     assert _panel(dead, run) == [["now", False, 0]]
 
 
@@ -577,7 +606,7 @@ def test_without_home_assistant_the_wired_lights_still_work_and_the_tap_says_why
         "ha": {**OFFICE["ha"], "light.desk": {"state": "on", "attributes": {"brightness": 255}}},
     }
     assert _panel(
-        lamps, "function () { said(lightsLevel()); captureLights(); setLightsDelta(0.25); }"
+        lamps, "function () { said(lightsLevel()); captureLights(); slideLights(0.25); }"
     ) == [
         ["now", 0.5],  # not the lamp's level from before the connection was lost
         ["POST", "/load?n=1", {"brightness": 75}],
@@ -597,26 +626,27 @@ def test_a_light_that_cannot_dim_is_switched_and_only_when_it_has_to_be() -> Non
     room = {**OFFICE, "ha": {"light.lamp": plug}}
     run = """function () {
         captureLights(); said(lightsLevel());
-        setLightsDelta(-0.3); setLightsDelta(-0.6); setLightsDelta(-0.99);
+        slideLights(-0.3); slideLights(-0.6); slideLights(-0.99);
     }"""
     assert _panel(room, run) == [
         ["now", 1],  # on counts as fully on
-        ["POST", "/load?n=1", {"brightness": 20}],  # the lamp stays on, and is not told so again
+        ["POST", "/load?n=1", {"brightness": 35}],  # the lamp stays on, and is not told so
+        ["POST", "/load?n=1", {"brightness": 20}],
         ["POST", "/load?n=1", {"on": False}],  # said once: it is at its end after that
         ["light.turn_off", None, "light.lamp"],  # only at the bottom
     ]
     off = {**room, "ha": {"light.lamp": {**plug, "state": "off"}}}
     assert _panel(
-        off, "function () { captureLights(); setLightsDelta(0.01); setLightsDelta(0.05); }"
+        off, "function () { captureLights(); slideLights(0.01); slideLights(0.05); }"
     ) == [
         ["POST", "/load?n=1", {"brightness": 51}],
-        ["POST", "/load?n=1", {"brightness": 55}],
+        ["POST", "/load?n=1", {"brightness": 53}],
         ["light.turn_on", None, "light.lamp"],
     ]
     # A wired on/off load: the bridge switches it for any level, as it always did.
     switch = {"own": {"available": True, "on": True, "level": 1, "dims": False}}
     assert _panel(
-        switch, "function () { captureLights(); setLightsDelta(-0.5); setLightsDelta(-0.99); }"
+        switch, "function () { captureLights(); slideLights(-0.5); slideLights(-0.99); }"
     ) == [
         ["POST", "/load", {"brightness": 50}],
         ["POST", "/load", {"on": False}],
@@ -720,16 +750,16 @@ const Qt = { point: (x, y) => ({ x, y }) }, Theme = { u: 1 }, win = {}, gest = {
 const Panel = {
     gestures: cfg.gestures || { GESTURE_2_TAP: "load.toggle" }, multi: false, speakers: [],
     captureLights: () => { calls.push("capture"); return cfg.reached !== false; },
-    lightsLevel: () => 0.5,
+    lightsAt: (by) => 0.5 + by,
     lightsLocal: cfg.local !== false,
     lightsName: () => "Lights",
-    setLightsDelta: (d) => calls.push(["delta", Math.round(d * 1000) / 1000]),
+    slideLights: (by) => calls.push(["by", Math.round(by * 1000) / 1000]),
     report: (key) => calls.push(["report", key]),
     run: (action) => { calls.push(["run", action]); return true; },
 };
 const handlers = [0, 1, 2, 3, 4].map(() => ({ active: false, point: { position: { x: 0, y: 0 } } }));
 let fingers = 0, maxFingers = 0, start, cur, curBefore, end, t0 = 0, tCount = 0, ended = false;
-let sliding = "", slideStart = 0, slideValue = 0, sent = -1, toast = "";
+let sliding = "", slideStart = 0, slideBy = 0, slideValue = 0, sent = -1, toast = "";
 const dimGesture = eval(/readonly property bool dimGesture: (.*)$/m.exec(src)[1]), volumeGesture = false;
 const interval = () => eval(/Timer \{ id: send; interval: (.*?);/.exec(src)[1].replace(/gest\./g, ""));
 function down(i, x, y) { handlers[i].active = true; handlers[i].point.position = { x, y }; update(); }
@@ -746,8 +776,8 @@ def _gesture(run: str, **cfg: Any) -> Any:
 SLIDE = """function () {
     down(0, 100, 400); down(1, 200, 400); wait(200);
     move(40);                                     // far enough to be a slide: it begins here
-    calls.push([sliding, slideStart, Panel.multi, interval()]);
-    move(55); push(); move(0); push();            // 55 of the 550 the whole range takes
+    calls.push([sliding, slideValue, Panel.multi, interval()]);
+    move(55); push();                             // 55 of the 550 the whole range takes
     move(110); up();
     calls.push([sliding, Math.round(slideValue * 100)]);
 }"""
@@ -757,8 +787,8 @@ def test_two_fingers_up_dim_the_chosen_lights_together_from_where_they_were() ->
     assert _gesture(SLIDE) == [
         "capture",  # once, when the slide begins
         ["dim", 0.5, True, 150],
-        ["delta", 0.1],  # sent once: nothing moved before the second push
-        ["delta", 0.3],  # where the fingers were lifted
+        ["by", 0.1],
+        ["by", 0.3],  # where the fingers were lifted
         ["", 80],
     ]
 

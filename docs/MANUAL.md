@@ -1087,9 +1087,8 @@ or `LOAD_ENTITIES` names as wired to this panel is switched locally, and any oth
 Home Assistant. Left empty, the gestures are about every load in `LOAD_ENTITIES`, and without that
 about the panel's own load.
 
-- **Dimming** moves every light by the same amount from where it was, so they keep their balance.
-  The percentage on screen is that of the brightest one. A light that reaches the bottom is
-  switched off.
+- **Dimming** starts from each light's own level, and all of them reach full, or off, at the same
+  point of the slide. The percentage on screen is their average. At the bottom they are switched off.
 - **A tap** switches all of them off when any is on, and all of them on when none is.
 - **A light that can't be reached** (unavailable, or Home Assistant is away) is left out, and the
   others still work. With none left, two fingers up or down do nothing.
