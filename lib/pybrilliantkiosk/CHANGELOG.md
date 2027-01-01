@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.12
 
 - `MESH_LIGHTS` is a known setting: whether a panel takes part in serving Brilliant's Smart Dimmers
   and Smart Plugs.

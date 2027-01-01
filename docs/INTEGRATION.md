@@ -583,7 +583,7 @@ It is sourced by `ha-kiosk-display.sh` after `kiosk.env`, so it wins. The displa
 configuration only when restarted, and its waits are up to `IDLE_DIM_SECS` long, so an override
 takes effect at the restart, not before. There is no screen power command and no SSH display
 command; `pybrilliantkiosk.Panel.set_env` purges an override when the same key is set in
-`kiosk.env`. After 0.1.11 that holds for every key in `overrides.env`; up to 0.1.11 only for the
+`kiosk.env`. Since 0.1.12 that holds for every key in `overrides.env`; up to 0.1.11 only for the
 keys in its `OVERRIDE_KEYS` list, which is now deprecated.
 
 **The other settings.** One table in `ha-kiosk-mqtt.py` (`SETTINGS`) drives the discovery config,
