@@ -9,7 +9,10 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 
 ## Unreleased (nightly)
 
-Nothing yet.
+### Changed
+- **Create default dashboard can no longer be pressed by mistake.** The button is unavailable while the
+  panels' dashboard has cards on it. It never changed such a dashboard, but its message suggested deleting
+  it. In integration 0.5.13.
 
 ## [v1.8.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.8.0) — 2027-01-01 — Smoother screens, steadier live video, and many more settings in Home Assistant
 

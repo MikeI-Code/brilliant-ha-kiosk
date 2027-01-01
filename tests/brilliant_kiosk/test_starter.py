@@ -11,12 +11,18 @@ from custom_components.brilliant_kiosk.const import CONF_STARTER_DONE
 from custom_components.brilliant_kiosk.starter import (
     MAX_LIGHTS,
     URL_PATH,
+    async_create_dashboard,
     async_watch_dashboard,
     starter_config,
 )
 from homeassistant.components.frontend import async_panel_exists
 from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STARTED, EntityCategory
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    EVENT_HOMEASSISTANT_STARTED,
+    STATE_UNAVAILABLE,
+    EntityCategory,
+)
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
@@ -235,6 +241,12 @@ async def _press(hass: HomeAssistant) -> None:
     await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: button}, blocking=True)
 
 
+def _can_press(hass: HomeAssistant) -> bool:
+    state = hass.states.get(entity_id(hass, "button", "create_dashboard"))
+    assert state is not None
+    return state.state != STATE_UNAVAILABLE
+
+
 @pytest.mark.parametrize("settings", [ASKS, {}])
 async def test_the_button_makes_it_again_every_time(
     hass: HomeAssistant,
@@ -254,6 +266,7 @@ async def test_the_button_makes_it_again_every_time(
         )
         assert (await client.receive_json())["success"]
         assert not async_panel_exists(hass, URL_PATH)
+        await hass.async_block_till_done()
         await _press(hass)
         assert (await _saved(hass))["title"] == "Panel Layout"
 
@@ -279,6 +292,7 @@ async def test_the_button_fills_an_empty_one(
             await dashboard.async_delete()
         else:
             await dashboard.async_save(empty)
+        await hass.async_block_till_done()
         await _press(hass)
         assert (await _saved(hass))["title"] == "Panel Layout"
 
@@ -303,11 +317,47 @@ async def test_the_button_never_changes_one_that_is_used(
     panel.get_settings.return_value = ASKS
     await setup_entry(hass, make_entry())
     await hass.data[LOVELACE_DATA].dashboards[URL_PATH].async_save(mine)
+    await hass.async_block_till_done()
     for _ in range(3):
+        assert not _can_press(hass)
+        await _press(hass)
+        assert await _saved(hass) == mine
+        # and if cards were put on it at the same moment
         with pytest.raises(ServiceValidationError) as refused:
-            await _press(hass)
+            await async_create_dashboard(hass, URL_PATH)
         assert refused.value.translation_key == "dashboard_in_use"
         assert await _saved(hass) == mine
+
+
+async def test_the_button_can_be_pressed_only_while_there_is_nothing_to_lose(
+    hass: HomeAssistant, hass_ws_client: Any, panel: MagicMock, releases: MagicMock
+) -> None:
+    """A press acts at once, and Home Assistant has no question to ask before it."""
+    panel.get_settings.return_value = ASKS
+    hass.states.async_set("light.kitchen", "off")
+    entry = make_entry()
+    await setup_entry(hass, entry)
+    client = await hass_ws_client(hass)
+    mine = {"views": [{"cards": [CARD]}]}
+    for _ in range(3):
+        assert not _can_press(hass)  # it has the cards it was made with
+        await hass.data[LOVELACE_DATA].dashboards[URL_PATH].async_save({"views": []})
+        await hass.async_block_till_done()
+        assert _can_press(hass)
+        await hass.data[LOVELACE_DATA].dashboards[URL_PATH].async_save(mine)
+        await hass.async_block_till_done()
+        assert not _can_press(hass)
+        await client.send_json_auto_id(
+            {"type": "lovelace/dashboards/delete", "dashboard_id": "panel_layout"}
+        )
+        assert (await client.receive_json())["success"]
+        await hass.async_block_till_done()
+        assert _can_press(hass)
+        await _press(hass)
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not _can_press(hass)
 
 
 @pytest.mark.parametrize("other", ["", "my-own"])
