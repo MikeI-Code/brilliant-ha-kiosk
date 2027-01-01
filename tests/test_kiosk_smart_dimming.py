@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -16,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.test_kiosk_display_service import _function
 
 KIOSK = Path(__file__).resolve().parent.parent / "kiosk"
 
@@ -30,15 +34,14 @@ def _light(state: str, **attributes: Any) -> dict[str, Any]:
     return {"state": state, "attributes": attributes}
 
 
-def _dimmed(
+def _ambient(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     states: dict[str, dict[str, Any] | Exception],
     settings: str = "",
     overrides: str = "",
-) -> list[str]:
-    """What the script prints: the level of a lit screen, that of the photos, and how bright it is."""
+) -> Any:
+    """The script, with its files in ``tmp_path`` and ``states`` as Home Assistant's answers."""
     spec = importlib.util.spec_from_file_location(
         "ambient_under_test", KIOSK / "ha-kiosk-ambient.py"
     )
@@ -75,7 +78,19 @@ def _dimmed(
         return BytesIO(json.dumps(answer).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    ambient.main()
+    return ambient
+
+
+def _dimmed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    states: dict[str, dict[str, Any] | Exception],
+    settings: str = "",
+    overrides: str = "",
+) -> list[str]:
+    """What the script prints: the level of a lit screen, that of the photos, and how bright it is."""
+    _ambient(monkeypatch, tmp_path, states, settings, overrides).main()
     return capsys.readouterr().out.split()
 
 
@@ -162,6 +177,133 @@ def test_with_nothing_to_go_by_the_fixed_levels_stay(
     with pytest.raises((OSError, ValueError)):
         _dimmed(monkeypatch, capsys, tmp_path, states, settings)
     assert capsys.readouterr().out == ""
+
+
+# ---------- one program that stays (--every) ----------
+class _Enough(Exception):
+    """Ends a loop that would never end."""
+
+
+def test_one_program_gives_a_reading_every_time_and_takes_changed_settings(
+    monkeypatch: Any, capsys: Any, tmp_path: Path
+) -> None:
+    states: dict[str, Any] = {"sun.sun": _sun(40)}
+    ambient = _ambient(monkeypatch, tmp_path, states)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 1:
+            states["sun.sun"] = _sun(3)
+        elif len(waits) == 2:  # set in Home Assistant meanwhile
+            (tmp_path / "overrides.env").write_text('DAY_LEVEL="9"\n')
+        else:
+            raise _Enough
+
+    with pytest.raises(_Enough):
+        ambient.every(60, sleep)
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[:2] for line in lines] == [["15", "11"], ["10", "8"], ["7", "8"]]
+    assert waits == [60, 60, 60]
+
+
+def test_a_reading_that_fails_gives_no_line_and_the_next_one_comes(
+    monkeypatch: Any, capsys: Any, tmp_path: Path
+) -> None:
+    states: dict[str, Any] = {"sun.sun": TimeoutError("timed out")}
+    ambient = _ambient(monkeypatch, tmp_path, states)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        states["sun.sun"] = _sun(40)
+        if len(waits) == 2:
+            raise _Enough
+
+    with pytest.raises(_Enough):
+        ambient.every(5, sleep)
+    said = capsys.readouterr()
+    assert [line.split()[0] for line in said.out.splitlines()] == ["15"]
+    assert said.err == "ambient: timed out\n"
+
+
+def test_it_ends_quietly_when_nobody_reads_any_more(monkeypatch: Any, tmp_path: Path) -> None:
+    """The display service was stopped: the pipe is closed, and the next line cannot be written."""
+    ambient = _ambient(monkeypatch, tmp_path, {"sun.sun": _sun(40)})
+
+    class Closed:
+        def __init__(self) -> None:
+            self.file = (tmp_path / "pipe").open("w")
+
+        def write(self, text: str) -> int:
+            return len(text)
+
+        def flush(self) -> None:
+            raise BrokenPipeError
+
+        def fileno(self) -> int:
+            return self.file.fileno()
+
+    closed = Closed()
+    monkeypatch.setattr(sys, "stdout", closed)
+    ambient.every(60, lambda seconds: pytest.fail("it went on"))
+    assert os.fstat(closed.fileno()).st_rdev == os.stat(os.devnull).st_rdev
+    closed.file.close()
+
+
+def test_the_command_line(monkeypatch: Any, capsys: Any, tmp_path: Path) -> None:
+    states: dict[str, Any] = {"sun.sun": _sun(40)}
+    ambient = _ambient(monkeypatch, tmp_path, states)
+    assert ambient.run([]) == 0
+    assert capsys.readouterr().out.split()[:2] == ["15", "11"]
+    asked: list[float] = []
+    monkeypatch.setattr(ambient, "every", asked.append)
+    assert [ambient.run(["--every", seconds]) for seconds in ("60", "2.5", "0", "-3")] == [0] * 4
+    assert asked == [60, 2.5, 1, 1]  # never without a pause
+    assert capsys.readouterr().out == ""
+    for wrong in (["--every"], ["--every", "soon"]):
+        assert ambient.run(wrong) == 2
+        assert "needs a number of seconds" in capsys.readouterr().err
+    assert asked == [60, 2.5, 1, 1]
+    states["sun.sun"] = TimeoutError("timed out")
+    assert ambient.run([]) == 1  # and ha-kiosk-display.sh keeps the levels of the settings
+    said = capsys.readouterr()
+    assert (said.out, said.err) == ("", "ambient: timed out\n")
+
+
+def test_the_display_service_starts_one_program_and_takes_each_of_its_lines(tmp_path: Path) -> None:
+    """Before, it started a new Python for every reading: about 3 % of a core on an i.MX6 panel."""
+    (tmp_path / "state").write_text("photos\n")
+    (tmp_path / "brightness").write_text("15\n")
+    script = f"""
+BL='{tmp_path}'; STATE_DIR='{tmp_path}'; AMBIENT_SECS=45
+raw_level() {{ echo "$1"; }}
+python3() {{
+    echo "$*" >> '{tmp_path}/started'
+    echo '15 11 1.00 sun=40.0 room=0.00'; echo '15 11 1.00 sun=39.0 room=0.00'
+    echo '9 7 0.40 sensor.lux=30lx (and more)'
+}}
+sleep() {{ echo "sleep $1" >> '{tmp_path}/started'; [ "$(wc -l < '{tmp_path}/started')" -lt 4 ] || exit 0; }}
+{_function("ambient_loop")}
+ambient_loop
+"""
+    done = subprocess.run(  # noqa: S603
+        ["/bin/sh", "-c", script], capture_output=True, text=True, check=False, timeout=30
+    )
+    assert done.stderr == ""
+    assert (tmp_path / "started").read_text().splitlines() == [
+        "/etc/ha-kiosk/ha-kiosk-ambient.py --every 45",
+        "sleep 45",  # it ended, which it should not: started again after a while
+        "/etc/ha-kiosk/ha-kiosk-ambient.py --every 45",
+        "sleep 45",
+    ]
+    once = [
+        "display: smart dim -> awake 15, screensaver 11 (1.00 sun=40.0 room=0.00)",
+        "display: smart dim -> awake 9, screensaver 7 (0.40 sensor.lux=30lx (and more))",
+    ]
+    assert done.stdout.splitlines() == once + once
+    assert (tmp_path / "levels").read_text() == "9 7\n"
+    assert (tmp_path / "brightness").read_text() == "7\n"  # the photos' level, as they are showing
 
 
 # ---------- the swap file ----------

@@ -5,6 +5,7 @@ import "."
 
 Flickable {
     id: page
+    readonly property real scrolled: Theme.step(contentY, height)     // for Theme.inView
     property var speakers: []            // [{entity, name}]
     property int sel: 0
     // Open on this room's speaker (ROOM_SPEAKERS), not the first in the list; back to it when the
@@ -105,6 +106,15 @@ Flickable {
     property int browseGen: 0
     property bool favStale: true
     function wantFavorites() { favStale = true; if (visible) loadFavorites(); }
+    // The favorites that have come are put on the page once the pages stand still: making their cards
+    // takes the i.MX6 some tenths of a second, in which a swipe would not move.
+    property var favWaiting: null
+    function showFavorites(list) {
+        if (Panel.sliding) { favWaiting = list; return; }
+        favWaiting = null;
+        favorites = list;
+    }
+    Connections { target: Panel; function onSlidingChanged() { if (!Panel.sliding && page.favWaiting) page.showFavorites(page.favWaiting); } }
     onVisibleChanged: if (visible && favStale) loadFavorites()
     function loadFavorites() {
         if (!entity || !Ha.connected) return;
@@ -121,8 +131,9 @@ Flickable {
                 if (stale()) return;
                 var out = groups.filter(function (g) { return g && g.items.length; });
                 if (loose.length) out.unshift({ title: looseTitle, items: loose.slice(0, 30) });
-                page.favorites = out; page.favLoading = false;
+                page.favLoading = false;
                 page.favError = out.length ? "" : emptyMsg;
+                page.showFavorites(out);
             }
             if (folders.length === 0) { done(); return; }
             var left = folders.length;
@@ -185,7 +196,7 @@ Flickable {
         }
     }
 
-    onEntityChanged: { refresh(); favorites = []; wantFavorites(); }
+    onEntityChanged: { refresh(); favWaiting = null; favorites = []; wantFavorites(); }
     Connections {
         target: Ha
         function onCallFailed(id) { if (id >= 0 && id === page.playCall) page.playingId = ""; }
@@ -253,12 +264,7 @@ Flickable {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width, 220 * Theme.u); height: width; radius: 14 * Theme.u
                     color: Theme.track; clip: true
-                    Image {
-                        anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop
-                        source: page.pic(page.a.entity_picture)
-                        sourceSize.width: width; sourceSize.height: height
-                        visible: status === Image.Ready
-                    }
+                    Picture { anchors.fill: parent; keep: true; from: page.pic(page.a.entity_picture) }
                     Icon { anchors.centerIn: parent; size: 72; name: "music"; visible: !page.a.entity_picture }
                 }
                 Column {
@@ -402,27 +408,54 @@ Flickable {
         Repeater {
             model: page.favorites
             Column {
+              id: group
               width: body.width; spacing: 8 * Theme.u
+              // Its favorites know where they are on the page once this group has its place in the
+              // page and they have theirs in it. Until then all of them are at the top.
+              property bool placed: false
+              Connections { target: body; function onPositioningComplete() { group.placed = true; } }
               Label { size: 13; color: Theme.textDim; font.weight: Font.DemiBold; text: modelData.title.toUpperCase() }
               Flow {
+                id: grid
                 width: parent.width; spacing: 8 * Theme.u
+                property bool placed: false
+                onPositioningComplete: placed = true
                 Repeater {
                 model: modelData.items
                 Rectangle {
+                    id: fav
                     width: (parent.width - 16 * Theme.u) / 3; height: width + 34 * Theme.u; radius: 12 * Theme.u
                     readonly property bool picked: page.playingId !== "" && modelData.media_content_id === page.playingId
                     color: fm.pressed ? Theme.cardPressed : (picked ? Theme.onTint : Theme.card)
-                    border.color: picked ? Theme.amber : Theme.border; border.width: picked ? 2 * Theme.u : 1; clip: true
-                    Rectangle {
-                        id: thumb; x: 6 * Theme.u; y: 6 * Theme.u; width: parent.width - 12 * Theme.u; height: width
-                        radius: 8 * Theme.u; color: Theme.track; clip: true
-                        Image { anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop
-                                source: page.pic(modelData.thumbnail); sourceSize.width: width; sourceSize.height: height
-                                visible: status === Image.Ready }
-                        Icon { anchors.centerIn: parent; size: 30; name: modelData.can_play ? "star" : "folder"; visible: !modelData.thumbnail }
+                    border.color: picked ? Theme.amber : Theme.border; border.width: picked ? 2 * Theme.u : 1
+                    // Every favorite is a card, a thumbnail, a picture and a title. Qt made and drew
+                    // all of that for a hundred of them at once, also for what is far below the window:
+                    // a second or two in which nothing moved on an i.MX6, a hundred pictures fetched,
+                    // and half a second for every picture of this page. So a favorite is only its card
+                    // (the cards are one drawing command together) until it first comes near the
+                    // window with the pages standing still; then the rest is made and its picture
+                    // fetched. Out of sight again, only the card is drawn. None is a clip of its own.
+                    readonly property real fromTop: y + grid.y + group.y + body.y
+                    readonly property bool near: grid.placed && group.placed
+                        && Theme.inView(fromTop, height, page.scrolled, page.height)
+                    property bool made: false
+                    readonly property bool makeNow: near && !Panel.sliding
+                    onMakeNowChanged: if (makeNow) made = true
+                    Loader {
+                        anchors.fill: parent
+                        active: fav.made
+                        visible: fav.near
+                        sourceComponent: Item {
+                            Rectangle {
+                                id: thumb; x: 6 * Theme.u; y: 6 * Theme.u; width: parent.width - 12 * Theme.u; height: width
+                                radius: 8 * Theme.u; color: Theme.track; clip: true
+                                Picture { anchors.fill: parent; keep: true; from: page.pic(modelData.thumbnail) }
+                                Icon { anchors.centerIn: parent; size: 30; name: modelData.can_play ? "star" : "folder"; visible: !modelData.thumbnail }
+                            }
+                            Label { anchors { top: thumb.bottom; topMargin: 6 * Theme.u; left: parent.left; right: parent.right; margins: 6 * Theme.u }
+                                    size: 11; text: modelData.title; horizontalAlignment: Text.AlignHCenter }
+                        }
                     }
-                    Label { anchors { top: thumb.bottom; topMargin: 6 * Theme.u; left: parent.left; right: parent.right; margins: 6 * Theme.u }
-                            size: 11; text: modelData.title; horizontalAlignment: Text.AlignHCenter }
                     MouseArea { id: fm; anchors.fill: parent; onClicked: if (!Panel.multi) page.play(modelData) }
                 }
                 }

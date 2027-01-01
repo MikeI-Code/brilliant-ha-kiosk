@@ -285,6 +285,7 @@ Rectangle {
         if (img.status === Image.Ready && img !== (frontIsA ? imgA : imgB)) frontIsA = (img === imgA);
     }
     function open(cam, t, sub, wake) {
+        Panel.cancelPin();                           // it was for a lock of the view before
         if (active) closedAt[camera] = Date.now();
         camera = cam || ""; title = t; subtitle = sub;
         console.log("doorbell: showing " + cam + " (" + t + ", " + sub + ")");
@@ -304,6 +305,7 @@ Rectangle {
         }
     }
     function close() {
+        Panel.cancelPin();
         if (active) closedAt[camera] = Date.now();
         active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
         stopVideo(); live = "";
@@ -360,10 +362,13 @@ Rectangle {
         };
         x.open("GET", "http://127.0.0.1:8765/ring"); x.send();
     }
-    Timer { interval: 1500; repeat: true; running: true; triggeredOnStart: true; onTriggered: db.pollRing() }
+    // The bridge says when its answer has changed (Panel.kindChanged). Only without that: every 1.5 s.
+    Timer { interval: 1500; repeat: true; running: !Panel.told.security; triggeredOnStart: true; onTriggered: db.pollRing() }
+    Connections { target: Panel; function onKindChanged(kind) { if (kind === "security") db.pollRing(); } }
 
     Connections {
         target: Panel
+        function onPinUsed() { if (db.active) closeTimer.restart(); }
         function onShowCamera(entity, t) { db.open(entity, t || db.niceName(entity), "Camera", false); }
     }
 

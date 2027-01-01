@@ -160,14 +160,63 @@ Window {
         interactive: win.displayState !== "asleep" && win.displayState !== "photos" && !Panel.multi
         model: win.allPages
         onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== win.current) win.current = currentIndex
-        delegate: Loader {
+        onMovingChanged: Panel.sliding = moving
+        // The pages count as moving until the finger is lifted and the slide has settled. Within that
+        // they can stop: a finger that rests halfway, or the end of the slide. `paused` is true from
+        // 0.1 s after the last step of more than a few pixels until the next one.
+        property bool paused: false
+        property real pausedAt: 0
+        onContentXChanged: {
+            if (Math.abs(contentX - pausedAt) < 3 * Theme.u) return;    // a resting finger trembles
+            pausedAt = contentX;
+            paused = false;
+            pause.restart();
+        }
+        Timer { id: pause; interval: 100; onTriggered: pages.paused = pages.moving }
+        // What is seen of a page is a picture of it. While the page stands still on the screen, the
+        // picture follows it. While the pages are swiped, the pictures stay as they are and only they
+        // are moved: the graphics driver of the i.MX6 panels takes about half a millisecond for every
+        // drawing command, a page is 30 to 400 of them, and drawing two pages for every step of a
+        // swipe gave 7 pictures a second, or one, with the favorites of the Music page.
+        // So a page that is swiped in shows as it was when it last stood on the screen, until the
+        // pages pause or the swipe is over: each pause takes the pictures once more. (Qt cannot keep
+        // the picture of a page that is not visible up to date: what changes there does not reach
+        // it.) Only a page that has never stood there is drawn while it comes in.
+        delegate: Item {
+            id: slot
             width: pages.width; height: pages.height
-            // Draw only pages that are (partly) on screen; off-screen pages stay loaded but cost nothing.
-            visible: x + width > pages.contentX && x < pages.contentX + pages.width
-            asynchronous: index !== 0
-            sourceComponent: modelData.type === "security" ? securityPage : modelData.type === "capture" ? capturePage
-                : (modelData.type === "music" || modelData.type === "sonos") ? musicPage : gridPage
-            property var spec: modelData
+            readonly property bool onScreen: x + width > pages.contentX && x < pages.contentX + pages.width
+            readonly property Item item: loader.item        // the page itself (tapTab)
+            property bool pictured: false                   // it has stood on the screen, complete
+            // While the page itself scrolls, it is drawn as it is, not through its picture: every step
+            // of a scroll changes the picture, and drawing first the picture and then the screen is
+            // two passes for each step.
+            readonly property bool scrolling: loader.item !== null && loader.item.moving === true
+            Timer { interval: 400; onTriggered: slot.pictured = true
+                    running: slot.onScreen && !pages.moving && loader.status === Loader.Ready && !slot.pictured }
+            Loader {
+                id: loader
+                anchors.fill: parent
+                // A page that is off screen stays loaded, but counts as not visible: its camera
+                // pictures and timers rest.
+                visible: slot.onScreen
+                asynchronous: index !== 0
+                sourceComponent: modelData.type === "security" ? securityPage : modelData.type === "capture" ? capturePage
+                    : (modelData.type === "music" || modelData.type === "sonos") ? musicPage : gridPage
+                property var spec: modelData
+            }
+            Connections {
+                target: pages
+                function onPausedChanged() { if (pages.paused && slot.onScreen) picture.scheduleUpdate(); }
+            }
+            ShaderEffectSource {
+                id: picture
+                anchors.fill: parent
+                sourceItem: loader
+                hideSource: !slot.scrolling
+                visible: slot.onScreen && !slot.scrolling
+                live: slot.onScreen && !(pages.moving && slot.pictured)
+            }
         }
         Component { id: gridPage
             Page { spec: parent.spec; weatherEntity: win.layout.weather || ""; insideEntity: win.layout.insideTemp || "" } }
@@ -190,22 +239,31 @@ Window {
     readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
-    Timer { interval: 5000; running: !pages.moving; repeat: true; triggeredOnStart: true
-        onTriggered: {
-            win.readHidden();
-            var re = /^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m, v = 1;
-            var m = re.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || re.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
-            if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
-            if (Theme.textScale !== v) Theme.textScale = v;
-            var t = /^\s*TAB_LABELS\s*=\s*"?(auto|on|off)/m;
-            var tm = t.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || t.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
-            var tl = tm ? tm[1] : "auto";
-            if (win.tabLabelsMode !== tl) win.tabLabelsMode = tl;
-            var c = /^\s*CLOCK_WEIGHT\s*=\s*"?(light|normal|demibold|bold)/m;
-            var cm = c.exec(Ha.readFile("/var/lib/ha-kiosk/overrides.env")) || c.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
-            var cw = { normal: Font.Normal, demibold: Font.DemiBold, bold: Font.Bold }[cm ? cm[1] : ""] || Font.Light;
-            if (Theme.clockWeight !== cw) Theme.clockWeight = cw;
-        } }
+    // Read at the start, and when the bridge says that a settings file was written (Panel.kindChanged).
+    // Only without that: every 5 s.
+    Timer { interval: 5000; running: !pages.moving && !Panel.told.settings; repeat: true; triggeredOnStart: true
+            onTriggered: win.readSettings() }
+    Connections {
+        target: Panel
+        function onKindChanged(kind) {
+            if (kind === "settings") win.readSettings();
+            else if (kind === "display") win.readDisplay(true);
+        }
+    }
+    function readSettings() {
+        win.readHidden();
+        var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
+        function setting(re) { return re.exec(over) || re.exec(env); }
+        var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
+        if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
+        if (Theme.textScale !== v) Theme.textScale = v;
+        var tm = setting(/^\s*TAB_LABELS\s*=\s*"?(auto|on|off)/m);
+        var tl = tm ? tm[1] : "auto";
+        if (win.tabLabelsMode !== tl) win.tabLabelsMode = tl;
+        var cm = setting(/^\s*CLOCK_WEIGHT\s*=\s*"?(light|normal|demibold|bold)/m);
+        var cw = { normal: Font.Normal, demibold: Font.DemiBold, bold: Font.Bold }[cm ? cm[1] : ""] || Font.Light;
+        if (Theme.clockWeight !== cw) Theme.clockWeight = cw;
+    }
     Rectangle {
         anchors { bottom: tabs.top; horizontalCenter: parent.horizontalCenter; bottomMargin: 10 * Theme.u }
         z: 70
@@ -306,20 +364,34 @@ Window {
 
     // Swallow touches only while the screen is dark or showing photos (the waking tap shouldn't
     // press anything there). When merely dimmed the UI is visible, so a tap works straight away.
-    Timer {
-        interval: 300; running: !pages.moving; repeat: true   // no file reads mid-swipe
-        property int tick: 0
-        property string lastPage: ""
-        onTriggered: {
-            var s = Ha.readFile("/run/ha-kiosk-display/state").trim();
-            if (s !== "" && s !== win.displayState) win.displayState = s;
-            // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (checked ~every 2 s,
-            // and only acted on when it changes, so it can't keep pulling a swipe back).
-            if (++tick % 7) return;
-            var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
-            if (p !== lastPage) { lastPage = p; if (p !== "" && !isNaN(p)) win.current = parseInt(p); }
+    // The display's state is read when the bridge says that the display service wrote it
+    // (Panel.kindChanged). Only without that: every 300 ms, as it always was.
+    property string lastPage: ""
+    function readDisplay(page) {
+        var s = Ha.readFile("/run/ha-kiosk-display/state").trim();
+        if (s !== "" && s !== win.displayState) {
+            if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
+            win.displayState = s;
         }
+        // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (only acted on
+        // when it changes, so it can't keep pulling a swipe back).
+        if (!page) return;
+        var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
+        if (p !== lastPage) { lastPage = p; if (p !== "" && !isNaN(p)) win.current = parseInt(p); }
     }
+    // A touch on a dark screen wakes it. In case the notification of the new state is missed, the
+    // state is also polled for the next three seconds (wakeLook), so the UI never stays blocked behind
+    // a lit screen.
+    Timer {
+        interval: 300; repeat: true                                 // no file reads mid-swipe
+        running: !pages.moving && (!Panel.told.display || wakeLook.running)
+        property int tick: 0
+        onTriggered: win.readDisplay(++tick % 7 === 0)             // the page about every 2 s
+    }
+    Timer { id: wakeLook; interval: 3000 }
+    // The second tap of a double tap on a dark screen comes when the screen is already lit. It must
+    // not press anything either, so touches are ignored for a moment after a touch woke the screen.
+    Timer { id: justWoken; interval: 400 }
     // Multi-touch gestures (see Panel.qml for the settings). Five passive PointHandlers each follow
     // one finger without taking the touch away from the tiles underneath; while 2+ fingers are down,
     // Panel.multi is set so tiles/bars/scrolling ignore the touch.
@@ -447,6 +519,8 @@ Window {
     Doorbell { anchors.fill: parent; z: 120 }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
+    // The PIN for unlocking, over the camera pop-up too.
+    PinPad { anchors.fill: parent; z: 121 }
 
     // Physical slider strips: names and levels while one is touched (also over the photos).
     StripOverlay { anchors.centerIn: parent; z: 118; opacity: win.displayState === "asleep" ? 0 : 1 }
@@ -459,10 +533,11 @@ Window {
         weatherEntity: win.layout.weather || ""
     }
     Item {
+        id: shut
         anchors.fill: parent; z: 100
-        visible: win.displayState === "asleep" || win.displayState === "photos"
+        visible: win.displayState === "asleep" || win.displayState === "photos" || justWoken.running
         MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }
     }
     // After waking from night/dim, go back to Home.
     onCurrentChanged: {

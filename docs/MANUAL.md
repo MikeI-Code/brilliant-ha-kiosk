@@ -267,6 +267,9 @@ so they have no effect with the kiosk installed.
 | Backlight, Room light level | Current backlight (0–15) and the smart-dimming room light estimate (%) |
 | **Screensaver, Night mode, Motion wake, Motion ends screensaver, Smart dimming** | Switches that change the panel's behavior at runtime |
 | Prioritize Wi-Fi during live video | Switch, only on i350 panels, off by default: `CAMERA_WIFI_FIRST` (section 7) |
+| Reduce Bluetooth scanning | Switch, only on i.MX6 panels, off by default: `BLUETOOTH_SCAN_LESS` (section 7) |
+| Brilliant locks | Switch, on by default: `BRILLIANT_LOCKS` (section 7) |
+| Load poll interval | Number, 1 to 60 seconds, 10 by default: `LOAD_POLL_SECS` (section 7) |
 | Day brightness | Awake backlight level (1–15) |
 | Night start, Night end | `SLEEP_START` / `SLEEP_END`: this panel's night hours, typed as `HH:MM` (24-hour, such as `21:00` and `06:30`); anything else is refused and the old time stays (section 6) |
 | **Photo folder** | `HA_PHOTO_FOLDER`: the folder of Home Assistant's media library (Media, My media) this panel's screensaver photos come from, such as `Kitchen`, or empty for all of it. So each panel can have photos of its own. Fetched right after a change, without a restart. A folder outside the one in `kiosk.env` needs a permission (see *Permissions* below) |
@@ -278,11 +281,12 @@ so they have no effect with the kiosk installed.
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo**, **Screensaver weather** | `PHOTO_SECS` (5–3600 s) and `SCREENSAVER_WEATHER`. Nothing is restarted: they apply the next time the screensaver starts |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
-| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only, and turning it on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
-| **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service |
-| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service |
+| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
+| **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
+| **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
+| **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
 | **Last settings change** | Diagnostic: `applied`, `unchanged`, or `refused` for the last change made with one of the settings entities above (from **Screensaver** down), with the entity and the reason as attributes (`not_a_number`, `not_an_option`, `not_a_time`, `not_a_load_of_this_panel`, `not_a_switchable_load`, `locked_by_allow_mic`, `not_allowed_on_this_panel`, `microphone_locked_and_camera_off`, `not_written` when the panel could not save it, …). `applied` with the reason `restart_failed` means the value was stored but the service could not be restarted (`journalctl -u` that service on the panel says why) |
 | **Wake screen** | Button: wakes the display as if touched |
 | **Gesture** | Event entity: every multi-finger gesture (`2_tap`, `3_tap`, `2_swipe_left`, …), for automations |
@@ -302,7 +306,9 @@ What each of them restarts is in the table; those that say nothing about it (the
 from **Screensaver** to **Smart dimming**, **Day brightness**, the night hours, **Text size**,
 and **Tab names**) restart the display service. Restarting the display service wakes the screen;
 restarting the UI takes a few seconds and restarts the bridge, the display service, and the slider
-service with it, so the panel's entities are unavailable for a moment. A value the panel cannot
+service with it, so the panel's entities are unavailable for a moment. Changes that come within a few seconds of each other are
+collected: the first restarts its service at once, and the others restart it once together, about
+three seconds later. Turning something off never waits. A value the panel cannot
 use (a text that is not a light or one of its loads, a number that is not a number, a night
 hour that is not `HH:MM`, anything but `ON` or `OFF` for a switch) is refused and the old one
 stays, and **Last settings change** says so; a number outside its range is set to the nearest
@@ -318,21 +324,61 @@ than that: the panel's own `kiosk.env` has to allow them first.
 
 | In `kiosk.env` | Lets Home Assistant |
 |---|---|
+| `ALLOW_MIC=1` | turn on **Voice satellite**, **Intercom microphone**, and **Capture** |
 | `ALLOW_CAMERA=1` | turn on **Capture camera** |
 | `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
+| `ALLOW_FIRMWARE_BLOCK=1` | block Brilliant's firmware updates |
 
-The way back never needs one: the camera off, or a folder inside the one in `kiosk.env`. Neither
-does what `kiosk.env` turns on itself. Without the permission a change is refused
+The way back never needs one: the microphone or the camera off, a folder inside the one in
+`kiosk.env`, or updates allowed again. Neither does what `kiosk.env` turns on itself: a panel with `KIOSK_VOICE=1` there keeps
+its voice satellite, and the switch works both ways. With the microphone locked (`ALLOW_MIC=0`),
+**Capture** can only record with the camera, so there it takes `ALLOW_CAMERA=1` instead.
+
+The permission counts for what a change turns on, not only for the one switch. If `kiosk.env` has
+`INTERCOM_MIC=1` but leaves the intercom off, turning **Intercom** on would turn the microphone on
+with it, so it needs `ALLOW_MIC=1`. In the same way, **Capture** needs `ALLOW_CAMERA=1` as well
+where `kiosk.env` has `CAPTURE_VIDEO=1`. Without the permission, turn **Intercom microphone** or
+**Capture camera** off first: then the intercom only receives, and Capture records sound only.
+These five switches also ignore a command that the broker kept (a retained one), so an old "on"
+cannot come back by itself after you turned something off. An i350 panel has no **Capture camera**
+switch, because Capture cannot use the camera there yet.
+
+Without the permission a change is refused
 (`not_allowed_on_this_panel`), and one that is already in `overrides.env` is dropped at the next
 start. To give one, add the line to `.private/kiosk.env` (all panels) or
 `.private/<panel>.kiosk.env`, and run `scripts/install.sh`. To take it away, remove the line the
-same way.
+same way. A firmware update block that is on then stays on until you choose **allowed**, so that a
+lost line does not start updates unnoticed.
 
 A switch with a privacy lock shows off while the lock is set, whatever the settings file says:
 **Voice satellite** and **Intercom microphone** with `ALLOW_MIC=0`, and **Capture camera** with
 `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with (the microphone
 locked and the camera off). The switch's attributes `stored` and `blocked_by` say what is kept
 for later, and why.
+
+**Smart Dimmers and Smart Plugs.** These Brilliant devices have no Wi-Fi. They talk to the
+panels over Bluetooth mesh, and a panel passes Home Assistant's commands on to them. They belong
+to the home and not to one panel, so they get a device of their own in Home Assistant, **Brilliant
+Smart Switches**:
+
+| Entity | What it does |
+|---|---|
+| **Add \<name\>** | One switch for each device the panels find, off at first. Turn it on to add that device to Home Assistant, and off to take it out again. Finding only reads Brilliant's own list: nothing is sent to the device |
+| **\<name\>** (light) | A Smart Dimmer you added: on/off and brightness |
+| **\<name\>** (switch) | A Smart Plug you added, as an outlet. Not yet tried on a real Smart Plug |
+
+- A device has to be set up in the Brilliant app first. The name is the one it has there.
+- One panel serves all of them. The panels settle among themselves which one, and another takes
+  over within about 20 seconds when it goes offline. Nothing has to be set up for this.
+- Your choices are kept on the MQTT broker for the whole home, and each panel keeps a copy.
+- Without Home Assistant: publish `ON` or `OFF` to `<MQTT_BASE>/mesh/<id>/added/set`. The retained
+  `<MQTT_BASE>/mesh/<id>/added` topics show what was found.
+- A device you remove in the Brilliant app leaves Home Assistant after about 30 seconds.
+- `MESH_LIGHTS=off` in a panel's `kiosk.env` keeps that panel out of it, for example one that is
+  too far from the devices. With `KIOSK_MQTT=kiosk`, a panel takes no part: brilliant-mqtt
+  publishes these devices itself.
+- When you remove the kiosk from your last panel, delete the **Brilliant Smart Switches** device in
+  Home Assistant. That also clears what the broker kept for it.
 
 The kiosk also publishes two retained topics for other software: `<MQTT_BASE>/<node>/kiosk_state`
 (`active`; `ha-kiosk-setup` leaves `disabled`, `not_installed` or `failed` there when the kiosk
@@ -664,6 +710,17 @@ at the time of writing; this is one of the reasons the project builds on Brillia
   name, for example `CAMERA_LOCKS=camera.gate=lock.gate+lock.package_box`. One tap locks, two taps
   unlock. They show on every full-screen view of that camera, only with `SECURITY_ACCESS=control`.
   `SECURITY_DEVICES` doesn't apply to them, and a lock that needs a code can't be used here.
+* **A PIN for unlocking:** with `UNLOCK_SECRET_PIN` set (4 to 8 digits), the panel asks for it before it
+  unlocks any lock: on the pop-up, the Security tab and the dashboard, and from a gesture. It takes the
+  place of the second tap. After three wrong PINs in a row, unlocking pauses for 5 minutes, and after that
+  each further wrong one starts a new pause. Locking never needs it. It is off by default, and each panel
+  has its own setting. It guards the panel's screen only: Home Assistant and its apps don't ask for it.
+  It doesn't cover scripts, scenes and automations that unlock something, garage doors and gates that are
+  covers in Home Assistant, or `KIOSK_MODE=web`. The PIN is stored in the panel's settings, which only
+  root can read, and is left out of logs, diagnostics and bug reports.
+  The PIN is checked on the panel itself and never sent to Home Assistant. The unlock command is, together
+  with the panel's sign-in, and with an `http://` address that connection is **not encrypted**. MQTT isn't
+  either. Keep the panels and Home Assistant on a network you trust.
 * **Open a camera from a sensor:** `CAMERA_POPUP=binary_sensor.gate_person=camera.gate` opens the
   camera when the sensor turns on, and wakes the screen, also at night. It never replaces a view that is
   already open. After the view closes, sensors don't open that camera again for `CAMERA_POPUP_PAUSE`
@@ -1115,7 +1172,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `HA_URL` | — | Home Assistant on the LAN, e.g. `http://192.168.1.10:8123` (web mode loads the full URL) |
+| `HA_URL` | — | Home Assistant on the LAN, e.g. `http://192.168.1.10:8123` (web mode loads the full URL). With `http` the connection is not encrypted. An `https` address is accepted, but not tested yet |
 | `LAYOUT_DASHBOARD` | `panel-layout` | HA dashboard to build the screens from. Empty = use `layout.json`. |
 | `KIOSK_MODE` | `native` | `native` (this UI) or `web` (HA's own dashboard in a browser; works, but slow on this CPU) |
 | `HA_ZOOM` | `2.0` | Web mode only: page zoom |
@@ -1130,9 +1187,11 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |
 | `SECURITY_ACCESS` | `control` | `control`, `view` (status only) or `off` (no Security tab, alarm, locks or doorbell pop-up) on this panel. See 2.13 |
 | `SECURITY_DEVICES` | — (all) | Comma-separated device names this panel may see and control (case-insensitive); `alarm` includes the Ring Alarm |
+| `UNLOCK_SECRET_PIN` | — (off) | A PIN of 4 to 8 digits that the panel asks for before it unlocks any lock. See the Security tab section |
 | `PANEL_GROUP` | — | Group (unit) this panel belongs to; adds `.private/<group>.group.env` as a settings layer and limits the intercom to the group. Set it in `.private/<panel>.kiosk.env` |
 | `ALLOW_MIC` / `ALLOW_CAMERA` | `1` / `1` | `0` locks this project's microphone / camera features. Anything else that is not a plain yes (`1`, `on`, `true`, `yes`) locks too. A `0` in any settings layer wins |
-| `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_CAMERA=1`, written out, is also what lets Home Assistant turn on **Capture camera** |
+| `ALLOW_ANY_PHOTO_FOLDER` | (unset) | `1` lets Home Assistant choose a photo folder outside `HA_PHOTO_FOLDER` (the **Photo folder** entity, section 2.7). `ALLOW_MIC=1` and `ALLOW_CAMERA=1`, written out, are also what lets Home Assistant turn on **Voice satellite**, **Intercom microphone**, and **Capture**, and **Capture camera** |
+| `ALLOW_FIRMWARE_BLOCK` | (unset) | `1` lets Home Assistant block Brilliant's firmware updates (the **Firmware updates** entity, section 2.7) |
 | `DOORBELL` / `DOORBELL_SECS` / `DOORBELL_MOTION` | `1` / `45` / `0` | Doorbell pop-up on/off, how long it stays, and whether camera motion also pops up |
 | `DOORBELL_CAMERAS` | — (matched by name) | Explicit doorbell-to-camera pairs, `event.x=camera.y,...` |
 | `DOORBELL_LOCKS` | — (matched by name) | Doorbell-to-lock pairs for the pop-up's lock button, `Doorbell name=Lock name,...` |
@@ -1140,6 +1199,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `CAMERA_POPUP` | — | Sensors that open a camera when they turn on, `binary_sensor.x=camera.y,...` |
 | `CAMERA_POPUP_PAUSE` | `120` | Seconds after a camera's view closed in which its sensors don't open it again |
 | `CAMERA_LIVE` | — | H.264 RTSP streams for live video, `camera.x=rtsp://host:port/path,...`. Write spaces, quotes, `!` and brackets in an address %-encoded. CuboAI cameras with the H.264 transcode on are found automatically |
+| `BLUETOOTH_SCAN_LESS` | `0` | i.MX6 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half, always. Brilliant's software has every Bluetooth packet in range reported, and handling them takes a good tenth of one of the panel's two processor cores (measured: 11 to 13 %, and 3.6 % with this on). Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Does nothing on an i350 panel |
+| `BRILLIANT_LOCKS` | `1` | `0` = never ask Brilliant's software for its lock integration (Schlage), and show no Brilliant locks on the Security tab. With `1`, a home without that integration is checked for one every 60 seconds. Locks from Home Assistant are not affected |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
 | `CAMERA_WIFI_FIRST` | `0` | i350 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half while live camera video is open. Wi-Fi and Bluetooth share an antenna there, and this leaves the video more speed; Bluetooth switches and sensors can react a little later meanwhile. Does nothing on an i.MX6 panel |
 
@@ -1199,9 +1260,11 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `MQTT_USER` / `MQTT_PASSWORD` | — | Broker login (`kiosk.env` is root-only on the panel) |
 | `MQTT_BASE` | `brilliant_kiosk` | Topic prefix for state and commands (`<MQTT_BASE>/<node>/...`). A custom prefix stops the Home Assistant integration's discovery; add such a panel by hand |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | HA discovery prefix |
+| `MESH_LIGHTS` | `on` | Brilliant's Smart Dimmers and Smart Plugs in Home Assistant (section 2.7). `off` = this panel takes no part in finding and serving them. Which devices are added is chosen in Home Assistant, not here |
 | `MOTION_CLEAR_SECS` | `60` | How long Motion stays on |
 | `NIGHT_MODE` | `1` | Night schedule on/off (also an HA switch) |
 | `DIAG_SECS` | `60` | How often power of other loads, temperatures, firmware, HomeKit and BLE diagnostics are polled |
+| `LOAD_POLL_SECS` | `10` | Seconds between fallback polls of the wired loads, 1 to 60. A load is always read when it is switched or dimmed; this is how often its power (watts) is read in between. Lower it for power monitoring |
 
 ### Voice (optional)
 
@@ -1289,10 +1352,10 @@ and `install.sh` says which. On the panel (as root), `/var/lib/ha-kiosk/ha-kiosk
 |---|---|
 | `install --bundle FILE --sha256 HEX [--size BYTES] [--env FILE] [--token FILE] [--layout FILE] [--allow-offline]` | Verify and install a bundle, then activate it. `--allow-offline` accepts a UI that comes up without reaching Home Assistant |
 | `status` | JSON: `state` (`not_installed`, `unmanaged`, `active`, `disabled`, `failed`, `in_progress`), version, previous version, releases, UI heartbeat, services, MQTT mode, firmware, last result |
-| `rollback` | Switch back to the previous version |
+| `rollback` | Switch back to the previous version. The log says what happens to a block of Brilliant's firmware updates if that version doesn't have them |
 | `disable` / `enable` | Hand the screen back to Brilliant's UI and keep everything / start the kiosk again |
 | `reapply` | Restore the kiosk after a firmware update replaced `/etc` |
-| `uninstall` / `purge` | Remove the kiosk and every secret (keep / also delete photos and preferences) |
+| `uninstall` / `purge` `[--firmware-updates on\|keep]` | Remove the kiosk and every secret (keep / also delete photos and preferences). Where Brilliant's firmware updates are off: turn them on again, or leave them off. Asked on a terminal; without one, a **lighter block** ends with the kiosk and a **stronger block** stays |
 | `diagnostics` | For a bug report: status, the last 60 log lines of each service, the setup log, the wired loads and what the last failed install saw. Secrets, addresses and entity names are removed |
 | `check-env FILE` | Validate a settings file without installing (`-` = stdin) |
 | `wait [--timeout SECS]` | Wait for a `--detach` job (default 100 s); exit 9 if still running |
@@ -1343,6 +1406,13 @@ published (the kiosk records them in `/var/lib/ha-kiosk/mqtt-discovery-topics`; 
 [INTEGRATION.md section 0.11](INTEGRATION.md#011-mqtt)), provided the MQTT broker is reachable. In
 `KIOSK_MQTT=kiosk` mode only the kiosk's own entities are removed. Deleting a panel in the Home
 Assistant integration does not uninstall the kiosk.
+
+If Brilliant's firmware updates are off, both ways to uninstall ask whether to turn them on again, and
+remove nothing until you type y or n. If you keep them off, the updater's service is disabled, because
+the kiosk is no longer there to turn it off after a restart, and nothing on the panel shows it.
+Without a terminal to ask on, a **lighter block** ends with the kiosk, so the updates come back when the
+panel restarts, and a **stronger block** stays. The log says which. To turn them on later:
+`systemctl enable --now update_manager.service` on the panel.
 
 **Installing from a release bundle (for other tools)**
 

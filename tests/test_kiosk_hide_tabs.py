@@ -222,8 +222,8 @@ def test_a_cameras_view_by_its_url_is_still_a_page_of_tiles() -> None:
 def test_the_settings_are_read_before_the_pages_are_made_and_again_later() -> None:
     start = MAIN.split("Component.onCompleted: {", 1)[1]
     assert start.index("readHidden();") < start.index("setLayout(")
-    timer = MAIN.split("Timer { interval: 5000; running: !pages.moving;", 1)[1]
-    assert timer.split("Theme.clockWeight = cw;", 1)[0].count("win.readHidden();") == 1
+    (again,) = re.findall(r"^    function readSettings\(\) \{\n(.*?)^    \}$", MAIN, re.M | re.S)
+    assert again.count("win.readHidden();") == 1
 
 
 def test_a_hidden_capture_tab_is_not_asked_for_recordings() -> None:

@@ -25,6 +25,14 @@ Item {
     property string loadEntity: ""
     property var gestures: ({})
     property bool multi: false           // a gesture with 2+ fingers is in progress
+    // Change notifications from the bridge. GET /changes is a long poll: the bridge answers when a
+    // counter changes. It replaces polling for the display's state and the settings files (main.qml),
+    // this panel's load (below), and the alarm, the locks, and the doorbell (Doorbell.qml). `told` says
+    // for each kind whether the bridge gets notifications for it. Kinds without notifications, and
+    // every kind while the bridge does not answer, are polled on timers as before.
+    property var told: ({})
+    property var counts: ({})
+    signal kindChanged(string kind)
     property var speakers: []            // ROOM_SPEAKERS: this room's speakers (3-finger volume)
     // House thermostat controller (CLIMATE_CONTROLLER), e.g. a Flair "structure" that drives the
     // thermostats: thermostat tiles send mode and setpoint to it, and only the fan to the thermostat.
@@ -39,9 +47,21 @@ Item {
     signal goHome()                      // idle: pages scroll back to the top
     signal showCamera(string entity, string title)   // camera tile tapped: full-screen view
     property bool cameraOpen: false      // that view covers the screen: the tiles load nothing meanwhile
+    property bool sliding: false         // the pages are being swiped (main.qml): no picture begins to load (Picture.qml)
     property var locks: []               // [{name, state}] from Brilliant's Schlage integration
     property var ringAlarm: null
     signal showAlarm()                   // Disarm tapped: code pad (AlarmPad.qml)
+    signal askPin(string title, var go)  // the PIN pad (PinPad.qml): go(pin) once the code was right
+    signal cancelPin()                   // what it was asked for is gone from the screen
+    signal pinUsed()                     // a key was pressed: the view behind the pad stays open
+    // Runs go(pin) at once where no PIN is set, else after the right one was typed.
+    function withPin(title, go) {
+        if (!Ha.unlockPin) { go(""); return; }
+        askPin(title, function (pin) {
+            Ha.pinGiven = true;
+            try { go(pin); } finally { Ha.pinGiven = false; }
+        });
+    }
     signal showSecurity()                // header summary tapped: open the Security tab
     signal showWeather()                 // Home sky tapped: full-screen weather (WeatherPage.qml)
     signal woke()                        // display came back from asleep/photos (sky flourish)
@@ -115,6 +135,38 @@ Item {
         x.send(body ? JSON.stringify(body) : null);
     }
     function refresh() { _req("GET"); }
+    function listen() {
+        var x = new XMLHttpRequest(), known = [];
+        for (var k in counts) known.push(k + "=" + counts[k]);
+        x.onreadystatechange = function () {
+            if (!Ha.answered(x)) return;
+            var r = null;
+            try { if (x.status === 200) r = JSON.parse(x.responseText); } catch (e) {}
+            if (!r || !r.counts || !r.told) {            // the bridge is away, or an older one
+                if (Object.keys(told).length) told = {};
+                listenAgain.interval = 5000; listenAgain.start();
+                return;
+            }
+            var before = counts;
+            counts = r.counts;
+            if (JSON.stringify(r.told) !== JSON.stringify(told)) told = r.told;
+            for (var kind in r.counts) if (before[kind] !== r.counts[kind]) kindChanged(kind);
+            listenAgain.interval = 50; listenAgain.start();
+        };
+        x.open("GET", "http://127.0.0.1:8765/changes?" + known.join("&")); x.send();
+    }
+    Timer { id: listenAgain; onTriggered: panel.listen() }
+    // The load is asked for at once when it has changed (a tap on the wall). A dimming is many changes,
+    // and each of this panel's own commands comes back as one: those that follow within 0.3 s are asked
+    // for together, once they have stopped coming.
+    Timer { id: loadSoon; interval: 300; property bool more: false
+            onTriggered: if (more) { more = false; panel.refresh(); } }
+    function loadChanged() {
+        if (loadSoon.running) loadSoon.more = true;
+        else refresh();
+        loadSoon.restart();
+    }
+    onKindChanged: if (kind === "load") loadChanged()
     // Tell the bridge about a gesture ("GESTURE_3_TAP" -> "3_tap") so HA automations can use it.
     function report(key) {
         var x = new XMLHttpRequest();
@@ -137,7 +189,9 @@ Item {
         else {
             var m = /^([a-z_]+)\.([a-z_]+)(?::(.+))?$/.exec(action);
             if (!m) { console.log("gesture: bad action " + action); return false; }
-            Ha.callService(m[1], m[2], null, m[3] || null);
+            var call = function () { Ha.callService(m[1], m[2], null, m[3] || null); };
+            if (Ha.unlocks(m[1], m[2])) withPin(((Ha.get(m[3]) || {}).attributes || {}).friendly_name || m[3] || "", call);
+            else call();
         }
         console.log("gesture: " + action);
         return true;
@@ -158,9 +212,11 @@ Item {
         climateThermostats = ct ? ct[1].split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : [];
         Ha.want(JSON.stringify(speakers.concat(climateController)));   // used without being on a dashboard
         refresh();
+        listen();
     }
     // Keep in step with changes made elsewhere (HA, the Brilliant app). After a restart the bus can answer
     // before the load is there, so only 40 answers without one (about 2 minutes) slow this down to once a
     // minute: an always-on load can still be made switchable in Brilliant's settings.
-    Timer { interval: panel.noLoad < 40 ? 3000 : 60000; running: true; repeat: true; onTriggered: panel.refresh() }
+    // While the bridge gets notifications for the load (Panel.told), this timer only runs once a minute.
+    Timer { interval: panel.noLoad < 40 && !panel.told.load ? 3000 : 60000; running: true; repeat: true; onTriggered: panel.refresh() }
 }

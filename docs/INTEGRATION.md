@@ -52,6 +52,7 @@ updates:
 
 ```
 ha-kiosk-setup reapply | enable | disable | rollback | uninstall | purge   [--detach]
+ha-kiosk-setup uninstall | purge   [--firmware-updates on|keep]
 ha-kiosk-setup wait [--timeout SECS]        default 100 s
 ha-kiosk-setup status | diagnostics | check-env FILE
 ```
@@ -183,6 +184,7 @@ After a successful activation the tool copies itself to `/var/lib/ha-kiosk/ha-ki
 | `--allow-offline` | install, reapply, enable, rollback | Health check passes without a Home Assistant connection |
 | `--detach` | every changing command | Run as a transient systemd unit and return at once (0.6) |
 | `--timeout SECS` | wait | Maximum wait |
+| `--firmware-updates on\|keep` | uninstall, purge | Where Brilliant's updater is off: turn it on again, or leave it off. Without the option it is asked on a terminal (y or n; the end of the input is exit 2 and removes nothing), and where stdin is none, a lighter block ends with the kiosk (the updater starts again with the panel, as after `disable`) and a disabled updater stays disabled, each with a log line |
 
 `--env -` and `--token-stdin` together are exit 2 (both read stdin). `--detach` with either is exit 2.
 Every option value is positional after its flag; unknown words are exit 2. Changing commands
@@ -376,15 +378,15 @@ HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOT
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
 AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
-DIAG_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
+MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 MUSIC_HIDE_TAB CAMERA_HIDE_TAB SECURITY_HIDE_TAB CAPTURE_HIDE_TAB
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
-PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER WEATHER_FX TEXT_SCALE TAB_LABELS
-SLIDER_OVERLAY CLOCK_WEIGHT
+PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER ALLOW_FIRMWARE_BLOCK WEATHER_FX TEXT_SCALE TAB_LABELS
+SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
 ```
 
 **Rendering.** The saved copy is rewritten from the parsed dict as one header comment
@@ -463,10 +465,13 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 | `sensor/room_light` (%) | kiosk | `room_light` | |
 | `switch/screensaver`, `night_mode`, `motion_wake`, `motion_ends_screensaver`, `smart_dim` (config) | kiosk | same name, `ON`/`OFF`; `<key>/attributes` JSON `{explanation, stored, blocked_by}` | `<key>/set` `ON`/`OFF` |
 | `switch/camera_wifi_first` (config) | kiosk, only on an i350 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
+| `switch/bluetooth_scan_less` (config) | kiosk, only on an i.MX6 | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
+| `switch/brilliant_locks` (config) | kiosk | same name, `ON`/`OFF`; attributes as above | `<key>/set` `ON`/`OFF` |
 | `number/day_level` (config, 1-15) | kiosk | `day_level` | `day_level/set` number |
 | `select/text_scale`, `select/tab_labels` (config) | kiosk | same name | `<key>/set` one of the options |
 | the other `number` / `switch` / `text` of the settings table in 0.12 (`sleep_start` … `slider_overlay`, config) | kiosk | same name: the setting as its reader takes it, the default when unset | `<key>/set`, see 0.12 |
 | `text/slider_target_<n>`, `select/slider_gang_<n>`, `text/slider_feed_<n>` (config; n = 1 … number of touch sliders, only with a `brilliant_captouch` input device; gang and feed only with a gang box) | kiosk | same name: `SLIDER_TARGET_<n>`, `SLIDER_GANG_<n>` (unset: n), `SLIDER_FEED_<n>` | `<key>/set`, see 0.12 |
+| `select/firmware_update_block` "Firmware updates (experimental)" (config; only on panels whose `hardware_peripheral` has `software_update_enabled`) | kiosk | same name: `allowed`, `lighter block` (Brilliant's updater, `update_manager.service`, does not run), or `stronger block` (it is disabled too). Read after each discovery and command, and when the bridge applied the block again (until there is a clear answer: every `DIAG_SECS`; while the panel has not started the updater yet, the state stays what it was); a change made outside the kiosk shows at the next of these. `<key>/attributes` JSON `{explanation, needs_permission}`: `ALLOW_FIRMWARE_BLOCK` while `kiosk.env` does not have it, else empty | `<key>/set` one of the options, not retained. Writes `software_update_enabled`, and enables or disables the service. Where Brilliant's software refuses that or does not follow (it is not ready until up to two minutes after a restart), the service is started or stopped directly. The block is kept in `/var/lib/ha-kiosk/firmware-updates-off` (as `lighter` or `stronger`), not in `overrides.env`, and the bridge applies it again after a restart. Refused with `not_allowed_on_this_panel`, `not_an_option`, `no_updater`, or `updater_did_not_follow` |
 | `sensor/settings_change` "Last settings change" (diagnostic, enum) | kiosk | `settings_change`: `none`, `applied`, `unchanged`, `refused`; `settings_change/attributes` JSON `{entity, reason}` | |
 | `button/wake` | kiosk | | `wake/press` any payload |
 | `event/gesture` | kiosk | `gesture` JSON `{"event_type": "<2|3>_tap|<2|3>_swipe_<dir>"}`, not retained | |
@@ -475,9 +480,47 @@ The `brilliant_kiosk` integration never claims these identifiers; its own device
 
 `_N` suffixes appear for `gangbox_peripheral_N` with N ≥ 1 (the first gangbox has no suffix).
 `load_power` is published in watts (the bus reports deciwatts). Loads (`light/load*` and the
-per-gangbox sensors) and motion are polled every second, the other panel rows every `DIAG_SECS`
-(default 60); kiosk display rows are
-polled every second from `/run/ha-kiosk-display/` and `kiosk.env` + `overrides.env`.
+per-gangbox sensors), motion, and the kiosk display rows are read when the bridge notifies of a change
+(the bus's notifications and inotify), with a fallback poll every `LOAD_POLL_SECS` (default 10). So a
+load's power that changes without the load being switched or dimmed reaches Home Assistant up to
+`LOAD_POLL_SECS` late. Without notifications they are polled every second, as before. The other panel
+rows are polled every `DIAG_SECS` (default 60).
+
+**Smart Dimmers and Smart Plugs.** They belong to the home and every panel
+reaches them (the bus device `ble_mesh`), so they are of no panel in Home Assistant either. All
+their entities are on one device, "Brilliant Smart Switches" (identifier `brilliant_smart_switches`),
+and their topics are under `<MQTT_BASE>/mesh/`, not under a panel's `<base>`:
+
+| Component | Discovery topic, unique id | State topic | Command topic and payload |
+|---|---|---|---|
+| `switch` "Add \<name\>" (config), one for each device found | `<prefix>/switch/brilliant_mesh/<id>_added/config`, `brilliant_mesh_<id>_added` | `mesh/<id>/added`: `ON`/`OFF` | `mesh/<id>/added/set` `ON`/`OFF` |
+| `light`, a Smart Dimmer that was added (peripheral type 27) | `<prefix>/light/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON as for the wired lights | `mesh/<id>/set` JSON as for the wired lights |
+| `switch` (outlet), a Smart Plug that was added (peripheral type 83) | `<prefix>/switch/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON `{"state": "ON"/"OFF"}` | `mesh/<id>/set` JSON `{"state": "ON"/"OFF"}` |
+
+`<id>` is the peripheral's name on `ble_mesh` (lowercase hex). A device is offered when it has the
+variables `on` and `display_name`; one with `intensity` is a dimmer. A Smart Dimmer's level is
+written on a scale of 0 to 1000, or to its `max_intensity_value` if it reports one. Nothing is
+published for a device, apart from its "Add" switch, until that switch is turned on. Turning it off
+publishes an empty discovery config for the light or outlet. Retained commands are ignored.
+
+One panel serves them at a time. Each panel in full mode (`KIOSK_MQTT=1`) that can read them, and
+whose `kiosk.env` does not say `MESH_LIGHTS=off`, says so every 5 s with a retained `1` on
+`<MQTT_BASE>/mesh/offers/<node>` (empty when it cannot). An offer counts for 20 s. The first by
+node name of those that offer and whose `<MQTT_BASE>/<node>/availability` is `online` publishes the
+discovery and the states, and carries out the commands. Every panel works that out by itself from
+the same topics, 15 s after it connected at the earliest. A panel that could not read the devices
+three times in a row withdraws its offer and looks again every 20 s. The serving panel looks every
+second, apart from the polling of the panel's own rows. An entity is available while
+the panel that serves it is connected and that panel's retained `<base>/mesh_serving` says `online`
+(`availability_mode: all`); a panel sets its own to `offline` each time it connects. When the
+serving panel leaves (the broker's last will) or falls silent, the next one takes over and publishes
+the discovery anew, with its own availability topics.
+
+What was added is the retained `mesh/<id>/added`, which only the serving panel writes. The other
+panels follow it, and each keeps the ids in `/var/lib/ha-kiosk/mesh-added`. A panel that starts to
+serve uses what the broker kept and, for a broker that kept nothing, its own file. These discovery
+topics are shared by the panels, so they are not in a panel's record of discovery topics and
+`ha-kiosk-setup` does not withdraw them.
 
 **Plain-text notices for installers** (all retained under `<base>/`):
 
@@ -528,6 +571,8 @@ nothing:
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
+| `<base>/bluetooth_scan_less/set` | `ON`/`OFF` | `BLUETOOTH_SCAN_LESS="1"`/`"0"`; nothing is restarted (the bridge is told when the settings file is written) |
+| `<base>/brilliant_locks/set` | `ON`/`OFF` | `BRILLIANT_LOCKS="1"`/`"0"`; nothing is restarted (the bridge is notified when the settings file is written) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
 | `<base>/text_scale/set` | `1.0`/`1.15`/`1.25`/`1.5` | `TEXT_SCALE="<option>"`; the state is the option nearest the value in the files |
 | `<base>/tab_labels/set` | `auto`/`on`/`off` | `TAB_LABELS="<option>"` |
@@ -561,13 +606,16 @@ hand-written until they became its first lines, and these:
 | `motion_clear_secs` | number | `MOTION_CLEAR_SECS` | 10-600 | nothing (the MQTT service takes it at once) |
 | `music_hide_tab`, `camera_hide_tab`, `security_hide_tab` | switch | `MUSIC_HIDE_TAB`, `CAMERA_HIDE_TAB`, `SECURITY_HIDE_TAB` | `ON`/`OFF`; `ON` = no such tab. `security_hide_tab` cannot bring back a tab that `SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides | nothing (`main.qml` reads both files every 5 s) |
 | `capture_hide_tab` | switch | `CAPTURE_HIDE_TAB` | `ON`/`OFF`; `ON` = no Capture tab, and `record` on `capture/command` is refused with a `capture_error` | `ha-kiosk-capture.service`; the tab as above |
-| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1` | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
-| `capture_video` | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
-| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-voice.service` |
-| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF` | `ha-kiosk-intercom.service` |
-| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied | `ha-kiosk-intercom.service` |
+| `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
+| `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
+| `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
+| `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF`; `ON` refused without the microphone's permission where `kiosk.env` has `INTERCOM_MIC=1` (below) | `ha-kiosk-intercom.service` |
+| `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
+| `bluetooth_scan_less` (only on an i.MX6) | switch | `BLUETOOTH_SCAN_LESS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `brilliant_locks` | switch | `BRILLIANT_LOCKS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
+| `load_poll_secs` | number 1-60 | `LOAD_POLL_SECS` | seconds | nothing (the MQTT service reads it at each poll) |
 | `slider_target_<n>` | text | `SLIDER_TARGET_<n>` | empty, `light\.[a-z0-9_]+`, or exactly the `display_name` of one of the panel's `gangbox_peripheral_N` as read from the bus at that moment (64 characters at most) that has an `on` variable: an always-on load is refused (`not_a_switchable_load`), because the slider service exits on it and every touch slider stops. A name also writes `SLIDER_GANG_<n>` (that load's gang) and empties a set `SLIDER_FEED_<n>` | `ha-kiosk-sliders.service` |
 | `slider_gang_<n>` | select | `SLIDER_GANG_<n>` | `1` … number of gangs | `ha-kiosk-sliders.service` |
 | `slider_feed_<n>` | text | `SLIDER_FEED_<n>` | empty, or a load's name as above, and only while the target is a light id; also writes the gang | `ha-kiosk-sliders.service` |
@@ -583,8 +631,11 @@ hand-written until they became its first lines, and these:
   above). So the state can be `OFF` while the setting in the file is `1`; `<key>/attributes` then
   has `stored` (`ON`) and `blocked_by` (the reason).
 * **Retained commands.** As before, a retained command is ignored for the wired lights and
-  `wake/press`, and a setting takes one. A setting that is kept on the broker comes again at
-  every reconnect; it changes nothing while the panel already has that value.
+  `wake/press`, and so it is for `firmware_update_block`. It is also ignored, and logged, for the
+  switches that can turn the microphone or the camera on (`kiosk_voice`, `kiosk_intercom`,
+  `intercom_mic`, `kiosk_capture`, and `capture_video`): it would come again at every reconnect and
+  undo an "off" sent since. Every other setting takes one, and it changes nothing while the panel
+  already has that value.
 * **Empty states.** A text that is not set has the state `""`, which a broker cannot retain. It is
   published again 15 s after every discovery, for a Home Assistant that was not listening yet.
 * **`settings_change` across a UI restart.** `kiosk_capture` restarts `ha-kiosk`, and with it the
@@ -595,19 +646,25 @@ hand-written until they became its first lines, and these:
   `settings_change` is `refused` with this reason: the old value stays and nothing is restarted.
 * **`restart_failed`.** When a `systemctl` call returns non-zero, `settings_change` is `applied`
   with the reason `restart_failed`: the value is in `overrides.env`, the service still runs
-  with the old one or is stopped. `ha-kiosk-sliders.service` has `StartLimitBurst=5` in
-  `StartLimitIntervalSec=120`, and systemd counts manual restarts, so each slider change runs
-  `systemctl reset-failed ha-kiosk-sliders.service` before its restart (its result is not
-  reported: it fails for a unit that never ran). A worker that keeps failing by itself still
-  stops after five starts.
+  with the old one or is stopped.
+* **Many changes in a short time.** systemd starts a unit five times in ten seconds
+  (`ha-kiosk-sliders.service`: five in 120 s), counts manual restarts, and does not bring back a
+  unit whose start it refused, `Restart=always` or not. So every restart from here runs
+  `systemctl reset-failed <unit>` first (its result is not reported: it fails for a unit that
+  never ran), and a unit that was restarted from here less than 3 s ago (`RESTART_GAP`) is not
+  restarted again at once: it is restarted once, 3 s after that restart, for all the changes
+  that came meanwhile (a timer set for that moment, not the poll loop). The values are written at once, and `settings_change` says `applied` at
+  once; `restart_failed` can follow. A unit that is to stop is stopped at once, and a restart of
+  the UI first restarts what still waits. A service that keeps failing by itself still stops at
+  its limit.
 * **Applied by.** `ha-kiosk-display` and `ha-kiosk` are restarted (`systemctl restart`; the UI
   with `--no-block` and last, because `ha-kiosk-bridge` is `PartOf=ha-kiosk.service` and is
   restarted with it, as are the display and slider services). An opt-in unit gets what
   `install-local.sh` does for it in `start()`: `systemctl enable <unit>` and `systemctl restart
-  <unit>` when it is to run (for the slider unit `reset-failed` in between), `systemctl disable
+  <unit>` when it is to run (`reset-failed` in between), `systemctl disable
   --now <unit>` when it is not. Whether it is to run is decided as there: voice needs
   `KIOSK_VOICE=1` and no `ALLOW_MIC` lock, intercom `KIOSK_INTERCOM=1`, capture `KIOSK_CAPTURE=1`
-  and the microphone or (with `CAPTURE_VIDEO=1`) the camera unlocked, sliders any
+  and the microphone or (with `CAPTURE_VIDEO=1`, and not on an i350) the camera unlocked, sliders any
   `SLIDER_TARGET_<n>`. The commands are fixed argument lists: no word of them comes from MQTT.
 * **Who reads `overrides.env`.** `ha-kiosk-capture.py`, `ha-kiosk-voice.py` and
   `ha-kiosk-intercom.py` get `kiosk.env` as the unit's environment and take, from
@@ -615,17 +672,28 @@ hand-written until they became its first lines, and these:
   `ha-kiosk-common.py`): never `ALLOW_MIC`, `ALLOW_CAMERA`, an address, a port, or a login. With
   none of those keys in the file their environment is `os.environ` itself. `install-local.sh`
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
-  (the locks from `kiosk.env` alone, and a `CAPTURE_VIDEO="1"` there only with `ALLOW_CAMERA`
-  as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
+  (the locks from `kiosk.env` alone, and a `"1"` there for the camera or a microphone only with
+  its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
   `KIOSK_INTERCOM`, from `overrides.env` first. `main.qml` reads the `*_HIDE_TAB` settings the
   same way.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
-  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), and an `HA_PHOTO_FOLDER` outside the one in
-  `kiosk.env` (`ALLOW_ANY_PHOTO_FOLDER`). What `kiosk.env` itself has needs none. Without it the
+  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
+  `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
+  (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
+  instead, because the camera is then all it can turn on (`permissions` there). The permission
+  counts against what comes of a change (`TURNS_ON_WITH`): `KIOSK_INTERCOM=1` also takes
+  `ALLOW_MIC` where `kiosk.env` has `INTERCOM_MIC=1`, and `KIOSK_CAPTURE=1` also takes
+  `ALLOW_CAMERA` where it has `CAPTURE_VIDEO=1`, unless that permission is locked (the microphone
+  or camera then stays off anyway) or `overrides.env` has turned the second setting off. A command
+  is also refused when it would leave something else on without its permission, such as
+  `INTERCOM_MIC` back on after the intercom was turned on without it. What `kiosk.env`
+  itself has needs none. Without it the
   command is refused with `not_allowed_on_this_panel`, every reader leaves such a line in
   `overrides.env` out, and the next start of the bridge removes it. These entities have
   `needs_permission` in `<key>/attributes` (the missing name, or empty), and the photo folder also
-  `within`.
+  `within`. Blocking Brilliant's firmware updates (`select/firmware_update_block`, 0.11) takes
+  `ALLOW_FIRMWARE_BLOCK` in the same way; `allowed` takes none, and a block that is on stays when the
+  permission goes.
 * **`motion_wake`** (the switch) writes `always` instead of `day` when it is switched on while
   the setting is `always`.
 
@@ -1085,6 +1153,7 @@ Validators (excerpt; `config.v1.json` is the authority and also marks each key `
 | `KIOSK_MQTT` | `kiosk`, `full`, `off` (`1`/`0` accepted as `full`/`off`) |
 | `MQTT_HOST` | DNS name, IPv4 or IPv6 literal, or empty |
 | `*_PORT` (`MQTT`, `VOICE`, `INTERCOM`, `BRIDGE`) | integer 1–65535 |
+| `UNLOCK_SECRET_PIN` | 4 to 8 digits, or empty |
 | `MQTT_USER`, `MQTT_PASSWORD` | printable per the rules above (`#` allowed), ≤ 128 / 256 |
 | `MQTT_BASE`, `MQTT_DISCOVERY_PREFIX` | `^[A-Za-z0-9_-]{1,64}(/[A-Za-z0-9_-]{1,64})*$` |
 | `MQTT_DEVICE_ID` | `^[A-Za-z0-9_-]{1,64}$` |

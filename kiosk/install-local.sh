@@ -187,13 +187,36 @@ start() {
     # What Home Assistant switched (ha-kiosk-mqtt.py writes it to overrides.env) comes after
     # kiosk.env and so wins, as it does for the services themselves (service_env in
     # ha-kiosk-common.py). Not for the locks below: those count from kiosk.env alone. And a camera
-    # that Home Assistant turned on counts only where kiosk.env allows that with a plain yes to
-    # ALLOW_CAMERA (may_set there).
+    # or a microphone that Home Assistant turned on counts only where kiosk.env allows that with a
+    # plain yes to ALLOW_CAMERA or ALLOW_MIC (may_set there).
     permitted() { case "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" | tail -n 1 | tr -d '\"\047 \r' | tr 'A-Z' 'a-z')" in 1|on|true|yes) return 0 ;; esac; return 1; }
+    # What a "1" in overrides.env does not turn on here, as a sed script that deletes those lines.
+    # With the microphone locked, Capture has only the camera, and takes its permission (permission()
+    # in ha-kiosk-common.py).
+    not_allowed() {
+        permitted ALLOW_CAMERA || echo '/^CAPTURE_VIDEO="\{0,1\}1"\{0,1\}$/d'
+        permitted ALLOW_MIC || echo '/^KIOSK_VOICE="\{0,1\}1"\{0,1\}$/d; /^INTERCOM_MIC="\{0,1\}1"\{0,1\}$/d'
+        if envdeny ALLOW_MIC; then permitted ALLOW_CAMERA; else permitted ALLOW_MIC; fi ||
+            echo '/^KIOSK_CAPTURE="\{0,1\}1"\{0,1\}$/d'
+        # What kiosk.env has on for when the other goes on takes its permission too, unless that is
+        # locked or overrides.env turned it off (permissions() there): the intercom's microphone,
+        # and Capture's camera.
+        if own_on INTERCOM_MIC && ! turned_off INTERCOM_MIC && ! permitted ALLOW_MIC && ! envdeny ALLOW_MIC; then
+            echo '/^KIOSK_INTERCOM="\{0,1\}1"\{0,1\}$/d'
+        fi
+        if own_on CAPTURE_VIDEO && ! turned_off CAPTURE_VIDEO && ! permitted ALLOW_CAMERA && ! envdeny ALLOW_CAMERA; then
+            echo '/^KIOSK_CAPTURE="\{0,1\}1"\{0,1\}$/d'
+        fi
+    }
+    # own_on VAR: kiosk.env itself has it on. turned_off VAR: overrides.env sets it to something else than 1.
+    own_on() { [ "$(sed -n "s/^$1=//p" "$DEST/kiosk.env" 2>/dev/null | tail -n 1 | tr -d '\"\047 \r')" = 1 ]; }
+    turned_off() {
+        grep -q "^$1=" "$STATE/overrides.env" 2>/dev/null &&
+            [ "$(sed -n "s/^$1=//p" "$STATE/overrides.env" | tail -n 1 | tr -d '\"\047 \r')" != 1 ]
+    }
     settings() {
         cat "$DEST/kiosk.env" 2>/dev/null || true; echo
-        if permitted ALLOW_CAMERA; then cat "$STATE/overrides.env" 2>/dev/null || true
-        else grep -v '^CAPTURE_VIDEO="\{0,1\}1"\{0,1\}$' "$STATE/overrides.env" 2>/dev/null || true; fi
+        sed "$(not_allowed)" "$STATE/overrides.env" 2>/dev/null || true
     }
     envflag() { [ "$(settings | sed -n "s/^$1=//p" | tail -n 1 | tr -d '\"\047 ')" = 1 ]; }
     # ALLOW_MIC / ALLOW_CAMERA = 0|off|false|no lock the mic / camera (scripts/install.sh appends deny-wins lines last)
@@ -228,7 +251,8 @@ start() {
         systemctl disable --now ha-kiosk-intercom.service 2>/dev/null || true
     fi
     # Voice/video capture API: opt-in, KIOSK_CAPTURE=1 (camera only with CAPTURE_VIDEO=1 as well).
-    if envflag KIOSK_CAPTURE && { ! envdeny ALLOW_MIC || { envflag CAPTURE_VIDEO && ! envdeny ALLOW_CAMERA; }; }; then
+    # The capture service has camera code for the i.MX6 only: on an i350 (aarch64) the camera does not count.
+    if envflag KIOSK_CAPTURE && { ! envdeny ALLOW_MIC || { envflag CAPTURE_VIDEO && ! envdeny ALLOW_CAMERA && [ "$(uname -m)" != aarch64 ]; }; }; then
         systemctl enable ha-kiosk-capture.service; systemctl restart ha-kiosk-capture.service
         log "capture enabled (KIOSK_CAPTURE=1$(envflag CAPTURE_VIDEO && echo ', video on' || echo ', audio only')$(envdeny ALLOW_MIC && echo ', mic locked')$(envdeny ALLOW_CAMERA && echo ', camera locked'))"
     else

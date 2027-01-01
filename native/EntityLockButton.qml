@@ -36,9 +36,16 @@ Rectangle {
         if (pending || unavailable || moving) return;
         note = ""; failed = false;
         if (locked && needsCode) { say("Needs a code", true); return; }
+        if (locked && Ha.unlockPin) {                     // the PIN takes the place of the second tap
+            Panel.withPin(attrs.friendly_name || entity, function () { if (locked && !pending) act(true); });
+            return;
+        }
         if (locked && !confirm) { confirm = true; confirmAt = now; confirmTimer.restart(); return; }
         if (locked && now - confirmAt < 400) return;      // a double-tap is one tap: it must not unlock
-        unlocking = locked;
+        act(locked);
+    }
+    function act(unlock) {
+        unlocking = unlock;
         confirm = false; pending = true; pendingTimer.restart();
         callId = Ha.callService("lock", unlocking ? "unlock" : "lock", null, entity);
         if (callId < 0) refused();
