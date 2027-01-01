@@ -426,12 +426,13 @@ SETTINGS = (
           says="The color of the Screensaver tint, such as #3a2410. Black makes the background darker."),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
-            ("photos", "color", "moving_gradient", "starfield", "rain", "snow", "lizard", "photos_lizard"), "photos", (),
+            ("photos", "color", "moving_gradient", "starfield", "rain", "snow", "lizard", "photos_lizard",
+             "lizard_in_motion"), "photos", (),
             says=("Still Photos: see Screensaver photos. Still Color/Gradient: the Screensaver color. Moving "
-                  "Color/Gradient: colors that flow. Starfield: flying stars. Rain: with lightning. Snow: it "
-                  "settles. Lizard: goes with the weather. Photos with Lizard: both."),
+                  "Color/Gradient: it flows. Starfield: stars. Rain: with lightning. Snow: it settles. "
+                  "Lizard: as the weather. Photos with Lizard: both. Lizard in Motion: trips."),
             names=("Still Photos", "Still Color/Gradient", "Moving Color/Gradient", "Starfield", "Rain", "Snow", "Lizard",
-                   "Photos with Lizard")),
+                   "Photos with Lizard", "Lizard in Motion")),
     # Which photos. ha-kiosk-display.sh lists them when it starts.
     _select("screensaver_photos", "SCREENSAVER_PHOTOS", "Screensaver photos", "mdi:image-album",
             ("fallback", "only_mine", "mix", "only_stock"), "fallback", (DISPLAY_UNIT,), reader="stock_art",

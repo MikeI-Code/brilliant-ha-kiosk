@@ -1,4 +1,4 @@
-"""The lizard (``SaverLizard.qml``): which place goes with which weather, and that it stays on the screen."""
+"""The lizard (``SaverLizard.qml``, ``SaverLizardTrip.qml``): what goes with which weather, and that it stays on the screen."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from tests.test_kiosk_dashboard_buttons import _run
 from tests.test_kiosk_ha_settings import needs_node
 from tests.test_kiosk_screensaver_color import _native
 
-SCENES, WALK = "LizardScenes.js", "LizardWalk.js"
+SCENES, WALK, TRIP = "LizardScenes.js", "LizardWalk.js", "LizardTrip.js"
 # Home Assistant's weather conditions: the place by day, and at night
 PLACES = {
     "sunny": ("sunny", "night"),
@@ -77,10 +77,15 @@ def test_it_keeps_going_on_the_screen_in_each_weather() -> None:
 
 
 def test_it_is_told_the_weather_and_draws_everything_together() -> None:
-    saver, lizard = _native("Screensaver.qml"), _native("SaverLizard.qml")
+    saver, lizard, trip, field = (
+        _native(name)
+        for name in ("Screensaver.qml", "SaverLizard.qml", "SaverLizardTrip.qml", "LizardField.qml")
+    )
     assert "if (item.weatherEntity !== undefined) item.weatherEntity = Qt.binding(" in saver
-    assert 'property string weatherEntity: ""' in lizard
-    assert lizard.count("bare: true; driven: true") == 4  # or each would have a clock of its own
+    for background in (lizard, trip):
+        assert 'property string weatherEntity: ""' in background
+        assert background.count("field.step();") == 1
+    assert field.count("bare: true; driven: true") == 4  # or each would have a clock of its own
 
 
 def test_over_the_photos_it_has_no_place_behind_it() -> None:
@@ -89,4 +94,80 @@ def test_over_the_photos_it_has_no_place_behind_it() -> None:
     assert "bare: true; weatherEntity: parent.weatherEntity" in both
     assert "function read(settings) { photos.read(settings); lizard.read(settings); }" in both
     scene = lizard[lizard.index("id: scene\n") :]
-    assert "visible: !lizard.bare\n" in scene and "active: !lizard.bare\n" in scene
+    assert "visible: !lizard.bare\n" in scene and "active: !lizard.bare; kind:" in scene
+
+
+@needs_node
+def test_each_place_has_a_trip_and_everything_on_it_has_a_picture() -> None:
+    plans, stops, rest, does, rides = _js(
+        TRIP,
+        "return [PLANS, STOPS, REST, Object.keys(DOES), Object.keys(RIDES)];",
+        None,
+    )
+    sets, things, land, scenes = _js(
+        SCENES, "return [SETS, Object.keys(THINGS), LAND, Object.keys(SCENES)];", None
+    )
+    assert set(plans) == set(sets) == set(land) == set(scenes)
+    used = [name for plan in plans.values() for name in plan["stops"]]
+    assert sorted(used) == sorted(stops) == sorted(does), "each stop is at one place"
+    assert set(rest) <= set(stops)
+    assert sorted(plan["ride"] for plan in plans.values()) == sorted(rides)
+    for place, one in sets.items():
+        assert one["ride"] == plans[place]["ride"]
+        shown = [one["ride"], *one["move"].values()]
+        shown += [line[0] for line in one["stand"] + one.get("lie", []) if line[0]]
+        assert set(shown) <= set(things), place
+        assert len(one["stand"]) == 2
+
+
+@needs_node
+def test_a_trip_goes_on_and_on_in_each_weather() -> None:
+    """Thirty minutes of each: every part comes again and again, no number is broken, the lizard is seen, and what it
+    uses is known to the place."""
+    script = (
+        "return Object.keys(PLANS).map(function (name) {"
+        " var w = start(name), parts = {}, last = -1, good = true, low = 1e9, high = -1e9, used = {}, sunk = 0;"
+        " for (var i = 0; i < 15 * 1800; i++) { step(w, 1 / 30); step(w, 1 / 30);"
+        "  if (w.phase !== last) { last = w.phase; parts[last] = (parts[last] || 0) + 1; }"
+        "  var all = look(w), f = all.figure, x = f.x - w.cam;"
+        "  JSON.stringify(all, function (key, v) { if (typeof v === 'number' && !isFinite(v)) good = false; return v; });"
+        "  if (i > 15) { low = Math.min(low, x); high = Math.max(high, x); }"
+        "  sunk = Math.max(sunk, f.y - ground(w.plan.hill, f.x));"
+        "  for (var id in all.things) if (id !== 'car' && id !== 'shade') used[id] = true; }"
+        " return { name: name, good: good, parts: parts, low: low, high: high, sunk: sunk, used: Object.keys(used) }; });"
+    )
+    sets = _js(SCENES, "return SETS;", None)
+    for one in _js(TRIP, script, None):
+        assert one["good"], one
+        assert sorted(one["parts"]) == ["0", "1", "2", "3", "4"], one
+        assert min(one["parts"].values()) >= 8, one
+        assert one["low"] > 20, one
+        assert one["high"] < 340, one
+        assert one["sunk"] < 1, one  # never in the ground
+        assert set(one["used"]) == set(sets[one["name"]]["move"]), one
+
+
+@needs_node
+def test_what_does_not_move_at_a_stop_is_where_it_lies_between_the_visits() -> None:
+    """Nothing jumps when the lizard comes: a ball lies where it will pick it up."""
+    script = (
+        "return Object.keys(REST).map(function (stop) { var out = {}; DOES[stop](0.01, 0.01, STOPS[stop][0], out);"
+        " return [stop, Object.keys(REST[stop]).map(function (id) { return [id, Math.abs(out[id].x - REST[stop][id][0])]; })]; });"
+    )
+    for stop, things in _js(TRIP, script, None):
+        for name, off in things:
+            assert off < 6, (stop, name, off)
+
+
+@needs_node
+def test_the_land_has_no_seam() -> None:
+    """Each strip comes again after 720 units, and it is flat where the stops are."""
+    found = _js(
+        TRIP,
+        "return [0, 100, 260, 300, 411.5].map(function (x) { return ground(30, x) - ground(30, x + 7 * LAP); })"
+        ".concat([-130, -60, 0, 60, 130].map(function (x) { return ground(30, x) - LINE; }));",
+        None,
+    )
+    assert all(abs(one) < 0.01 for one in found), found
+    seam = _js(SCENES, "return range(400, 20, 1.3)(0) - range(400, 20, 1.3)(720);", None)
+    assert abs(seam) < 0.01
