@@ -261,6 +261,7 @@ SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch
 # places in each. SaverForeground.qml reads them.
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
+TAB_NAMES = r"""[^"'`$\\;<>\(\)\|]*"""      # names of tabs with commas between them (TAB_ORDER, HIDDEN_PAGES)
 
 
 def _saver_place(widget, name, icon, default):
@@ -378,12 +379,12 @@ SETTINGS = (
                   "also not for Home Assistant, because nothing on the screen would show it.")),
     # Names as tabName in LovelaceLayout.js makes them. One that no tab has is left out there.
     _text("tab_order", "TAB_ORDER", "Tab order", "mdi:tab",
-          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+          TAB_NAMES, 0, 255, "", "not_tab_names", (),
           says=("The order of the tabs on this panel, such as home, music, security, lights. A page is named by the "
                 "end of its URL, or by its title. Security and Capture can be anywhere. Tabs that are not listed "
                 "come last. Empty = the dashboard's order.")),
     _text("hidden_pages", "HIDDEN_PAGES", "Hidden pages", "mdi:tab-remove",
-          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+          TAB_NAMES, 0, 255, "", "not_tab_names", (),
           says=("Pages of the dashboard that this panel does not show, named as in Tab order, such as garden, "
                 "office. Empty = all are shown.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",

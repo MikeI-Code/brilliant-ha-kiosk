@@ -127,6 +127,7 @@ function itemsOf(card) {
 function tabKind(page) {
     if (page.type === "music" || page.type === "sonos") return "music";
     if (page.type) return page.type;
+    if (page.path === "cameras" || page.path === "camera") return "camera";
     var items = [];
     (page.sections || []).forEach(function (s) { items = items.concat(s.type === "hero" ? s : s.items || []); });
     return items.length > 0 && items.every(function (it) { return it.type === "camera"; }) ? "camera" : "";
@@ -139,12 +140,15 @@ function tabName(text) {
 }
 function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
 
+// The kiosk's own tabs, by their type, which is their name too. HIDDEN_PAGES is not for these: each has its switch.
+var OWN_TABS = ["security", "capture"];
+
 // Gives every page its name, as page.tab: the end of the view's URL, or its title where it has none.
-// Two pages never have the same one: the second is lights-2. security and capture are the kiosk's own.
+// Two pages never have the same one: the second is lights-2. The names of OWN_TABS are taken.
 function nameTabs(pages) {
-    var taken = ["security", "capture"];
+    var taken = OWN_TABS.slice();
     pages.forEach(function (page) {
-        if (taken.indexOf(page.type) >= 0) { page.tab = page.type; return; }
+        if (OWN_TABS.indexOf(page.type) >= 0) { page.tab = page.type; return; }
         var name = tabName(page.path) || tabName(page.title) || "page", free = name;
         for (var n = 2; taken.indexOf(free) >= 0; n++) free = name + "-" + n;
         taken.push(free);
@@ -157,13 +161,14 @@ function nameTabs(pages) {
 // that are, so a page that is new in the dashboard is the last one.
 function tabsOf(pages, said) {
     nameTabs(pages);
-    function place(page) { var i = said.order.indexOf(page.tab); return i < 0 ? said.order.length : i; }
-    return pages.filter(function (page) {
+    function place(page) { return said.order.indexOf(page.tab); }
+    var shown = pages.filter(function (page) {
         return said.kinds.indexOf(tabKind(page)) < 0
-            && (page.type === "security" || page.type === "capture" || said.pages.indexOf(page.tab) < 0);
-    }).map(function (page, i) { return { page: page, was: i }; })
-      .sort(function (a, b) { return place(a.page) - place(b.page) || a.was - b.was; })
-      .map(function (each) { return each.page; });
+            && (OWN_TABS.indexOf(page.type) >= 0 || said.pages.indexOf(page.tab) < 0);
+    });
+    return shown.filter(function (page) { return place(page) >= 0; })
+        .sort(function (a, b) { return place(a) - place(b); })          // no two have the same place
+        .concat(shown.filter(function (page) { return place(page) < 0; }));
 }
 
 // Lovelace config -> { weather, insideTemp, pages: [...] }. nameOf(entity) gives HA friendly names.
@@ -191,7 +196,6 @@ function convert(config, nameOf) {
             return;
         }
 
-        if (vpath === "cameras" || vpath === "camera") page.type = "camera";     // a page like any other, but see tabKind
         page.sections = [];
         groups.forEach(function (g) {
             var items = [];

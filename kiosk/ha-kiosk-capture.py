@@ -349,7 +349,7 @@ class Recorder:
                 return False, "camera locked"
             return False, ("video capture is off (CAPTURE_VIDEO=0)" if CAM_SUPPORTED
                            else "the camera is not supported on this panel yet")
-        if source == "ha" and TAB_HIDDEN:
+        if TAB_HIDDEN:
             return False, "the Capture tab is off (CAPTURE_TAB=0)"
         with self.lock:
             if self.previewing or self.state in ("recording", "processing"):

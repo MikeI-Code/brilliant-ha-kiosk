@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from tests.test_kiosk_dashboard_buttons import _run
-from tests.test_kiosk_ha_settings import _ui, needs_node
+from tests.test_kiosk_ha_settings import UI_SETTINGS, _ui, needs_node
 from tests.test_kiosk_hardening import ROOT, _functions, _node
 from tests.test_kiosk_privacy_locks import _load
 
@@ -34,10 +34,6 @@ CAMERAS = {
 }
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
-# As readSettings calls it.
-READ_HERE = """function readHere() {
-    readTabs(Ha.readFile("/var/lib/ha-kiosk/overrides.env"), Ha.readFile("/etc/ha-kiosk/kiosk.env"));
-}"""
 HIDE_TABS = """function hideTabs(kinds) {
     changeTabs(function () { tabsSaid = { kinds: kinds, pages: [], order: [] }; });
 }"""
@@ -72,10 +68,11 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
         tabsSaid: {{ get: function () {{ return said; }},
                      set: function (v) {{ said = v; pages.currentIndex = 0; current = 0; }} }},
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
-      function changed() {{ {_current_changed()} }}
+      function changed() {{ {_current_changed()}; }}
       {_functions("main.qml", "tabAt", "readTabs", "changeTabs", "openTab")}
       {HIDE_TABS}
-      {READ_HERE}
+      {UI_SETTINGS}
+      function readHere() {{ readTabs(settings()); }}
       function titles() {{ return allPages.map(function (p) {{ return p.title; }}); }}
       function open() {{ return allPages.length ? allPages[current].title : null; }}
       {steps}
@@ -84,7 +81,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
 
 
 def _current_changed() -> str:
-    found = re.search(r"^    onCurrentChanged: \{\n(.*?)^    \}$", MAIN, re.M | re.S)
+    found = re.search(r"^    onCurrentChanged: (.*)$", MAIN, re.M)
     assert found
     return found.group(1)
 
@@ -132,9 +129,9 @@ def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
     script = (
         "var tabsSaid = {}, LovelaceLayout = { tabNames: function () { return []; } };\n"
         "function changeTabs(change) { change(); }\n"
-        f"{READ_HERE}\n"
+        f"{UI_SETTINGS}\n"
         f"{_functions('main.qml', 'readTabs')}\n"
-        "readHere(); return tabsSaid.kinds.indexOf('music') >= 0;"
+        "readTabs(settings()); return tabsSaid.kinds.indexOf('music') >= 0;"
     )
     assert _ui(script, list(cases)) == list(cases.values())
 
@@ -177,7 +174,7 @@ def test_a_panel_without_a_dashboard_is_not_told_that_its_tabs_are_hidden() -> N
 
 def test_a_gesture_to_a_tab_that_is_not_there_opens_home() -> None:
     steps = """hideTabs(["security", "capture"]); current = 2; out.push(open());
-      current = 5; out.push(open(), pages.currentIndex);"""
+      openTab("5"); out.push(open(), pages.currentIndex);"""
     assert _screen(steps) == ["Cameras", "Home", 0]
 
 
@@ -229,15 +226,14 @@ def test_a_cameras_view_by_its_url_is_still_a_page_of_tiles() -> None:
         "light.kitchen",
         "camera.door",
     ]
-    (chosen,) = re.findall(r"sourceComponent: (.*?: gridPage)$", MAIN, re.M | re.S)
-    assert '"camera"' not in chosen
+    assert "type" not in page  # what chooses another kind of page
 
 
 def test_the_settings_are_read_before_the_pages_are_made_and_again_later() -> None:
     start = MAIN.split("Component.onCompleted: {", 1)[1]
     assert start.index("readSettings();") < start.index("setLayout(")
-    (again,) = re.findall(r"^    function readSettings\(\) \{\n(.*?)^    \}$", MAIN, re.M | re.S)
-    assert again.count("win.readTabs(over, env);") == 1
+    again = _functions("main.qml", "readSettings")
+    assert again.count("win.readTabs(Ha.settings(over, env));") == 1
 
 
 def test_security_tab_0_hides_the_tab_that_brilliants_devices_bring() -> None:
@@ -365,6 +361,10 @@ def test_the_names_give_way_to_the_icons_when_one_does_not_fit() -> None:
     fits: Any = _node(f"""
       var Theme = {{ u: 2 }}, tabs = {{ width: 800 }}, allPages = [];
       var tabFont = {{ font: {{}}, advanceWidth: function (t) {{ return t.length * 10; }} }};
+      var win = globalThis;
+      Object.defineProperties(globalThis, {{
+        tabWidth: {{ get: function () {{ return {_property("tabWidth")}; }} }},
+        tabNameWidth: {{ get: function () {{ return {_property("tabNameWidth")}; }} }} }});
       function fit() {{ {body} }}
       function names(count, title) {{ allPages = Array(count).fill({{ title: title }}); return fit(); }}
       process.stdout.write(JSON.stringify([names(0), names(8, "Security"), names(8, "Living room"),
@@ -380,9 +380,10 @@ def test_the_names_give_way_to_the_icons_when_one_does_not_fit() -> None:
 # ---------------------------------------------------------------- the capture service
 
 
+@pytest.mark.parametrize("source", ["ha", "panel"])
 @pytest.mark.parametrize("shown", ["1", "0"])
-def test_without_the_tab_home_assistant_starts_no_recording_nobody_would_see(
-    monkeypatch: pytest.MonkeyPatch, shown: str
+def test_without_the_tab_nothing_starts_a_recording_nobody_would_see(
+    monkeypatch: pytest.MonkeyPatch, shown: str, source: str
 ) -> None:
     for key in ("ALLOW_MIC", "ALLOW_CAMERA"):
         monkeypatch.delenv(key, raising=False)
@@ -391,5 +392,5 @@ def test_without_the_tab_home_assistant_starts_no_recording_nobody_would_see(
     capture = _load(monkeypatch, "ha-kiosk-capture")
     monkeypatch.setattr(capture.Recorder, "_run", lambda self, target: None)
     refused = (False, "the Capture tab is off (CAPTURE_TAB=0)")
-    answer = capture.Recorder(None, None).start("audio", "ha")
+    answer = capture.Recorder(None, None).start("audio", source)
     assert answer == (refused if shown == "0" else (True, ""))

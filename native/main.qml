@@ -17,8 +17,8 @@ Window {
     property int current: 0
     property string displayState: "awake"
 
-    // Opt-in Capture screen (KIOSK_CAPTURE=1, ha-kiosk-capture on 127.0.0.1:10721). Appended as a
-    // synthetic last tab; win.layout.pages itself is left untouched for other code.
+    // Opt-in Capture screen (KIOSK_CAPTURE=1, ha-kiosk-capture on 127.0.0.1:10721). Added as a
+    // synthetic tab; win.layout.pages itself is left untouched for other code.
     property bool captureEnabled: false
     readonly property string captureApi: "http://127.0.0.1:10721"
     // Security tab: appears by itself when Brilliant reports Ring/Schlage devices (SECURITY_TAB=0 hides it).
@@ -32,8 +32,8 @@ Window {
         .concat(securityEnabled ? [securityTab] : [])
         .concat(captureEnabled ? [captureTab] : []), tabsSaid)
     readonly property int captureIndex: tabAt("capture")
-    function tabAt(type) {
-        return (allPages || []).findIndex(function (p) { return p.type === type; });
+    function tabAt(name) {
+        return (allPages || []).findIndex(function (p) { return p.tab === name; });
     }
 
     // What the settings say of the tabs: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab),
@@ -41,16 +41,12 @@ Window {
     // below), so a change needs no restart.
     property var tabsSaid: ({ kinds: [], pages: [], order: [] })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
-    function readTabs(over, env) {
-        function setting(key) {
-            var re = new RegExp("^[ \\t]*" + key + "[ \\t]*=.*$", "gm");       // the last line counts
-            return (over.match(re) || env.match(re) || [""]).pop().replace(/^[^=]*=?\s*["']?|["']?\s*$/g, "");
-        }
+    function readTabs(set) {             // set: what Ha.settings() gives
         var said = {
             kinds: ["music", "camera", "security", "capture"].filter(function (kind) {
-                return /^(0|off|false|no)\b/i.test(setting(kind.toUpperCase() + "_TAB")); }),
-            pages: LovelaceLayout.tabNames(setting("HIDDEN_PAGES")),
-            order: LovelaceLayout.tabNames(setting("TAB_ORDER"))
+                return /^(0|off|false|no)\b/i.test(set.get(kind.toUpperCase() + "_TAB")); }),
+            pages: LovelaceLayout.tabNames(set.get("HIDDEN_PAGES")),
+            order: LovelaceLayout.tabNames(set.get("TAB_ORDER"))
         };
         if (JSON.stringify(said) !== JSON.stringify(tabsSaid)) changeTabs(function () { tabsSaid = said; });
     }
@@ -63,9 +59,8 @@ Window {
     }
     // A tab by its name, or by its number among those that are shown. The first where there is none.
     function openTab(which) {
-        var name = LovelaceLayout.tabName(which);
-        current = /^\s*\d+\s*$/.test(which) ? parseInt(which)
-            : Math.max(0, allPages.findIndex(function (p) { return p.tab === name; }));
+        var at = /^\s*\d+\s*$/.test(which) ? parseInt(which) : tabAt(LovelaceLayout.tabName(which));
+        current = allPages[at] ? at : 0;
     }
     Connections { target: Panel; function onShowSecurity() { if (win.securityIndex >= 0) win.current = win.securityIndex; } }
     property double captureProbeStart: 0
@@ -279,9 +274,11 @@ Window {
     property string tabLabelsMode: "auto"
     readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)
     FontMetrics { id: tabFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
+    readonly property real tabWidth: tabs.width / Math.max(1, allPages.length)
+    readonly property real tabNameWidth: tabWidth - 4 * Theme.u
     readonly property bool tabNamesFit: {
-        var wide = tabs.width / Math.max(1, allPages.length) - 4 * Theme.u, font = tabFont.font;     // again with another font
-        return allPages.every(function (p) { return tabFont.advanceWidth(p.title) <= wide; });
+        var font = tabFont.font;         // again with another font
+        return allPages.every(function (p) { return tabFont.advanceWidth(p.title) <= tabNameWidth; });
     }
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
@@ -298,7 +295,7 @@ Window {
     }
     function readSettings() {
         var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
-        win.readTabs(over, env);
+        win.readTabs(Ha.settings(over, env));
         function setting(re) { return re.exec(over) || re.exec(env); }
         var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
         if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
@@ -401,14 +398,14 @@ Window {
             Repeater {
                 model: win.allPages
                 Item {
-                    width: tabs.width / Math.max(1, win.allPages.length); height: tabs.height
+                    width: win.tabWidth; height: tabs.height
                     readonly property bool sel: index === win.current
                     Column {
                         anchors.centerIn: parent; spacing: 2 * Theme.u
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 26; name: modelData.icon
                                color: parent.parent.sel ? Theme.amber : Theme.textDim }
                         Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title; visible: win.tabLabels
-                                width: Math.min(implicitWidth, tabs.width / Math.max(1, win.allPages.length) - 4 * Theme.u)
+                                width: Math.min(implicitWidth, win.tabNameWidth)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }
                     MouseArea { anchors.fill: parent; onClicked: win.tapTab(index) }
@@ -596,10 +593,7 @@ Window {
         MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }
     }
     // After waking from night/dim, go back to Home.
-    onCurrentChanged: {
-        if (current > 0 && current >= allPages.length) current = 0;     // page:<n> where there are fewer
-        else if (pages.currentIndex !== current) pages.currentIndex = current;
-    }
+    onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
         if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }
