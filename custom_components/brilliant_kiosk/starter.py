@@ -109,14 +109,21 @@ async def async_create_dashboard(hass: HomeAssistant, asked: str | None) -> None
                     translation_placeholders={"help": HELP},
                 ) from err
             return
-        found = hass.data[LOVELACE_DATA].dashboards.get(URL_PATH)
-        if found is None or found.mode != MODE_STORAGE or not await _async_is_empty(found):
+        if await async_dashboard_in_use(hass):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="dashboard_in_use",
                 translation_placeholders={"url": URL_PATH},
             )
-        await found.async_save(starter_config(hass))
+        await hass.data[LOVELACE_DATA].dashboards[URL_PATH].async_save(starter_config(hass))
+
+
+async def async_dashboard_in_use(hass: HomeAssistant) -> bool:
+    """Whether the dashboard is there and has something on it that must not be lost."""
+    if not async_panel_exists(hass, URL_PATH):
+        return False
+    found = hass.data[LOVELACE_DATA].dashboards.get(URL_PATH)
+    return found is None or found.mode != MODE_STORAGE or not await _async_is_empty(found)
 
 
 async def _async_is_empty(dashboard: LovelaceConfig) -> bool:

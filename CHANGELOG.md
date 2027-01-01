@@ -21,6 +21,11 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **`SCREENSAVER_PHOTOS` chooses which photos the screensaver shows**, and replaces `STOCK_ART`: `fallback` (your photos, or the built-in pictures if you have none), `only_mine`, `mix`, or `only_stock`, which is new. `only_mine` is what `STOCK_ART=off` was, a name that sounded as if no photos were shown. In Home Assistant it is **Screensaver photos**. `STOCK_ART` still works as before while `SCREENSAVER_PHOTOS` is not set, so nothing changes on a panel that has it. An older version of the kiosk does not know `SCREENSAVER_PHOTOS`: after a rollback, a choice made under the new name is not used, and `STOCK_ART` counts again.
 - **A Home Assistant entity can decide when it is night.** Set **Night source** to `entity` and **Night entity** to a switch, a helper, or another entity that is on at night, and every panel with the same entity follows it. The panel changes within seconds. When Home Assistant gives no answer for 10 minutes, the panel goes by **Night start** and **Night end**. The sensor **Night decided by** says which of the two counts and why. The settings are `NIGHT_SOURCE` and `NIGHT_ENTITY`, and nothing changes until you set them.
 
+### Changed
+- **Create default dashboard can no longer be pressed by mistake.** The button is unavailable while the
+  panels' dashboard has cards on it. It never changed such a dashboard, but its message suggested deleting
+  it. In integration 0.5.13.
+
 ### Fixed
 - **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now
   leaves by itself after about 10 minutes.

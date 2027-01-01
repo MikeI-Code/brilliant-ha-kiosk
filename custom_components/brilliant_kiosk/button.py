@@ -12,8 +12,13 @@ from homeassistant.components.button import (
 )
 from homeassistant.components.button.const import ButtonDeviceClass
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_ON, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    EVENT_LOVELACE_UPDATED,
+    EVENT_PANELS_UPDATED,
+    STATE_ON,
+    EntityCategory,
+)
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -25,7 +30,7 @@ from .coordinator import BrilliantKioskCoordinator
 from .entity import BrilliantKioskEntity
 from .errors import panel_errors
 from .repairs import find_integration_update_entity
-from .starter import async_create_dashboard
+from .starter import async_create_dashboard, async_dashboard_in_use
 
 PARALLEL_UPDATES = 1
 
@@ -158,13 +163,33 @@ class CheckForUpdatesButton(BrilliantKioskEntity, ButtonEntity):
 
 
 class CreateDashboardButton(BrilliantKioskEntity, ButtonEntity):
-    """Make the dashboard of the panels' screens, or fill an empty one."""
+    """Make the dashboard of the panels' screens, or fill an empty one.
+
+    Unavailable while that dashboard has cards: a press acts at once, without a question first.
+    """
 
     _attr_entity_category = EntityCategory.CONFIG
+    _in_use = True
 
     def __init__(self, coordinator: BrilliantKioskCoordinator) -> None:
         """Initialise."""
         super().__init__(coordinator, "create_dashboard")
+
+    @property
+    def available(self) -> bool:
+        """Only while there is nothing to lose."""
+        return super().available and not self._in_use
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the dashboard: it is made, deleted, filled or emptied."""
+        await super().async_added_to_hass()
+        for event in (EVENT_PANELS_UPDATED, EVENT_LOVELACE_UPDATED):
+            self.async_on_remove(self.hass.bus.async_listen(event, self._async_look))
+        self._in_use = await async_dashboard_in_use(self.hass)
+
+    async def _async_look(self, _event: Event) -> None:
+        self._in_use = await async_dashboard_in_use(self.hass)
+        self.async_write_ha_state()
 
     async def async_press(self) -> None:
         """Create it; one with cards on it is refused, never changed."""

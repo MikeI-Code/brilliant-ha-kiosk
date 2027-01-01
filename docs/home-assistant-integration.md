@@ -114,7 +114,11 @@ To edit it, open it, click the pencil, change the cards and press **Save**. The 
 change within about a second.
 
 If you deleted it, or made an empty one yourself, press **Create default dashboard** on the panel's
-device page. It never changes a dashboard that has cards on it.
+device page. While the dashboard has cards on it, the button is unavailable (from version 0.5.13), so it
+can't be pressed by mistake, and your dashboard is never changed.
+
+**Don't delete the dashboard just to try the button.** All panels that show it lose their screens, and
+only a Home Assistant backup brings your cards back.
 
 With version 0.5.11 or older, create it yourself:
 
@@ -403,7 +407,7 @@ The full list, on the device **"\<Room\> Brilliant kiosk"**:
 | Dim level | number (config), 0-15 | enabled | `DIM_LEVEL` in `kiosk.env`; writing it restarts the display service. |
 | Minimum level | number (config), 0-15 | enabled | `MIN_LEVEL` in `kiosk.env`; writing it restarts the display service. |
 | Check for updates | button (config) | enabled | Looks for new kiosk releases now (one check covers all panels) and has the Marketplace look for a new version of this integration. Installs nothing. |
-| Create default dashboard | button (config) | enabled | Creates the dashboard of the panels' screens, or fills it when it is empty ([Creating the screens](#creating-the-screens)). One with cards on it is never changed. |
+| Create default dashboard | button (config) | enabled | Creates the dashboard of the panels' screens, or fills it when it is empty. Unavailable while it has cards ([Creating the screens](#creating-the-screens)). One with cards on it is never changed. |
 | Restart kiosk | button | enabled | Restarts `ha-kiosk.service`. |
 | Reboot panel | button (config) | enabled | Reboots the panel. |
 | Restart voice | button | disabled | Restarts `ha-kiosk-voice.service`. |
