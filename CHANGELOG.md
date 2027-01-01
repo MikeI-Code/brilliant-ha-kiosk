@@ -10,33 +10,8 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 ## Unreleased (nightly)
 
 ### Added
-- **Reduce Bluetooth scanning**, a setting for the 1st generation (i.MX6) panels. It is off by default. Brilliant's software has every Bluetooth packet of every device in range reported, 58 a second in our kitchen, and handling them took 11 to 13 % of one of the panel's two processor cores. With the setting on, the panel listens a tenth of the time instead of half, and that falls to under 4 %. Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Turn it on with the panel's switch in Home Assistant, or with `BLUETOOTH_SCAN_LESS=1`.
-- **Brilliant locks**, a switch for homes without Schlage locks in the Brilliant app (`BRILLIANT_LOCKS`, on by default). Switched off, the panel never asks Brilliant's software for locks and shows none of them on the Security tab. Locks from Home Assistant are not affected.
-- **`LOAD_POLL_SECS`**, a setting for how often a wired load's power is read while nothing is switched or dimmed. The default is every 10 seconds; it was every second. A light that is switched or dimmed is still reported at once. Lower it, down to 1, if you use the power sensor for monitoring.
-- **Brilliant's Smart Dimmers and Smart Plugs in Home Assistant.** They have no Wi-Fi, so a panel passes your commands on over Brilliant's Bluetooth mesh network. This needs MQTT.
-  - Nothing is added by itself. Home Assistant gets a new device, **Brilliant Smart Switches**, with one **Add …** switch for each device the panels find, all off at first. Turn one on to add that Smart Dimmer as a light, or that Smart Plug as a switch (outlet). Turn it off to take it out again.
-  - One panel serves all of them, and another takes over by itself when that panel goes offline. `MESH_LIGHTS=off` in a panel's settings file keeps that panel out of it.
-  - A device you remove in the Brilliant app leaves Home Assistant by itself: after about 30 seconds, or after about 10 minutes when it was the last one in the home.
-  - Tested with a Smart Dimmer. A Smart Plug has not been tried on a real one yet.
-- **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
-  Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the
-  time. On our test panel that left Wi-Fi less than a quarter of its speed. With the setting on, the
-  panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
-  work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
-  or with `CAMERA_WIFI_FIRST=1`.
 - **A list to choose from on select tiles.** A tile for a setting with more than four options, such as **Screensaver
   background**, opens a list when you tap it. Before, each tap only went on to the next option.
-- **Tap the open tab to go back to the top of its page**
-  ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
-- **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
-  Unlocking takes two taps, and view-only panels don't show them
-  ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
-- **The integration creates the dashboard for the panels' screens** when there is none yet, with your
-  weather, climate, lights by room and speakers. A **Create default dashboard** button does the same
-  later, or fills an empty one. In integration 0.5.12, which still installs kiosk v1.7.8
-  ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
-- **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
-  `CAMERA_POPUP_PAUSE`).
 - **A color or gradient as the screensaver background**, in place of photos. With MQTT, the panel's device in Home Assistant has two new settings: choose **Still Color/Gradient** instead of **Still Photos** for **Screensaver background**, and type the color into **Screensaver color**, such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180`. Type `theme` to use the background of the panel's own screens. In `kiosk.env` these are `SCREENSAVER_BACKGROUND=color` and `SCREENSAVER_COLOR`. The widgets look the same on it as over photos. What is not a color shows as black, and the panel's log says so.
 - **A moving gradient as the screensaver background** (**Moving Color/Gradient**, or `SCREENSAVER_BACKGROUND=moving_gradient` in `kiosk.env`): colors that flow into each other all the time. Choose between three looks (`bands`, `waves`, and `areas`), your own two to four colors or the theme's, the speed (1 to 6), and the frame rate (10, 15, or 30 pictures a second; more looks smoother, and makes the panel work harder and get warmer). With MQTT, each is a setting of the panel's device in Home Assistant and is there within a few seconds. The default is blue and purple waves at speed 3. Unless you choose a frame rate, this and the other moving backgrounds draw 15 pictures a second on a 1st generation panel, and 30 on a 2nd generation one.
 - **A starfield as the screensaver background** (`SCREENSAVER_BACKGROUND=starfield`): stars that fly toward you on a black screen. Choose trails (off unless you turn them on), the speed, the number of stars, their color, and the frame rate (10, 15, 20, or 30 pictures a second; more looks smoother, and makes the panel work harder and get warmer). With MQTT, each is a setting of the panel's device in Home Assistant and is there within a few seconds.
@@ -44,6 +19,62 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **The screensaver has widgets, and they can stand anywhere on it.** The clock, the date, and the weather are the first three. There are three rows at the top and three at the bottom, each with a left, a center, and a right place (`SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_WEATHER_POSITION`). The clock and the date can each be hidden (`SCREENSAVER_CLOCK=0`, `SCREENSAVER_DATE=0`), as the weather could before, or all widgets (`SCREENSAVER_FOREGROUND=off`). `SCREENSAVER_SHADE` chooses what helps to read them: a darker background behind them (`gradient`), a large, soft shadow (`shadow`), or `nothing`, and `SCREENSAVER_SHADE_GRADIENT_LEVEL` and `SCREENSAVER_SHADE_SHADOW_LEVEL` how dark each of the two is. `SCREENSAVER_TINT` covers the whole background with a color (`SCREENSAVER_TINT_COLOR`), as strong as you like. With MQTT, each is a setting of the panel's device in Home Assistant and is there within a few seconds. Unless you change them, the screensaver looks as before with photos.
 - **The clock, the date, and the weather each have several forms** (**Screensaver clock form** and so on, or `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_FORM`, and `SCREENSAVER_WEATHER_FORM` in `kiosk.env`). The clock can be large, small, giant, stacked, analog, or tiny, the date long, short, with a large weekday, or tiny, and the weather large, small, text only, the next five hours, or five days. The first of each is how it looked before.
 - **`SCREENSAVER_PHOTOS` chooses which photos the screensaver shows**, and replaces `STOCK_ART`: `fallback` (your photos, or the built-in pictures if you have none), `only_mine`, `mix`, or `only_stock`, which is new. `only_mine` is what `STOCK_ART=off` was, a name that sounded as if no photos were shown. In Home Assistant it is **Screensaver photos**. `STOCK_ART` still works as before while `SCREENSAVER_PHOTOS` is not set, so nothing changes on a panel that has it. An older version of the kiosk does not know `SCREENSAVER_PHOTOS`: after a rollback, a choice made under the new name is not used, and `STOCK_ART` counts again.
+- **A Home Assistant entity can decide when it is night.** Set **Night source** to `entity` and **Night entity** to a switch, a helper, or another entity that is on at night, and every panel with the same entity follows it. The panel changes within seconds. When Home Assistant gives no answer for 10 minutes, the panel goes by **Night start** and **Night end**. The sensor **Night decided by** says which of the two counts and why. The settings are `NIGHT_SOURCE` and `NIGHT_ENTITY`, and nothing changes until you set them.
+- **Two-finger gestures for the lights you choose.** Tap with two fingers to turn them on or off, or slide to dim them together: each starts from its own level, and all of them reach full, or off, at the same point. They can be any lights in Home Assistant (`GESTURE_LIGHTS`, or **Lights gestures** on the panel's device), or all the lights wired to a multi-gang panel (`LOAD_ENTITIES`, which also gives their tiles local control). Before, the gestures only worked for the panel's first wired light. The integration's diagnostics hide both settings.
+
+### Fixed
+- **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now
+  leaves by itself after about 10 minutes.
+- **A panel could show old states for many minutes after it lost Home Assistant.** If Home Assistant's computer lost power or the network failed, the panel did not detect it: there was no banner, and taps had no effect. The panel now checks the connection when a tap gets no reply, when the screen wakes, and after 1 minute without a message. It first shows **Waiting for Home Assistant to respond**, and if there is still no reply, it shows that it is disconnected and reconnects.
+- **A panel could stay on "Reconnecting to Home Assistant" until it was restarted.** If the network failed while the panel was signing in, for example after a power cut, the panel waited for a reply without a time limit and did not try again. It now starts a new attempt after 75 seconds.
+- **On the screensaver, a long date and a long weather line were drawn over each other**, such as "Wednesday, December 30" and "Partly cloudy · 75° / 58°". The two stand side by side, and nothing checked whether both fit. Now the panel measures them. When they don't fit, the weather is written in two lines, with the day's high and low below its word. With a larger **Text size** the date uses two lines as well.
+- **The first tap after a two-finger gesture was ignored.** After a tap or a slide with two or more fingers, the tiles took no tap and the pages did not scroll until the screen had been touched once more. The panel took Qt's last report about a lifted finger for a finger that was still down. It now counts only fingers that are on the screen.
+
+## [v1.8.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.8.0) — 2027-01-01 — Smoother screens, steadier live video, and many more settings in Home Assistant
+
+Updating is recommended for everyone. Thanks to @jamescobalt, who wrote much of this
+([#41](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/41),
+[#44](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/44),
+[#47](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/47),
+[#48](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/48),
+[#49](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/49),
+[#50](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/50)), and to @eddiekloesel-lang and @reuter
+for their ideas and reports.
+
+**Good to know:**
+- A Smart Plug has not been tried on a real one yet. The last Smart Dimmer or Smart Plug you remove in
+  the Brilliant app can stay in Home Assistant.
+- On 2nd generation (i350) panels, each live view keeps about 15 MB of memory until the screen restarts,
+  and a camera stream that breaks off can freeze the screen. Both were there before, and a fix is being
+  reviewed ([#55](https://github.com/MikeI-Code/brilliant-ha-kiosk/pull/55)).
+- The new screensaver backgrounds and widgets are not in this release. They are on the nightly channel,
+  and their settings can still change.
+
+### Added
+- **Reduce Bluetooth scanning**, a setting for the 1st generation (i.MX6) panels. It is off by default. Brilliant's software has every Bluetooth packet of every device in range reported, 58 a second in our kitchen, and handling them took 11 to 13 % of one of the panel's two processor cores. With the setting on, the panel listens a tenth of the time instead of half, and that falls to under 4 %. Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Turn it on with the panel's switch in Home Assistant, or with `BLUETOOTH_SCAN_LESS=1`.
+- **Brilliant locks**, a switch for homes without Schlage locks in the Brilliant app (`BRILLIANT_LOCKS`, on by default). Switched off, the panel never asks Brilliant's software for locks and shows none of them on the Security tab. Locks from Home Assistant are not affected.
+- **`LOAD_POLL_SECS`**, a setting for how often a wired load's power is read while nothing is switched or dimmed. The default is every 10 seconds; it was every second. A light that is switched or dimmed is still reported at once. Lower it, down to 1, if you use the power sensor for monitoring.
+- **Brilliant's Smart Dimmers and Smart Plugs in Home Assistant.** They have no Wi-Fi, so a panel passes your commands on over Brilliant's Bluetooth mesh network. This needs MQTT.
+  - Nothing is added by itself. Home Assistant gets a new device, **Brilliant Smart Switches**, with one **Add …** switch for each device the panels find, all off at first. Turn one on to add that Smart Dimmer as a light, or that Smart Plug as a switch (outlet). Turn it off to take it out again.
+  - One panel serves all of them, and another takes over by itself when that panel goes offline. `MESH_LIGHTS=off` in a panel's settings file keeps that panel out of it.
+  - Tested with a Smart Dimmer. A Smart Plug has not been tried on a real one yet.
+- **Prioritize Wi-Fi during live video**, a setting for the i350 panels. It is off by default. Wi-Fi and
+  Bluetooth share an antenna there, and Brilliant's software listens for Bluetooth devices half of the
+  time. On our test panel that left Wi-Fi less than a quarter of its speed. With the setting on, the
+  panel listens a tenth of the time while live video is open. Bluetooth sensors and switches still
+  work, but can react a little later meanwhile. Turn it on with the panel's switch in Home Assistant,
+  or with `CAMERA_WIFI_FIRST=1`.
+- **Tap the open tab to go back to the top of its page**
+  ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
+- **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
+  Unlocking takes two taps, and view-only panels don't show them
+  ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
+- **The integration creates the dashboard for the panels' screens** when there is none yet, with your
+  weather, climate, lights by room and speakers. A **Create default dashboard** button does the same
+  later, or fills an empty one. In integration 0.5.12 and later
+  ([#45](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/45)).
+- **A sensor can open a camera**, such as the person detection of a gate camera (`CAMERA_POPUP`,
+  `CAMERA_POPUP_PAUSE`).
 - **More panel settings in Home Assistant.** With MQTT, the panel's device has entities for settings that were only in `kiosk.env`: **Night start**, **Night end**, **Close controls after**, **Night wake time**, **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness**, **Seconds per photo**, **Screensaver weather**, **Photo folder**, **Light sensor**, **Motion clear time**, **Capture**, **Capture camera**, **Voice satellite**, **Intercom**, and **Intercom microphone**. The panel checks every value, and each entity has an `explanation` attribute that says what it does. Changes that come within a few seconds restart a service once together, so a run of them cannot trip systemd's start limit.
 - **Touch sliders can be set up from Home Assistant over MQTT.** A panel with touch sliders gets **Slider *n* controls**, **Slider *n* gang**, and **Slider *n* feed** for each of them, and a **Slider pop-up** switch. A wired load is chosen by the name Brilliant shows for it, and an always-on load is refused, because the slider service stops on one.
 - **The new switches respect the privacy locks.** With `ALLOW_MIC=0`, **Voice satellite** and **Intercom microphone** can't be turned on and show off, and so does **Capture camera** with `ALLOW_CAMERA=0`. **Capture** shows off while it has nothing to record with. Their attributes `stored` and `blocked_by` say what is kept and why.
@@ -53,8 +84,6 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **An optional PIN for unlocking** (`UNLOCK_SECRET_PIN`, off by default). The panel then asks for it
   before it unlocks any lock, on the camera pop-up, the Security tab and the dashboard. Three wrong PINs
   pause unlocking for 5 minutes. Locking never needs it.
-- **A Home Assistant entity can decide when it is night.** Set **Night source** to `entity` and **Night entity** to a switch, a helper, or another entity that is on at night, and every panel with the same entity follows it. The panel changes within seconds. When Home Assistant gives no answer for 10 minutes, the panel goes by **Night start** and **Night end**. The sensor **Night decided by** says which of the two counts and why. The settings are `NIGHT_SOURCE` and `NIGHT_ENTITY`, and nothing changes until you set them.
-- **Two-finger gestures for the lights you choose.** Tap with two fingers to turn them on or off, or slide to dim them together: each starts from its own level, and all of them reach full, or off, at the same point. They can be any lights in Home Assistant (`GESTURE_LIGHTS`, or **Lights gestures** on the panel's device), or all the lights wired to a multi-gang panel (`LOAD_ENTITIES`, which also gives their tiles local control). Before, the gestures only worked for the panel's first wired light. The integration's diagnostics hide both settings.
 
 ### Changed
 - **The settings switches refuse what they do not know.** A switch took any payload but `ON` as `OFF`, and a bad number or option was dropped without a word. Such a command is now refused, the old value stays, and **Last settings change** says why. A command for the value the panel already has restarts nothing.
@@ -63,18 +92,16 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **A photo folder chosen in Home Assistant is used at once.** The photo sync read `HA_PHOTO_FOLDER` only when the kiosk started. The MQTT service now tells it when the folder changes, so nothing has to keep checking.
 
 ### Fixed
-- **The first tap after a two-finger gesture was ignored.** After a tap or a slide with two or more fingers, the tiles took no tap and the pages did not scroll until the screen had been touched once more. The panel took Qt's last report about a lifted finger for a finger that was still down. It now counts only fingers that are on the screen.
 - **The screen was slow and jerky on 1st generation panels**: a swipe to the next tab showed about 10 pictures a second and began to move a fifth of a second after the touch, and a page with many favorites or cards showed one or two. Every text on every card is a drawing command of its own, and the graphics driver of those panels needs about half a millisecond for each. A page was 50 to 400 commands, because what had scrolled out of sight was drawn too, and two pages were drawn anew for every step of a swipe. Now what is out of sight is not drawn, and each page shows as a picture that stays as it is while the pages are swiped. So a page that is swiped in shows as it last stood on the screen, and as it is now once the swipe is over.
 - **Going to a tab with cameras or music was jerky, and sometimes the tab just appeared without sliding in.** Its pictures began to load the moment the swipe began, and fetching and decoding them took the processor that the animation needed. The Music tab also made the cards, thumbnails, and titles of all its favorites at once, which stopped everything for a second or two. Now pictures load once the pages stand still, from the top down, and fade in; a favorite is made when it comes into sight; and a camera's last still stays until the next one has arrived.
 - **A finger on the screen kept the display service busy.** It started waiting for the next touch anew after every touch event, which was 10 to 20 new processes a second, just while the screen had the most to draw. It now rests for a second after a touch.
 - **Smart Dimming started a new Python program every minute**, which took about 3 % of a processor core on a 1st generation panel, all day. One program now stays and reports every minute.
 - **The kiosk looked every second for changes that seldom come**: it asked Brilliant's message bus for the wired lights, for movement (twice), and for the whole Ring device, and the screen read the display's state three times a second and the settings every five seconds, day and night. Brilliant's bus now tells the bridge when a light, a movement, a doorbell, or the alarm changes, the kernel tells it when the display's state or a settings file is written, and the bridge tells the screen and the MQTT service. Behind each of these a slower look remains (2 to 10 seconds), and whoever is not told, or finds a change that nobody told of, goes on looking as before.
+- **A wrong number for `DIAG_SECS` or `MOTION_CLEAR_SECS` stopped most updates to Home Assistant over MQTT**, such as movement and
+  the display's state. The default, 60 seconds, is now used instead.
 - **The screen's log had errors when its pages were made anew**, such as at each start: `Property 'arm' of object [null] is not a function`, or `Value is null`. Pictures and forecasts for a page that is gone are now dropped.
-- **A panel could show old states for many minutes after it lost Home Assistant.** If Home Assistant's computer lost power or the network failed, the panel did not detect it: there was no banner, and taps had no effect. The panel now checks the connection when a tap gets no reply, when the screen wakes, and after 1 minute without a message. It first shows **Waiting for Home Assistant to respond**, and if there is still no reply, it shows that it is disconnected and reconnects.
-- **A panel could stay on "Reconnecting to Home Assistant" until it was restarted.** If the network failed while the panel was signing in, for example after a power cut, the panel waited for a reply without a time limit and did not try again. It now starts a new attempt after 75 seconds.
 - **The clocks were set anew every second**, though they show minutes. They are now set at each full minute.
 - **A dark screen took up to three seconds to light when someone walked up, and was deaf for a second after it lit.** The display service waited for a touch two seconds at a time and only then looked whether somebody had moved, and it paused a second between turning the backlight on and telling the screen that it was awake. Now the bridge ends that wait the moment Brilliant's bus tells of a movement, and also for the doorbell and the Wake button, and the pause is gone.
-- **On the screensaver, a long date and a long weather line were drawn over each other**, such as "Wednesday, December 30" and "Partly cloudy · 75° / 58°". The two stand side by side, and nothing checked whether both fit. Now the panel measures them. When they don't fit, the weather is written in two lines, with the day's high and low below its word. With a larger **Text size** the date uses two lines as well.
 - **Panels lost their connection after Home Assistant restarted**, sometimes several times. Each panel
   asked for every change of every entity in the home at once. While Home Assistant starts, that can be
   more than a panel can keep up with, and Home Assistant then disconnects it ("Client unable to keep
@@ -100,7 +127,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Ring cameras streamed with nobody watching.** One without a still was made to stream live, over and
   over. That helps some other cameras get a still, but not Ring's, and it drains their batteries.
 - **`PHOTO_SECS` did nothing on a panel installed from Home Assistant.** The setup tool writes every setting in quotes, and the screensaver only read the number without them, so each photo stayed 15 seconds. It now reads both. Where `kiosk.env` has the setting twice, the last line now counts, as for the other settings.
-- **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This needs a new release of `pybrilliantkiosk`.
+- **A setting from the integration could do nothing after the same setting was changed over MQTT.** The library only knew five of the settings that MQTT stores in `overrides.env`, so it left the others there, such as **Text size**, **Tab names**, and **Motion ends screensaver**, and the stored value kept winning over the new one. It now treats every setting in that file as stored, and hides a password among them in diagnostics. This part needs integration 0.5.13 or later.
 
 ## [v1.7.8](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.7.8) — 2026-12-28 — Steady memory, faster scrolling, safer settings
 
