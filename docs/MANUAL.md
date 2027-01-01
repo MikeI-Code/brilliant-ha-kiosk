@@ -277,8 +277,8 @@ so they have no effect with the kiosk installed.
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
-| **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: turn one off to take that tab off the panel's screen (section 4, *Hiding tabs*). **Capture tab** also restarts the capture service |
-| **Tab order**, **Start tab**, **Hidden pages** | `TAB_ORDER`, `START_TAB`, and `HIDDEN_PAGES`: the order of this panel's tabs, the one that is open when it wakes, and the dashboard pages it leaves out (section 4, *Hiding tabs* and *The order of the tabs*) |
+| **Music tab**, **Cameras tab**, **Security tab**, **Capture tab** | `MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, and `CAPTURE_TAB`: each shows that tab on the panel's screen while it is on (section 4, *Choosing which tabs are shown*). **Capture tab** also restarts the capture service |
+| **Tab order**, **Start tab**, **Hidden pages** | `TAB_ORDER`, `START_TAB`, and `HIDDEN_PAGES`: the order of this panel's tabs, the one that is open when it wakes, and the dashboard pages it leaves out (section 4, *Choosing which tabs are shown* and *The order of the tabs*) |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
@@ -1005,30 +1005,33 @@ Every Material Design icon (`mdi:…`) from HA's icon picker works.
 behind a Universal Devices eisy/Polisy/ISY hub appear as normal entities once Home Assistant's
 *Universal Devices ISY/IoX* integration is added (section 2.8), and their scenes work well as tiles.
 
-### Hiding tabs
+### Choosing which tabs are shown
 
-All panels build their tabs from the same dashboard. A panel that does not need one of these tabs can
-leave it out: turn off its switch on the panel's Home Assistant device, or set it in the panel's own
-`kiosk.env`. All of them are on by default.
+All panels build their tabs from the same dashboard, and each panel can choose which of them it shows. Four
+tabs have a switch of their own on the panel's Home Assistant device, and a setting in the panel's own `kiosk.env`.
+On means that the tab is shown, and all four are on by default.
 
-| Switch | Off in `kiosk.env` | What goes, and what stays |
+| Switch | In `kiosk.env` | What it shows, and what stays when it is off |
 |---|---|---|
-| **Music tab** | `MUSIC_TAB=0` | The view with the URL `music` or `sonos`. Media tiles on other tabs stay |
-| **Cameras tab** | `CAMERA_TAB=0` | The view with the URL `cameras` or `camera`. Other pages with cameras (**Hidden pages** is for those), camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
-| **Security tab** | `SECURITY_TAB=0` | The Security tab, and with it arming, disarming, and the locks there. The status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
-| **Capture tab** | `CAPTURE_TAB=0` | The Capture tab. The panel then records nothing: one that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
+| **Music tab** | `MUSIC_TAB` | The view with the URL `music` or `sonos`. Off: media tiles on other tabs stay |
+| **Cameras tab** | `CAMERA_TAB` | The view with the URL `cameras` or `camera`. Off: other pages with cameras (**Hidden pages** is for those), camera tiles on other tabs, the doorbell pop-up, and cameras that a sensor opens stay |
+| **Security tab** | `SECURITY_TAB` | The Security tab, and with it arming, disarming, and the locks there. Off: the status line on Home stays, but a tap on it opens nothing. With `SECURITY_ACCESS=off` there is no such tab, whatever the switch says |
+| **Capture tab** | `CAPTURE_TAB` | The Capture tab. Off: the panel records nothing. A recording that Home Assistant asks for is refused with a `capture_error`, because nothing on the screen would show it |
 
-To leave out any other page of the dashboard, name it in **Hidden pages** (`HIDDEN_PAGES=garden,office`).
+In `kiosk.env`, `1` shows the tab and `0` does not, such as `MUSIC_TAB=0`.
+
+Every other page of the dashboard is shown, also one that you add later. To leave one out on this panel, name
+it in **Hidden pages** (`HIDDEN_PAGES=garden,office`).
 How a page is named is in *The order of the tabs* below.
 
-The screen follows at once, without a restart, and the page of a hidden tab is not
-loaded. If the tab that is open gets hidden, the start tab opens (the first one, unless you chose another); any
-other tab stays open. If every tab is hidden, the screen says so and how to turn one back on. `page:<n>`
-in a gesture counts the tabs that are shown, so a number can mean another tab after you hide one. A
+The screen follows at once, without a restart, and the page of a tab that is not shown is not
+loaded. If the tab that is open is turned off, the start tab opens (the first one, unless you chose another); any
+other tab stays open. If no tab is left, the screen says so and how to turn one back on. `page:<n>`
+in a gesture counts the tabs that are shown, so a number can mean another tab after you turn one off. A
 name, as in `page:music`, always means the same tab. Without such a tab, the first one opens.
 
 This tidies the screen. It is not a lock: anyone who can change the panel's device in Home Assistant can
-turn a tab back on, also one that `kiosk.env` hides. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
+turn a tab back on, also one that is off in `kiosk.env`. To keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`
 (section 2.13).
 
 ### The order of the tabs
@@ -1336,10 +1339,10 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
 | `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, or when there are too many tabs for the names to fit, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
-| `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Hiding tabs*). Also the panel's **Music tab** and **Cameras tab** switches |
+| `MUSIC_TAB`, `CAMERA_TAB` | `1` | `0` = no Music or Cameras tab on this panel (section 4, *Choosing which tabs are shown*). Also the panel's **Music tab** and **Cameras tab** switches |
 | `TAB_ORDER` | empty | The order of the tabs on this panel, such as `home,music,security,lights`; tabs that are not listed come last, and empty is the dashboard's order (section 4, *The order of the tabs*). Also the panel's **Tab order** text |
 | `START_TAB` | empty | The tab that is open when the panel wakes, and after two minutes without a touch, such as `security`; empty is the first tab (section 4, *The order of the tabs*). Also the panel's **Start tab** text |
-| `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Hiding tabs*). Also the panel's **Hidden pages** text |
+| `HIDDEN_PAGES` | empty | Dashboard pages this panel does not show, such as `garden,office` (section 4, *Choosing which tabs are shown*). Also the panel's **Hidden pages** text |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
@@ -1488,7 +1491,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 |---|---|---|
 | `KIOSK_CAPTURE` | `0` | `1` = Capture screen and clip API (§2.11) |
 | `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips |
-| `CAPTURE_TAB` | `1` | `0` = no Capture tab on the panel, and recordings started by Home Assistant are refused (section 4, *Hiding tabs*). Also the panel's **Capture tab** switch |
+| `CAPTURE_TAB` | `1` | `0` = no Capture tab on the panel, and recordings started by Home Assistant are refused (section 4, *Choosing which tabs are shown*). Also the panel's **Capture tab** switch |
 | `CAPTURE_PORT` | `10720` | LAN port serving clips; local control port is this + 1 |
 | `CAPTURE_ALLOW` | host in `HA_URL` | Addresses allowed to download clips |
 | `CAPTURE_BIND` | auto | LAN address the clip server listens on |

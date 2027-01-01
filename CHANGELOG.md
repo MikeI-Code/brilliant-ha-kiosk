@@ -26,11 +26,11 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   or with `CAMERA_WIFI_FIRST=1`.
 - **Tap the open tab to go back to the top of its page**
   ([#42](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/42)).
-- **Hide tabs you don't use on a panel**: the Music, Cameras, Security, or Capture tab, each with a switch of the panel in Home Assistant or in `kiosk.env` (`MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, `CAPTURE_TAB`). All are on by default. The screen follows at once, without a restart. A tab that `kiosk.env` hides can be shown again from Home Assistant: to keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`. Without the Capture tab the panel records nothing, also not for Home Assistant.
-- **Hide any page of the dashboard on a panel**, with the panel's **Hidden pages** text in Home Assistant or `HIDDEN_PAGES=garden,office` in `kiosk.env`.
+- **Choose which tabs a panel shows**: Music, Cameras, Security, and Capture each have a switch of the panel in Home Assistant or in `kiosk.env` (`MUSIC_TAB`, `CAMERA_TAB`, `SECURITY_TAB`, `CAPTURE_TAB`). All are on by default. The screen follows at once, without a restart. A tab that is off in `kiosk.env` can be shown again from Home Assistant: to keep people from arming or unlocking at a panel, use `SECURITY_ACCESS`. Without the Capture tab the panel records nothing, also not for Home Assistant.
+- **Choose which pages of the dashboard a panel shows**: all of them, except those in the panel's **Hidden pages** text in Home Assistant or `HIDDEN_PAGES=garden,office` in `kiosk.env`.
 - **Each panel can have its own tab order**, with Security and Capture anywhere between the pages: the panel's **Tab order** text in Home Assistant, or `TAB_ORDER=home,music,security,lights` in `kiosk.env`. Tabs you don't list come last. Without it, the order stays as it was.
 - **Choose the tab that is open when the panel wakes**, and after two minutes without a touch: the panel's **Start tab** text in Home Assistant, or `START_TAB=security` in `kiosk.env`. The tab keeps its place in the bar. Without it, the first tab opens, as before.
-- **Gestures can open a tab by its name**, such as `page:music`. Unlike a number, a name still means the same tab after you move or hide one.
+- **Gestures can open a tab by its name**, such as `page:music`. Unlike a number, a name still means the same tab after you move one or turn one off.
 - **Locks from Home Assistant on the camera pop-up**, one or more for each camera (`CAMERA_LOCKS`).
   Unlocking takes two taps, and view-only panels don't show them
   ([#36](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/36)).
