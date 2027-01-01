@@ -1042,7 +1042,8 @@ TAB_ORDER=home,music,security,lights
 - The first tab is the one that opens after the screen was asleep, and after two minutes without a touch.
 
 Only this panel changes: the dashboard and the other panels keep their order. The screen follows at
-once, and the tab that is open stays open.
+once, and the tab that is open stays open. Only a panel that is on its first tab, where it rests, goes
+to the new first tab.
 
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
 > `native/layout.example.json`), then re-run `scripts/install.sh`.
