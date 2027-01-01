@@ -8,8 +8,7 @@ Tile {
     readonly property var load: entity !== "" ? Panel.loadState(entity) : null
     readonly property bool local: !!load && load.available
     readonly property bool on: local ? load.on : stateText === "on"
-    readonly property real level: local ? load.level
-        : (on && attrs.brightness !== undefined && attrs.brightness !== null ? attrs.brightness / 255 : (on ? 1 : 0))
+    readonly property real level: local ? load.level : Panel.haLevel(on, attrs)
     // An on/off light has no level to show or set: no bar, no percentage (#31).
     readonly property bool dims: local ? load.dims : Panel.haDims(attrs)
     unavailable: local ? false : (!st || st.state === "unavailable" || st.state === "unknown")

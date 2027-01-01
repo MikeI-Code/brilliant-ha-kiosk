@@ -236,11 +236,18 @@ Item {
     // `entity` is one that isLoad() knows.
     function setLoad(body, entity) { if (entity === loadEntity) _req("POST", body); else _reqOther("POST", body, entity); }
     function toggle(entity) { setLoad({ toggle: true }, entity); }
-    function setLevel(v, entity) { setLoad(v < 0.02 ? { on: false } : { brightness: Math.round(v * 100) }, entity); }
-    // The same for a light that goes through Home Assistant.
+    function _pct(v) { return v < 0.02 ? 0 : Math.round(v * 100); }      // a level of 0..1 as it is sent: below 2 % is off
+    function setLevel(v, entity) { var pct = _pct(v); setLoad(pct ? { brightness: pct } : { on: false }, entity); }
+    // The same for a light, or a list of them, that goes through Home Assistant.
     function setHaLevel(v, entity) {
-        return v < 0.02 ? Ha.callService("light", "turn_off", null, entity)
-                        : Ha.callService("light", "turn_on", { brightness_pct: Math.round(v * 100) }, entity);
+        var pct = _pct(v);
+        return pct ? Ha.callService("light", "turn_on", { brightness_pct: pct }, entity)
+                   : Ha.callService("light", "turn_off", null, entity);
+    }
+    // Its level, 0..1. One that is on and has no level is fully on.
+    function haLevel(on, attrs) {
+        var b = attrs.brightness;
+        return !on ? 0 : b !== undefined && b !== null ? b / 255 : 1;
     }
     // Can a Home Assistant light dim? By its attributes: an on/off light has no level (#31).
     function haDims(attrs) {
@@ -261,18 +268,7 @@ Item {
         if (isLoad(entity)) { var s = loadState(entity); return s && s.available ? (s.on ? s.level : 0) : -1; }
         var h = Ha.connected ? Ha.get(entity) : null;            // away: what is known of it is old
         if (!h || h.state === "unavailable" || h.state === "unknown") return -1;
-        if (h.state !== "on") return 0;
-        var b = h.attributes.brightness;
-        return b !== undefined && b !== null ? b / 255 : 1;
-    }
-    function _targetSet(entity, v) {     // v 0..1; below 2 % is off
-        if (isLoad(entity)) return setLevel(v, entity);
-        var h = Ha.get(entity), on = v >= 0.02;
-        if (!h || haDims(h.attributes)) setHaLevel(v, entity);
-        else if (on !== (h.state === "on")) Ha.callService("light", on ? "turn_on" : "turn_off", null, entity);
-    }
-    function lightsLevel() {             // the brightest of them
-        return gestureTargets.reduce(function (v, e) { return Math.max(v, _targetLevel(e)); }, 0);
+        return haLevel(h.state === "on", h.attributes);
     }
     function lightsName() {
         if (gestureTargets.length > 1) return "Lights";
@@ -290,27 +286,32 @@ Item {
     // goes from its own start, and all of them reach full, or off, at the same point of the slide: where
     // the one with the longest way to go gets there. One light alone just follows the fingers.
     function _slid(by) {
-        var ids = Object.keys(_dimStart), from = ids.map(function (e) { return _dimStart[e]; }), m = {};
-        var high = Math.max.apply(null, from), way = by > 0 ? 1 - Math.min.apply(null, from) : high;
-        var t = way > 0 ? Math.min(1, Math.abs(by) / way) : 1, last = high * (1 - t) < 0.02;
-        ids.forEach(function (e, i) {
-            var v = by > 0 ? from[i] + (1 - from[i]) * t : from[i] * (1 - t);
-            m[e] = by <= 0 && from[i] >= 0.02 && !last ? Math.max(0.02, v) : v;     // below 2 % is off: not before the others
-        });
+        var up = by > 0, way = 0, m = {}, e;
+        for (e in _dimStart) way = Math.max(way, up ? 1 - _dimStart[e] : _dimStart[e]);          // the longest way to go
+        var t = way > 0 ? Math.min(1, Math.abs(by) / way) : 1;
+        var least = !up && way * (1 - t) >= 0.02 ? 0.02 : 0;     // below 2 % is off: none goes off before the others
+        for (e in _dimStart) {
+            var from = _dimStart[e], v = up ? from + (1 - from) * t : from * (1 - t);
+            m[e] = from < 0.02 ? v : Math.max(least, v);
+        }
         return m;
     }
     function lightsAt(by) {              // what the screen shows during a slide: their average
         var m = _slid(by), ids = Object.keys(m);
-        return ids.reduce(function (sum, e) { return sum + m[e]; }, 0) / Math.max(1, ids.length);
+        return ids.reduce(function (sum, e) { return sum + m[e]; }, 0) / ids.length;
     }
     function slideLights(by) {
-        var m = _slid(by);
+        var m = _slid(by), ha = {};      // percentage -> the Home Assistant lights that go there: one call for all of them
         for (var e in m) {
-            var v = m[e], pct = v < 0.02 ? 0 : Math.round(v * 100);
-            if (_dimSent[e] === pct) continue;                   // it is at its end already
+            var pct = _pct(m[e]);
+            if (_dimSent[e] === pct) continue;                   // nothing new to tell it
             _dimSent[e] = pct;
-            _targetSet(e, v);
+            if (isLoad(e)) { setLevel(m[e], e); continue; }
+            var h = Ha.get(e);
+            if (!h || haDims(h.attributes)) (ha[pct] = ha[pct] || []).push(e);
+            else if (pct > 0 !== (h.state === "on")) Ha.callService("light", pct ? "turn_on" : "turn_off", null, e);
         }
+        for (var p in ha) setHaLevel(p / 100, ha[p]);
     }
     function setLights(on) {
         var ha = [];                     // while Home Assistant is away it is asked all the same, for its message on the screen
@@ -323,7 +324,7 @@ Item {
     function toggleLights() {
         var e = gestureTargets[0];
         if (gestureTargets.length === 1 && isLoad(e)) toggle(e);   // the bridge asks the load itself: never out of date
-        else setLights(lightsLevel() <= 0);                        // any on: all off
+        else setLights(!gestureTargets.some(function (e) { return _targetLevel(e) > 0; }));      // any on: all off
     }
 
     // Run a configured action string.

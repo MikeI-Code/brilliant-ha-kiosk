@@ -423,8 +423,8 @@ Window {
         property string sliding: ""          // "", "dim" (2 fingers) or "volume" (3 fingers)
         property real slideStart: 0          // the speakers' volume when the slide began
         property real slideBy: 0             // how far the fingers have moved since: 1 is from nothing to full
-        property real slideValue: 0
-        property real sent: -1
+        property real slideValue: 0          // what the screen shows, 0..1
+        property real sent: -1               // the volume that was sent last
         property string toast: ""
         readonly property var handlers: [p1, p2, p3, p4, p5]
         readonly property bool dimGesture: !Panel.gestures.GESTURE_2_SWIPE_UP && !Panel.gestures.GESTURE_2_SWIPE_DOWN
@@ -435,15 +435,16 @@ Window {
             var n = 0, x = 0, y = 0;
             for (var i = 0; i < handlers.length; i++)
                 if (handlers[i].active) { n++; x += handlers[i].point.position.x; y += handlers[i].point.position.y; }
+            // A PointHandler reports once more after its finger is lifted. Taken for a gesture, that would leave
+            // Panel.multi on, so that no tile takes a tap and no page scrolls.
+            if (n === 0 && fingers === 0) return;
             if (n > 0) { cur = Qt.point(x / n, y / n); idleHome.restart(); }
             if (fingers === 0 && n > 0) { maxFingers = 0; ended = false; t0 = Date.now(); }
             if (n > maxFingers) { maxFingers = n; start = cur; end = cur; tCount = Date.now(); }   // new baseline per finger count
             if (n < maxFingers && !ended) { ended = true; end = curBefore; }   // first finger lifted: gesture is over
             if (!ended && n === maxFingers) end = cur;
             curBefore = cur;
-            // Only with a finger down: a PointHandler reports once more after the last one is lifted, and that
-            // would leave multi on, so that no tile takes a tap and no page scrolls.
-            if (n > 0 && maxFingers >= 2) { Panel.multi = true; reset.stop(); }
+            if (maxFingers >= 2) { Panel.multi = true; reset.stop(); }
 
             // Live sliders: 2 fingers = dim the gesture lights, 3 fingers = room speaker volume.
             var mode = maxFingers === 2 && dimGesture ? "dim" : (maxFingers === 3 && volumeGesture ? "volume" : "");
@@ -453,8 +454,8 @@ Window {
                 if (!sliding && Date.now() - tCount > 150
                         && Math.abs(dy) > 28 * Theme.u && Math.abs(dy) > 1.5 * Math.abs(dx)
                         && (mode !== "dim" || Panel.captureLights())) {      // no light to reach: it stays a swipe
-                    sliding = mode; start = cur; sent = -1;
-                    if (mode === "volume") { Panel.captureVolumes(); slideStart = Panel.speakerVolume(); }
+                    sliding = mode; start = cur;
+                    if (mode === "volume") { Panel.captureVolumes(); slideStart = Panel.speakerVolume(); sent = -1; }
                 }
                 if (sliding) {
                     slideBy = (start.y - cur.y) / (gest.height * 0.55);
@@ -467,10 +468,8 @@ Window {
         }
 
         function push() {
-            if (sliding === "dim") return Panel.slideLights(slideBy);        // it sends what has changed
-            if (Math.abs(slideValue - sent) < 0.01) return;
-            sent = slideValue;
-            if (sliding === "volume") Panel.setVolumeDelta(slideValue - slideStart);
+            if (sliding === "dim") Panel.slideLights(slideBy);               // it sends what has changed
+            else if (Math.abs(slideValue - sent) >= 0.01) { sent = slideValue; Panel.setVolumeDelta(slideValue - slideStart); }
         }
 
         function finish() {

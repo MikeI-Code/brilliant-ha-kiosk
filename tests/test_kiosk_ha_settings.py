@@ -359,7 +359,7 @@ RUNS = {
     "kiosk_voice": on("voice"),
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
-    "gesture_lights": [UI],  # Panel.qml reads it when the UI starts
+    "gesture_lights": UI,  # Panel.qml reads it when the UI starts
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
     "brilliant_locks": [],  # the bridge reads it when the settings file is written

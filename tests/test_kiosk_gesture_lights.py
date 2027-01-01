@@ -422,7 +422,11 @@ def test_the_slide_moves_every_chosen_light_towards_the_same_end() -> None:
             "/load?n=1",
             {"brightness": 66},
         ],  # the ceiling: wired to this panel, so through the bridge
-        ["light.turn_on", {"brightness_pct": 45}, "light.lamp"],  # the lamp: through Home Assistant
+        [
+            "light.turn_on",
+            {"brightness_pct": 45},
+            ["light.lamp"],
+        ],  # the lamp: through Home Assistant
     ]  # and the back steps light, which was not chosen, is left alone
 
 
@@ -433,11 +437,11 @@ def test_lights_at_different_levels_reach_the_end_at_the_same_point() -> None:
     )
     assert _panel(OFFICE, down) == [
         ["POST", "/load?n=1", {"brightness": 20}],
-        ["light.turn_on", {"brightness_pct": 8}, "light.lamp"],
+        ["light.turn_on", {"brightness_pct": 8}, ["light.lamp"]],
         ["POST", "/load?n=1", {"brightness": 2}],
-        ["light.turn_on", {"brightness_pct": 2}, "light.lamp"],  # not off before the ceiling is
+        ["light.turn_on", {"brightness_pct": 2}, ["light.lamp"]],  # not off before the ceiling is
         ["POST", "/load?n=1", {"on": False}],
-        ["light.turn_off", None, "light.lamp"],
+        ["light.turn_off", None, ["light.lamp"]],
     ]
     lamp = {"light.lamp": {"state": "off", "attributes": {"friendly_name": "Lamp"}}}
     full = {**OFFICE, "own": {"available": True, "on": True, "level": 1}, "ha": lamp}
@@ -447,20 +451,21 @@ def test_lights_at_different_levels_reach_the_end_at_the_same_point() -> None:
     assert _panel(full, up) == [
         ["now", 0.5],
         ["POST", "/load?n=1", {"brightness": 100}],
-        ["light.turn_on", {"brightness_pct": 50}, "light.lamp"],
+        ["light.turn_on", {"brightness_pct": 50}, ["light.lamp"]],
         ["now", 0.75],
-        ["light.turn_on", {"brightness_pct": 100}, "light.lamp"],
+        ["light.turn_on", {"brightness_pct": 100}, ["light.lamp"]],
     ]
 
 
-def test_a_light_dimmed_to_nothing_is_switched_off_and_none_goes_past_full() -> None:
-    assert _panel(OFFICE, "function () { captureLights(); slideLights(-0.9); }") == [
-        ["POST", "/load?n=1", {"on": False}],
-        ["light.turn_off", None, "light.lamp"],
-    ]
-    assert _panel(OFFICE, "function () { captureLights(); slideLights(0.9); }") == [
-        ["POST", "/load?n=1", {"brightness": 100}],
-        ["light.turn_on", {"brightness_pct": 100}, "light.lamp"],
+def test_home_assistant_lights_that_go_to_the_same_level_share_one_call() -> None:
+    on = {"state": "on", "attributes": {"brightness": 255}}
+    low = {"state": "on", "attributes": {"brightness": 51}}
+    lamps = {"light.one": on, "light.two": low, "light.three": on}
+    room = {"gestureLights": list(lamps), "ha": lamps}
+    assert _panel(room, "function () { captureLights(); slideLights(-0.5); slideLights(-1); }") == [
+        ["light.turn_on", {"brightness_pct": 10}, ["light.two"]],
+        ["light.turn_on", {"brightness_pct": 50}, ["light.one", "light.three"]],
+        ["light.turn_off", None, ["light.one", "light.two", "light.three"]],
     ]
 
 
@@ -474,13 +479,13 @@ def test_the_slide_keeps_to_the_lights_it_began_with() -> None:
     assert _panel(gone, run) == [["POST", "/load?n=1", {"brightness": 60}]]
 
 
-def test_a_light_at_its_end_is_told_once_in_each_slide() -> None:
+def test_a_light_at_its_end_is_told_once_in_each_slide_and_none_goes_past_full() -> None:
     run = """function () {
         for (let i = 0; i < 2; i++) { captureLights(); slideLights(0.8); slideLights(0.9); }
     }"""
     full = [
         ["POST", "/load?n=1", {"brightness": 100}],
-        ["light.turn_on", {"brightness_pct": 100}, "light.lamp"],
+        ["light.turn_on", {"brightness_pct": 100}, ["light.lamp"]],
     ]
     assert _panel(OFFICE, run) == full * 2
 
@@ -563,12 +568,12 @@ def test_a_one_load_panel_with_nothing_set_is_as_it_was() -> None:
 def test_one_home_assistant_light_alone_can_be_the_gesture_light() -> None:
     lamp = {"gestureLights": ["light.lamp"], "ha": OFFICE["ha"], "own": ONE_LOAD["own"]}
     run = """function () {
-        said(captureLights(), lightsLocal, lightsLevel(), lightsName());
+        said(captureLights(), lightsLocal, lightsAt(0), lightsName());
         slideLights(0.3); toggleLights();
     }"""
     assert _panel(lamp, run) == [
         ["now", True, False, 0.2, "Lamp"],
-        ["light.turn_on", {"brightness_pct": 50}, "light.lamp"],
+        ["light.turn_on", {"brightness_pct": 50}, ["light.lamp"]],
         ["light.turn_off", None, ["light.lamp"]],
     ]  # the panel's own load is not touched
 
@@ -594,8 +599,8 @@ def test_with_no_light_to_reach_there_is_no_slide() -> None:
         "own": {"available": False, "on": True, "level": 0.5},
         "ha": {"light.lamp": {"state": "unavailable", "attributes": {}}},
     }
-    run = "function () { said(captureLights(), lightsLevel()); slideLights(0.25); }"
-    assert _panel(dead, run) == [["now", False, 0]]
+    run = "function () { said(captureLights()); slideLights(0.25); }"
+    assert _panel(dead, run) == [["now", False]]
 
 
 def test_without_home_assistant_the_wired_lights_still_work_and_the_tap_says_why_once() -> None:
@@ -606,7 +611,7 @@ def test_without_home_assistant_the_wired_lights_still_work_and_the_tap_says_why
         "ha": {**OFFICE["ha"], "light.desk": {"state": "on", "attributes": {"brightness": 255}}},
     }
     assert _panel(
-        lamps, "function () { said(lightsLevel()); captureLights(); slideLights(0.25); }"
+        lamps, "function () { captureLights(); said(lightsAt(0)); slideLights(0.25); }"
     ) == [
         ["now", 0.5],  # not the lamp's level from before the connection was lost
         ["POST", "/load?n=1", {"brightness": 75}],
@@ -625,11 +630,11 @@ def test_a_light_that_cannot_dim_is_switched_and_only_when_it_has_to_be() -> Non
     }
     room = {**OFFICE, "ha": {"light.lamp": plug}}
     run = """function () {
-        captureLights(); said(lightsLevel());
+        captureLights(); said(lightsAt(0));
         slideLights(-0.3); slideLights(-0.6); slideLights(-0.99);
     }"""
     assert _panel(room, run) == [
-        ["now", 1],  # on counts as fully on
+        ["now", 0.75],  # the average of 50 % and a light that is on, which counts as fully on
         ["POST", "/load?n=1", {"brightness": 35}],  # the lamp stays on, and is not told so
         ["POST", "/load?n=1", {"brightness": 20}],
         ["POST", "/load?n=1", {"on": False}],  # said once: it is at its end after that
@@ -744,7 +749,7 @@ for (const name of ["update", "push", "finish"])       // the three functions of
     code += "function " + name + "() " + block(new RegExp("^        function " + name + "\\(\\) \\{", "m")) + "\n";
 let clock = 1000;
 Date.now = () => clock;
-const timer = (name) => ({ restart: () => {}, stop: () => {} });
+const timer = () => ({ restart: () => {}, stop: () => {} });
 const reset = { on: false, restart() { this.on = true; }, stop() { this.on = false; } };   // ends Panel.multi
 const idleHome = timer(), send = timer(), toastTimer = timer();
 const Qt = { point: (x, y) => ({ x, y }) }, Theme = { u: 1 }, win = {}, gest = { height: 1000 };
@@ -778,7 +783,7 @@ SLIDE = """function () {
     down(0, 100, 400); down(1, 200, 400); wait(200);
     move(40);                                     // far enough to be a slide: it begins here
     calls.push([sliding, slideValue, Panel.multi, interval()]);
-    move(55); push();                             // 55 of the 550 the whole range takes
+    move(55); if (sliding) push();                // its timer runs only in a slide. 55 of the 550 the whole range takes
     move(110); up();
     calls.push([sliding, Math.round(slideValue * 100)]);
 }"""
@@ -831,5 +836,6 @@ def test_the_tiles_take_taps_again_after_a_two_finger_gesture() -> None:
         wait(100); up(); update(); update();
         calls.push(reset.on);
     }"""
-    assert _gesture(run)[0] == [True, False]  # with two fingers down the tiles stay out of it
-    assert _gesture(run)[-1] is True  # the timer that lets them back in still runs
+    first, *_, last = _gesture(run)
+    assert first == [True, False]  # with two fingers down the tiles stay out of it
+    assert last is True  # the timer that lets them back in still runs
