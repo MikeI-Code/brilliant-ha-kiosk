@@ -53,6 +53,7 @@ _SENSITIVE_PARTS = (
     "DEVICE",
     "NAME",
     "ENTITY",
+    "ENTITIES",
     "SPEAKERS",
     "LIGHTS",
     "CAMERAS",

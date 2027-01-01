@@ -408,7 +408,7 @@ SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
 HA_PHOTO_FOLDER PHOTO_SYNC_MINS PHOTO_DIRS STOCK_ART TZ TZ_LOCAL MOTION_WAKE MOTION_CLEAR_SECS
 NIGHT_SOURCE NIGHT_ENTITY
 CPU_AWAKE_GOV CPU_IDLE_GOV CPU_SLEEP_GOV SWAP_MB SWAPPINESS SMART_DIM SUN_DARK_ELEV SUN_BRIGHT_ELEV
-AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
+AMBIENT_SECS LIGHT_SENSOR LUX_DARK LUX_BRIGHT LOAD_ENTITY LOAD_ENTITIES GESTURE_LIGHTS ROOM_SPEAKERS ROOM_LIGHTS TOUCH_DEVICE
 KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_PREFIX MQTT_DEVICE_ID
 MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
@@ -690,6 +690,7 @@ hand-written until they became its first lines, and these:
 | `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
 | `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF`; `ON` refused without the microphone's permission where `kiosk.env` has `INTERCOM_MIC=1` (below) | `ha-kiosk-intercom.service` |
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
+| `gesture_lights` | text | `GESTURE_LIGHTS` | up to eight `light.` entity ids separated by commas, without spaces, or empty (anything else is refused, `not_a_list_of_lights`) | restart `ha-kiosk` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
 | `bluetooth_scan_less` (only on an i.MX6) | switch | `BLUETOOTH_SCAN_LESS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |

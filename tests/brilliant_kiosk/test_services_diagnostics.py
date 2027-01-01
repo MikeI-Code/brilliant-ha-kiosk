@@ -335,6 +335,8 @@ async def test_diagnostics_contain_nothing_that_identifies_the_panel_or_its_brok
         "CAPTURE_ALLOW": "10.1.2.6",
         "VOICE_BIND": "0.0.0.0",  # noqa: S104
         "ROOM_LIGHTS": "light.kitchen_ceiling",
+        "LOAD_ENTITIES": "light.back_steps,light.office_ceiling",
+        "GESTURE_LIGHTS": "light.office_ceiling,light.desk_lamp",
         "DIM_LEVEL": "4",
         "SLEEP_START": "21:00",
     }
@@ -363,6 +365,9 @@ async def test_diagnostics_contain_nothing_that_identifies_the_panel_or_its_brok
         "10.1.2.4",
         "10.1.2.6",
         "light.kitchen_ceiling",
+        "light.back_steps",
+        "light.office_ceiling",
+        "light.desk_lamp",
         "root",
         "pw",
     ):

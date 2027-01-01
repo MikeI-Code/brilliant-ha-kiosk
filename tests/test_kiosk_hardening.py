@@ -88,7 +88,7 @@ def test_only_the_screen_can_command_the_bridge(
     done: list[str] = []
     monkeypatch.setattr(bridge, "lock_command", lambda _: done.append("/lock") or {"ok": True})
     monkeypatch.setattr(bridge, "alarm_command", lambda _: done.append("/alarm") or {"ok": True})
-    monkeypatch.setattr(bridge.control, "apply", lambda _: done.append("/load") or {"ok": True})
+    monkeypatch.setattr(bridge.control, "apply", lambda *_: done.append("/load") or {"ok": True})
     monkeypatch.setattr(bridge.common, "wake_screen", lambda: done.append("/wake"))
     paths = ["/lock", "/alarm", "/load", "/wake"]
     for _ in REPEATS:

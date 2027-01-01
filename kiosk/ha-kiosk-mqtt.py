@@ -505,6 +505,13 @@ SETTINGS = (
     _switch("intercom_mic", "INTERCOM_MIC", "Intercom microphone", "mdi:microphone-message",
             (INTERCOM_UNIT,), lock="ALLOW_MIC",
             says="Allow this panel to send spoken announcements to other panels."),
+    # The lights the two-finger gestures of the UI are about (Panel.qml reads it when it starts): up
+    # to eight light entities, wired loads of this panel or any other. Empty: its wired loads.
+    _text("gesture_lights", "GESTURE_LIGHTS", "Lights gestures", "mdi:gesture-swipe-vertical",
+          f"({common.LIGHT_ENTITY_ID.pattern}(,{common.LIGHT_ENTITY_ID.pattern}){{0,7}})?",
+          0, 255, "", "not_a_list_of_lights", (UI_UNIT,),
+          says=("The lights that a two-finger tap switches and a two-finger slide dims, up to "
+                "eight, separated by commas. Empty = the lights wired to this panel.")),
     _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
             default="1",
             says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "

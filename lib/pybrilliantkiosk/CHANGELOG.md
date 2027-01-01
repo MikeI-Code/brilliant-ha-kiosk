@@ -13,6 +13,7 @@
 - `SCREENSAVER_SHADE_GRADIENT_LEVEL`, `SCREENSAVER_SHADE_SHADOW_LEVEL`, `SCREENSAVER_TINT`, and `SCREENSAVER_TINT_COLOR` are accepted: how dark the gradient and the shadow are, and the level and color of a tint over the whole background.
 - `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_DATE_FORM`, `SCREENSAVER_WEATHER_POSITION`, and `SCREENSAVER_WEATHER_FORM` are accepted: where each widget of the screensaver stands, and how it looks.
 - `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
+- `LOAD_ENTITIES` and `GESTURE_LIGHTS` are known settings: the Home Assistant light of each wired load, and the lights the two-finger gestures control.
 
 ## 0.1.12
 

@@ -1,25 +1,21 @@
 import QtQuick 2.15
 import "."
 
-// Light tile. If the entity is this panel's own wired load (LOAD_ENTITY), it is controlled
-// locally through the bridge (instant, works without HA) and shows a "This switch" marker.
+// Light tile. If the entity is one of this panel's wired loads (LOAD_ENTITY, LOAD_ENTITIES), it is
+// controlled locally through the bridge (instant, works without HA) and shows a "This switch" marker.
 Tile {
     id: t
-    readonly property bool local: Panel.available && entity !== "" && entity === Panel.loadEntity
-    readonly property bool on: local ? Panel.on : stateText === "on"
-    readonly property real level: local ? Panel.level
-        : (on && attrs.brightness !== undefined && attrs.brightness !== null ? attrs.brightness / 255 : (on ? 1 : 0))
+    readonly property var load: entity !== "" ? Panel.loadState(entity) : null
+    readonly property bool local: !!load && load.available
+    readonly property bool on: local ? load.on : stateText === "on"
+    readonly property real level: local ? load.level : Panel.haLevel(on, attrs)
     // An on/off light has no level to show or set: no bar, no percentage (#31).
-    readonly property bool dims: {
-        if (local) return Panel.dims;
-        var m = attrs.supported_color_modes;
-        return !(m && m.length === 1 && m[0] === "onoff");
-    }
+    readonly property bool dims: local ? load.dims : Panel.haDims(attrs)
     unavailable: local ? false : (!st || st.state === "unavailable" || st.state === "unknown")
     height: 118 * Theme.u + Theme.grow(29)
     color: pressed ? Theme.cardPressed : (on && !unavailable ? Theme.onTint : Theme.card)
     onTapped: {
-        if (local) Panel.toggle();
+        if (local) Panel.toggle(entity);
         else if (!unavailable) sent(Ha.callService("light", "toggle", null, entity));
     }
 
@@ -43,9 +39,8 @@ Tile {
         visible: !t.unavailable && t.dims
         onTapped: t.tapped()
         onCommitted: function (v) {
-            if (t.local) Panel.setLevel(v);
-            else if (v < 0.02) t.sent(Ha.callService("light", "turn_off", null, t.entity));
-            else t.sent(Ha.callService("light", "turn_on", { brightness_pct: Math.round(v * 100) }, t.entity));
+            if (t.local) Panel.setLevel(v, t.entity);
+            else t.sent(Panel.setHaLevel(v, t.entity));
         }
     }
 }
