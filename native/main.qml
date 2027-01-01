@@ -441,7 +441,9 @@ Window {
             if (n < maxFingers && !ended) { ended = true; end = curBefore; }   // first finger lifted: gesture is over
             if (!ended && n === maxFingers) end = cur;
             curBefore = cur;
-            if (maxFingers >= 2) { Panel.multi = true; reset.stop(); }
+            // Only with a finger down: a PointHandler reports once more after the last one is lifted, and that
+            // would leave multi on, so that no tile takes a tap and no page scrolls.
+            if (n > 0 && maxFingers >= 2) { Panel.multi = true; reset.stop(); }
 
             // Live sliders: 2 fingers = dim the gesture lights, 3 fingers = room speaker volume.
             var mode = maxFingers === 2 && dimGesture ? "dim" : (maxFingers === 3 && volumeGesture ? "volume" : "");

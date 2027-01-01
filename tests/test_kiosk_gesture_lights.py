@@ -745,7 +745,8 @@ for (const name of ["update", "push", "finish"])       // the three functions of
 let clock = 1000;
 Date.now = () => clock;
 const timer = (name) => ({ restart: () => {}, stop: () => {} });
-const idleHome = timer(), reset = timer(), send = timer(), toastTimer = timer();
+const reset = { on: false, restart() { this.on = true; }, stop() { this.on = false; } };   // ends Panel.multi
+const idleHome = timer(), send = timer(), toastTimer = timer();
 const Qt = { point: (x, y) => ({ x, y }) }, Theme = { u: 1 }, win = {}, gest = { height: 1000 };
 const Panel = {
     gestures: cfg.gestures || { GESTURE_2_TAP: "load.toggle" }, multi: false, speakers: [],
@@ -821,3 +822,14 @@ def test_a_two_finger_tap_switches_the_chosen_lights_and_names_them() -> None:
         "function () { down(0, 100, 400); down(1, 200, 400); wait(100); up(); calls.push(toast); }"
     )
     assert _gesture(run) == [["report", "GESTURE_2_TAP"], ["run", "load.toggle"], "Lights"]
+
+
+def test_the_tiles_take_taps_again_after_a_two_finger_gesture() -> None:
+    """Qt reports each finger once more after it is lifted. That report is not a new gesture."""
+    run = """function () {
+        down(0, 100, 400); down(1, 200, 400); calls.push([Panel.multi, reset.on]);
+        wait(100); up(); update(); update();
+        calls.push(reset.on);
+    }"""
+    assert _gesture(run)[0] == [True, False]  # with two fingers down the tiles stay out of it
+    assert _gesture(run)[-1] is True  # the timer that lets them back in still runs
