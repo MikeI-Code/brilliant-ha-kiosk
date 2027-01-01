@@ -343,6 +343,13 @@ function thing(c, name, w) {
 }
 // The places that have pictures in lizard/ (tools/paint_lizard_land.py); the others are painted here.
 var PICTURES = { sunny: true, night: true };
+// The picture of a thing, or "". While the place changes, the things of the last one are still there for a moment.
+function pictureOf(place, name) {
+    var set = SETS[place];
+    var here = ["shade", set.ride].concat(Object.keys(set.move).map(function (k) { return set.move[k]; }),
+        set.stand.concat(set.lie || []).map(function (line) { return line[0]; }));
+    return PICTURES[place] && name && here.indexOf(name) >= 0 ? "lizard/" + place + "/" + name + ".png" : "";
+}
 // The light on the lizard: where it comes from (right, down, to us), its color, and the color of the shade.
 var LIGHT = {
     sunny:  [[0.55, -0.56, 0.62], [1.02, 0.92, 0.74], [0.46, 0.45, 0.50]],   cloudy: [[0.2, -0.75, 0.63], [0.62, 0.64, 0.66], [0.56, 0.58, 0.60]],

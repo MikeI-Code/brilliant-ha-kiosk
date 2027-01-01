@@ -134,6 +134,10 @@ def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> No
         land = [f"{strip}-{part}" for strip in ("far", "mid", "near") for part in (0, 1)]
         wanted = {f"{name}.png" for name in [*shown, *land, "shade", "cloud"]} | {"sky.jpg"}
         assert {file.name for file in (folder / place).iterdir()} == wanted, place
+    names = ["van", "rock", "shade", "banjo", ""]
+    asked = _js(SCENES, "return input.map(function (n) { return pictureOf('night', n); });", names)
+    assert asked == ["lizard/night/van.png", "", "lizard/night/shade.png", "", ""]
+    assert _js(SCENES, "return pictureOf('rainy', 'banjo');", None) == ""
     script = (ROOT / "scripts" / "build-bundle.sh").read_text(encoding="utf-8")
     assert 'cp -r "$ROOT"/native/lizard "$B/ha-kiosk/native/"' in script
 

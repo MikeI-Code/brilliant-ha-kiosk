@@ -137,7 +137,7 @@ Item {
         width: look[0] * trip.u; height: look[1] * trip.u
         transform: [Scale { origin.x: one.look[2] * trip.u; origin.y: one.look[3] * trip.u; xScale: one.size; yScale: one.size },
                     Rotation { origin.x: one.look[2] * trip.u; origin.y: one.look[3] * trip.u; angle: one.angle }]
-        Image { anchors.fill: parent; source: trip.pictures && one.picture ? trip.pictures + one.picture + ".png" : ""; smooth: true }
+        Image { anchors.fill: parent; source: Scenes.pictureOf(trip.place, one.picture); smooth: true }
         Canvas {
             anchors.fill: parent
             visible: trip.pictures === ""
