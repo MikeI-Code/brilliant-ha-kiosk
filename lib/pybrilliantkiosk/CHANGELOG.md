@@ -30,6 +30,7 @@
 - `BLUETOOTH_SCAN_LESS` is a known setting: an i.MX6 panel listens for Bluetooth devices less.
 - `LOAD_POLL_SECS` is a known setting: seconds between fallback polls of the wired loads.
 - `BRILLIANT_LOCKS` is a known setting: `0` turns the check for Brilliant's lock integration off.
+- `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
 
 ## 0.1.11
 

@@ -251,7 +251,7 @@ class Changes:
     """
 
     SOURCE = {"display": "files", "settings": "files",
-              "load": "bus", "motion": "bus", "ring": "ring", "security": "bridge"}
+              "load": "bus", "motion": "bus", "ring": "ring", "security": "bridge", "night": "bridge"}
     DISTRUST_SECS = 3600
     LATE_SECS = 0.5
     UI = ("display", "settings", "load", "security")     # the kinds GET /changes reports to the UI
@@ -601,10 +601,132 @@ def wifi_first():
     return not common.is_imx6() and common.read_settings().get("CAMERA_WIFI_FIRST", "0") == "1"
 
 
+def write_signal(path, text):
+    """Write a file that ha-kiosk-display.sh reads while it runs: whole, or not at all."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+class Night:
+    """NIGHT_SOURCE=entity: the Home Assistant entity NIGHT_ENTITY says when it is night.
+
+    Nothing is asked for here. The UI follows the entity over the connection it has to Home
+    Assistant anyway, and says its state in a heartbeat: at once when it changes, and in every
+    other one. The answer to a heartbeat tells the UI which entity that is, so a new choice needs
+    no restart. "on" and "off" go to FILE with the time, where ha-kiosk-display.sh sees them. It
+    believes them for NIGHT_STALE seconds, so a restart of Home Assistant does not switch the
+    screen, and then goes by its clock. Any other answer leaves the file as it is. The UI sends no
+    state while it is disconnected. It detects a lost connection itself (see Ha.qml).
+
+    What is new is passed on at once: "night" in Changes, for the sensor "Night decided by", and the
+    idle wait of ha-kiosk-display.sh is ended (nudge_display), so that it sees the file now.
+    """
+    FILE = "/run/ha-kiosk-shadow/night"         # "<epoch seconds> <on|off> <entity>"
+    STALE = 600                                 # NIGHT_STALE in ha-kiosk-display.sh
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.entity = ""
+        self.state = ""                 # what the UI said last; None: no such entity, "": no answer
+        self.word, self.at = "", 0      # what is in FILE
+        self.order = [0, 0]             # of the last heartbeat: [start of the UI, sequence number]
+        self.failed = False
+
+    def settings(self):
+        """The bridge starts, or Home Assistant changed the choice."""
+        entity = common.night_entity(common.read_settings())
+        with self.lock:
+            if entity and entity == self.entity:
+                return
+            self.entity, self.state = entity, ""
+            self.word, self.at = self._kept()
+            if not self.word:
+                try:
+                    os.unlink(self.FILE)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    print(f"bridge: night signal: {e}", flush=True)
+
+    def _kept(self):
+        """What a bridge before this one wrote about the entity: ("on" or "off", when), or ("", 0)."""
+        try:
+            with open(self.FILE, encoding="utf-8") as f:
+                at, word, entity = f.read().split()
+            return (word, int(at)) if entity == self.entity and word in ("on", "off") else ("", 0)
+        except (OSError, ValueError):
+            return "", 0
+
+    def _late(self, order):
+        """True if a newer heartbeat was already handled: each one runs in its own thread."""
+        if not (isinstance(order, list) and len(order) == 2 and all(type(n) is int for n in order)):
+            return False                # an older UI sends no sequence number
+        if order[0] == self.order[0] and order[1] < self.order[1]:
+            return True
+        self.order = order
+        return False
+
+    def heard(self, said, order=None):
+        """The UI's word: {"entity", "state"}, or None while it has no connection."""
+        with self.lock:
+            if self._late(order):
+                return
+            state, word = self.state, self.word
+            self._keep(said)
+            new_state, new_word = self.state != state, self.word != word
+        if new_state or new_word:
+            changes.mark("night")
+        if new_word:
+            common.nudge_display()
+
+    def _keep(self, said):
+        if not self.entity:
+            return
+        if not isinstance(said, dict) or said.get("entity") != self.entity:
+            self.state = ""
+            return
+        state = said.get("state")
+        self.state = None if state is None else str(state)[:64]
+        if self.state not in ("on", "off"):
+            return
+        now = int(time.time())
+        try:
+            write_signal(self.FILE, f"{now} {self.state} {self.entity}\n")
+        except OSError as e:
+            if not self.failed:         # once, not with every heartbeat
+                print(f"bridge: night signal: {e}", flush=True)
+            self.failed = True
+            return
+        if self.state != self.word:
+            print(f"bridge: {self.entity} is {self.state}: {'night' if self.state == 'on' else 'day'}", flush=True)
+        self.word, self.at, self.failed = self.state, now, False
+
+    def decided_by(self, cfg):
+        """What decides the night now, by the rules of is_night in ha-kiosk-display.sh, for the
+        sensor "Night decided by": its state and its attributes."""
+        def said(source, entity=None, state=None, reason=None):
+            return source, {"entity": entity or None, "entity_state": state or None, "reason": reason}
+
+        if (cfg.get("NIGHT_MODE") or "1") != "1":
+            return said("none")
+        if cfg.get("NIGHT_SOURCE") != "entity":
+            return said("clock")
+        entity = common.night_entity(cfg)
+        with self.lock:
+            if entity == self.entity and self.word and 0 <= time.time() - self.at <= self.STALE:
+                return said("entity", entity, self.state)
+            return said("clock_fallback", entity, self.state,
+                        "no_entity" if not entity else "not_found" if self.state is None
+                        else "no_answer" if self.state in ("", "on", "off") else "not_on_or_off")
+
+
 control = LoadControl()
 firmware_updates = common.FirmwareUpdates(control)
 changes = Changes()
 bluetooth_scan = BluetoothScan()
+night = Night()
 strip_feed = StripFeed(control.state)
 mqtt_link = None
 
@@ -687,13 +809,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/heartbeat":        # the UI is up; ha-kiosk-setup checks this after an install
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                night.heard(req.get("night"), req.get("order"))
                 os.makedirs("/run/ha-kiosk", exist_ok=True)
                 with open("/run/ha-kiosk/heartbeat.json.tmp", "w", encoding="utf-8") as f:
                     json.dump({"time": time.time(), "ha": str(req.get("ha", ""))[:20]}, f)
                 os.replace("/run/ha-kiosk/heartbeat.json.tmp", "/run/ha-kiosk/heartbeat.json")
             except Exception:
                 pass
-            return self._reply(200, {"ok": True})
+            return self._reply(200, {"ok": True, "night": night.entity})
         if self.path == "/gesture":          # the UI reports every multi-finger gesture
             name = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}").get("name", "")
             if mqtt_link:
@@ -1277,6 +1400,7 @@ def start_mqtt():
         return
     mqtt_link = mod.KioskMqtt(env, control, control.info(), changes)
     mqtt_link.on_written = settings_written
+    mqtt_link.night_decided_by = night.decided_by
     mqtt_link.updates = firmware_updates
     mqtt_link.start()
 
@@ -1289,6 +1413,8 @@ def settings_written(values):
     when they next need it; the photo sync waits half an hour between its turns, so it is told."""
     if "HA_PHOTO_FOLDER" in values and photo_sync:
         photo_sync.look()
+    if "NIGHT_SOURCE" in values or "NIGHT_ENTITY" in values:
+        night.settings()
 
 
 MOTION_FILE = "/run/ha-kiosk-shadow/motion"
@@ -1373,10 +1499,7 @@ def watch_motion():
             time.sleep(5)
         if moved and not seen:
             try:
-                os.makedirs(os.path.dirname(MOTION_FILE), exist_ok=True)
-                with open(MOTION_FILE + ".tmp", "w", encoding="utf-8") as f:
-                    f.write(str(int(time.time() * 1000)))
-                os.replace(MOTION_FILE + ".tmp", MOTION_FILE)
+                write_signal(MOTION_FILE, str(int(time.time() * 1000)))
             except OSError as e:
                 print(f"bridge: motion signal: {e}", flush=True)
             common.nudge_display()       # it checks the file now, not when its idle wait times out
@@ -1429,6 +1552,7 @@ def main():
     global access
     bluetooth_scan.restore()             # a bridge that crashed during a camera view could not
     signal.signal(signal.SIGTERM, stop)
+    night.settings()
     access = SecurityAccess()
     print(f"bridge: security access {access.mode}"
           + (f" (devices: {', '.join(sorted(access.devices))})" if access.devices else ""), flush=True)

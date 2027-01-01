@@ -193,7 +193,8 @@ What the kiosk used to do every second on an idle panel, and what it does now:
 checks the motion file and the wake request between two waits. The idle screen's wait is marked
 (`KIOSK_WAIT=idle` in the environment of its `timeout`), and `nudge_display` in `ha-kiosk-common.py`
 interrupts it with SIGALRM, the signal `timeout` gets when its time is up. It does so when a movement
-begins (`watch_motion`) and when a wake is requested (`wake_screen`). The lit screen's wait is not
+begins (`watch_motion`), when a wake is requested (`wake_screen`), and when the entity that decides
+the night changes (`Night`, which also marks "night" for the MQTT service's sensor). The lit screen's wait is not
 marked, because it measures how long the screen has gone unused. Only a `timeout` of GNU coreutils is
 interrupted, because BusyBox's would leave the wait without a time limit. For 0.4 s after a touch has
 woken the screen, further touches are ignored, so a double tap presses nothing. `set_state awake` sets the awake CPU

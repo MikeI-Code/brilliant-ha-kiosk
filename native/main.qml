@@ -207,7 +207,37 @@ Window {
     Timer { interval: 1000; running: !Ha.connected; repeat: true; onTriggered: win.now = Date.now() }
     // Heartbeat for ha-kiosk-setup: the UI is drawing frames and knows its HA connection state.
     Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: Panel.bridgePost("/heartbeat", { ha: Ha.status }, null) }
+        onTriggered: win.beat() }
+    // The bridge's answer names the entity that says when it is night, if one does (Night there).
+    property string nightEntity: ""
+    property var nightSaid: null
+    // Sequence number of the heartbeats, because the bridge can handle two of them out of order.
+    // beatRun identifies this start of the UI, since the number begins at 1 again after a restart.
+    readonly property double beatRun: Date.now()
+    property int beats: 0
+    function nightState() { var s = Ha.get(nightEntity); return s ? s.state : null; }
+    function beat() {
+        var body = { ha: Ha.status };
+        if (nightEntity) {
+            body.order = [beatRun, ++beats];
+            if (Ha.current) {
+                nightSaid = nightState();
+                body.night = { entity: nightEntity, state: nightSaid };
+            }
+        }
+        Panel.bridgePost("/heartbeat", body, function (r) {
+            if (!r.ok || typeof r.night !== "string" || r.night === nightEntity) return;
+            nightEntity = r.night;
+            if (!nightEntity) return;
+            Ha.want(JSON.stringify(nightEntity));      // it need not be on the dashboard
+            beat();
+        });
+    }
+    Connections {
+        target: Ha; enabled: win.nightEntity !== ""
+        function onStatesLoaded() { win.beat(); }
+        function onEntityUpdated(id) { if (id === win.nightEntity && win.nightState() !== win.nightSaid) win.beat(); }
+    }
     // TAB_LABELS: auto (names hidden at TEXT_SCALE 1.25 and up, icons only), on, off.
     property string tabLabelsMode: "auto"
     readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)
@@ -240,12 +270,20 @@ Window {
     Rectangle {
         anchors { bottom: tabs.top; horizontalCenter: parent.horizontalCenter; bottomMargin: 10 * Theme.u }
         z: 70
-        visible: !Ha.connected && win.displayState !== "asleep" && win.displayState !== "photos"
+        visible: (!Ha.connected || Ha.waiting) && win.displayState !== "asleep" && win.displayState !== "photos"
         height: 34 * Theme.u; width: bannerText.width + 28 * Theme.u; radius: height / 2
-        color: "#3a1f1f"; border.color: Theme.red
+        // Fixed colors, not the theme's: yellow = waiting, red = disconnected.
+        readonly property color tint: Ha.connected ? "#ffd84d" : "#ff7b7b"
+        color: Ha.connected ? "#2b2410" : "#2e1414"; border.color: tint
         Label {
-            id: bannerText; anchors.centerIn: parent; size: 13; color: Theme.red
+            id: bannerText; anchors.centerIn: parent; size: 14; color: parent.tint
+            font.weight: Font.DemiBold
+            // A long text gets smaller rather than cut off (TEXT_SCALE can be up to 1.6).
+            width: Math.min(Math.ceil(bannerSize.advanceWidth) + 2, win.width - 40 * Theme.u)
+            fontSizeMode: Text.HorizontalFit; horizontalAlignment: Text.AlignHCenter
+            TextMetrics { id: bannerSize; font: bannerText.font; text: bannerText.text }
             text: {
+                if (Ha.connected) return "Waiting for Home Assistant to respond";
                 var secs = Ha.downSince ? Math.max(0, Math.round((win.now - Ha.downSince) / 1000)) : 0;
                 var ago = secs < 60 ? secs + " s" : Math.round(secs / 60) + " min";
                 switch (Ha.status) {
@@ -517,7 +555,7 @@ Window {
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
         if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }
-        else if (displayState === "awake" && _prevDisplay !== "awake") wakeFx.restart();
+        else if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
         _prevDisplay = displayState;
     }
     Timer { id: wakeFx; interval: 350; onTriggered: Panel.woke() }   // after the screen is lit
