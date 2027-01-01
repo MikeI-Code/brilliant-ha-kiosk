@@ -38,6 +38,10 @@ Item {
     property bool active: false
     property bool on: true
     property string shade: "gradient"    // SCREENSAVER_SHADE: gradient, shadow, or nothing
+    property int gradientLevel: 60       // how dark each of them is at most, in percent
+    property int shadowLevel: 85
+    property int tint: 0                 // and how strong the tint of the whole screen is. 0: there is none
+    property color tintColor: "#000000"
     property string weatherEntity: ""
     readonly property color ink: "#ffffff"
     readonly property color faint: shade === "gradient" ? "#e0e0e0" : ink
@@ -56,6 +60,11 @@ Item {
         on = settings.get("SCREENSAVER_FOREGROUND") !== "off";
         var kind = settings.get("SCREENSAVER_SHADE");
         shade = kind === "shadow" || kind === "nothing" ? kind : "gradient";
+        gradientLevel = level(settings.get("SCREENSAVER_SHADE_GRADIENT_LEVEL"), 60);
+        shadowLevel = level(settings.get("SCREENSAVER_SHADE_SHADOW_LEVEL"), 85);
+        tint = level(settings.get("SCREENSAVER_TINT"), 0);
+        var hue = settings.get("SCREENSAVER_TINT_COLOR");
+        tintColor = /^#[0-9a-f]{6}$/i.test(hue || "") ? hue : "#000000";
         var found = [];
         for (var i = 0; i < widgets.children.length; i++) {
             var widget = widgets.children[i];
@@ -68,6 +77,7 @@ Item {
         }
         if (JSON.stringify(found) !== JSON.stringify(places)) places = found;
     }
+    function level(text, unset) { return /^\d{1,5}$/.test(text || "") ? Math.min(100, parseInt(text, 10)) : unset; }
     function placeIn(text, home) {
         var all = /^(top|bottom)_(outer|middle|inner)_(left|center|right)$/;
         var part = all.exec(text || "") || all.exec(home);
@@ -208,6 +218,9 @@ Item {
         return most;
     }
 
+    // SCREENSAVER_TINT: one color over all of the background, under the gradient and the widgets.
+    Rectangle { anchors.fill: parent; visible: front.tint > 0; color: front.tintColor; opacity: front.tint / 100 }
+
     // SCREENSAVER_SHADE=gradient: dark behind each edge that has something at it, fading out toward the middle.
     // Behind more than the one row of a clock it is as dark at the first line as at the edge.
     component Shade: Rectangle {
@@ -221,8 +234,8 @@ Item {
         rotation: above ? 180 : 0
         gradient: Gradient {
             GradientStop { position: 0; color: "#00000000" }
-            GradientStop { position: full; color: "#99000000" }
-            GradientStop { position: 1; color: "#99000000" }
+            GradientStop { position: full; color: Qt.rgba(0, 0, 0, front.gradientLevel / 100) }
+            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, front.gradientLevel / 100) }
         }
     }
     Shade { above: true; reach: front.reachTop }
@@ -232,7 +245,7 @@ Item {
     Loader {
         anchors.fill: parent
         active: front.active && front.shade === "shadow"
-        sourceComponent: SaverShadow { of: widgets }
+        sourceComponent: SaverShadow { of: widgets; most: front.shadowLevel / 100 }
     }
 
     Minute { id: minute; running: front.active }

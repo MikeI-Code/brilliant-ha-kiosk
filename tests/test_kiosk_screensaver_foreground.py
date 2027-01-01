@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests.test_kiosk_dashboard_buttons import _node
-from tests.test_kiosk_ha_settings import TABLE, UI_SETTINGS, _ui, needs_node
+from tests.test_kiosk_ha_settings import _MQTT, TABLE, UI_SETTINGS, _ui, needs_node
 from tests.test_kiosk_hardening import ROOT
 from tests.test_kiosk_screensaver_color import _function, _native
 
@@ -308,10 +308,11 @@ def test_a_forecast_that_comes_late_is_not_taken_for_another_form() -> None:
 @needs_node
 def test_the_foreground_reads_its_settings() -> None:
     script = (
-        "var on, shade, places = [], widgets = { children: [\n"
+        "var on, shade, gradientLevel, shadowLevel, tint, tintColor, places = [], widgets = { children: [\n"
         "    { key: 'CLOCK', home: 'bottom_outer_left', forms: ['large', 'small'], form: 'large' },\n"
         "    { key: 'NEW', home: 'top_inner_center' } ] };\n"
-        f"{UI_SETTINGS}\n{_function(FILE, 'placeIn')}\n{_function(FILE, 'read')}\nread(settings());\n"
+        f"{UI_SETTINGS}\n{_function(FILE, 'level')}\n{_function(FILE, 'placeIn')}\n"
+        f"{_function(FILE, 'read')}\nread(settings());\n"
         "return [on, shade, widgets.children[0].form,\n"
         "        places.map(function (p) { return p.edge + p.row + p.side; }).join()];"
     )
@@ -356,6 +357,36 @@ def test_a_setting_comes_from_the_overrides_first(
     assert _ui(script, [(overrides, kiosk_env)]) == [value]
 
 
+@needs_node
+def test_how_dark_it_is_behind_the_widgets() -> None:
+    """The panel and Home Assistant take the same numbers from the files, and have the same defaults."""
+    script = (
+        "var on, shade, gradientLevel, shadowLevel, tint, tintColor, places = [], widgets = { children: [] };\n"
+        f"{UI_SETTINGS}\n{_function(FILE, 'level')}\n{_function(FILE, 'read')}\nread(settings());\n"
+        "return [gradientLevel, shadowLevel, tint, tintColor].map(String);"
+    )
+    names = ["SHADE_GRADIENT_LEVEL", "SHADE_SHADOW_LEVEL", "TINT", "TINT_COLOR"]
+    lines = [next(s for s in TABLE if s.var == f"SCREENSAVER_{name}") for name in names]
+    unset = [line.default for line in lines]
+    cases = [("", "")]
+    expected = [unset]
+    for text in ("0", "7", "100", "101", "99999", "100000", "-5", "40%", "4.5", "dark", ""):
+        cases.append(("", "\n".join(f"{line.var}={text}" for line in lines)))
+        expected.append([_MQTT.whole(text, s.default, 0, 100) for s in lines[:3]] + ["#000000"])
+    cases.append(('SCREENSAVER_TINT_COLOR="#3A2410"', "SCREENSAVER_TINT_COLOR=#ffffff"))
+    expected.append([*unset[:3], "#3A2410"])
+    assert _ui(script, cases) == expected
+    text = _native(FILE)
+    assert text.count("color: Qt.rgba(0, 0, 0, front.gradientLevel / 100)") == 2
+    assert "visible: front.tint > 0; color: front.tintColor; opacity: front.tint / 100" in text
+    # Over the background, and behind the gradient and the widgets.
+    assert (
+        text.index("front.tint / 100")
+        < text.index("Shade { above: true")
+        < text.index("id: widgets\n")
+    )
+
+
 def test_nothing_runs_while_the_screensaver_is_off() -> None:
     assert "active: ss.showing && on" in _native("Screensaver.qml")
     assert "widget.active = Qt.binding(function () { return front.active; })" in _native(FILE)
@@ -365,7 +396,9 @@ def test_nothing_runs_while_the_screensaver_is_off() -> None:
     assert "running: weather.asking; repeat: true" in weather
     # The drop shadow is one for all widgets, and is there only while it is seen.
     assert 'active: front.active && front.shade === "shadow"\n' in _native(FILE)
-    assert "sourceComponent: SaverShadow { of: widgets }" in _native(FILE)
+    assert "sourceComponent: SaverShadow { of: widgets; most: front.shadowLevel / 100 }" in _native(
+        FILE
+    )
 
 
 def test_the_background_and_the_widgets_do_not_affect_each_other() -> None:
@@ -383,7 +416,7 @@ def test_the_background_and_the_widgets_do_not_affect_each_other() -> None:
     front = front[: front.index("\n    }")]
     assert not re.search(r"\bfront\b", back)
     assert not re.search(r"\bback\b|background", front)
-    other = r"\bink\b|\bquiet|SCREENSAVER_(CLOCK|DATE|WEATHER|SHADE|FOREGROUND)"
+    other = r"\bink\b|\bquiet|SCREENSAVER_(CLOCK|DATE|WEATHER|SHADE|TINT|FOREGROUND)"
     for file in backgrounds:
         text = code(_native(file))
         assert not re.search(other, text), file

@@ -283,6 +283,8 @@ so they have no effect with the kiosk installed.
 | **Screensaver clock position**, **Screensaver date position**, **Screensaver weather position** | `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_DATE_POSITION`, and `SCREENSAVER_WEATHER_POSITION`: one of 18 places, such as `bottom_outer_left` (section 6). Nothing is restarted |
 | **Screensaver clock form**, **Screensaver date form**, **Screensaver weather form** | `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_FORM`, and `SCREENSAVER_WEATHER_FORM`: how each one looks (section 6). Nothing is restarted |
 | **Screensaver behind the text**, **Screensaver foreground** | `SCREENSAVER_SHADE`: `gradient` (the background is darker behind the widgets), `shadow` (a large, soft shadow), or `nothing`. `SCREENSAVER_FOREGROUND`: `panel`, or `off` for the background alone. Nothing is restarted |
+| **Screensaver text gradient level**, **Screensaver text shadow level** | `SCREENSAVER_SHADE_GRADIENT_LEVEL` and `SCREENSAVER_SHADE_SHADOW_LEVEL`: how dark the two are, 0–100 %. Each counts while it is chosen in **Screensaver behind the text**. Nothing is restarted |
+| **Screensaver tint**, **Screensaver tint color** | `SCREENSAVER_TINT`: a color over the whole background, 0 (none) to 100 %. `SCREENSAVER_TINT_COLOR`: that color, such as `#3a2410`, black unless set. Anything else is refused and the old color stays. Nothing is restarted |
 | **Screensaver background**, **Screensaver photos**, **Screensaver color** | `SCREENSAVER_BACKGROUND`: **Still Photos** (`photos`), **Still Color/Gradient** (`color`; no photos: the widgets on the **Screensaver color**, one color or a gradient that does not move), **Moving Color/Gradient** (`moving_gradient`; colors that flow into each other), **Starfield** (`starfield`; stars that fly toward you), **Rain** (`rain`), or **Snow** (`snow`). `SCREENSAVER_PHOTOS`, which photos: `fallback` (yours, or the built-in pictures if you have none), `only_mine` (only yours), `mix` (both), or `only_stock` (only the built-in pictures). A panel that still has the old `STOCK_ART` shows what that means. A change of the photos restarts the display service. `SCREENSAVER_COLOR`: a color such as `#1b2a41`, or a gradient of two to four colors and its direction in degrees, such as `#1b2a41 #5b7fa6 180` (180: top to bottom, 90: left to right), or `theme`: the background of the panel's own screens. Anything else is refused and the old color stays. A new background or color restarts nothing: while the screensaver shows, it is there within a few seconds (section 6) |
 | **Screensaver gradient look**, **Screensaver gradient colors**, **Screensaver gradient speed**, **Screensaver gradient frame rate** | For **Moving Color/Gradient**. `SCREENSAVER_GRADIENT_LOOK`: `bands`, `waves`, or `areas`. `SCREENSAVER_GRADIENT_COLOR`: two to four colors and their direction, or `theme`. `SCREENSAVER_GRADIENT_SPEED`: 1 to 6. `SCREENSAVER_GRADIENT_RATE`: 10, 15, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
 | **Screensaver stars trails**, **Screensaver stars speed**, **Screensaver stars number**, **Screensaver stars color**, **Screensaver stars frame rate** | For **Starfield**. `SCREENSAVER_STARS_TRAILS`: `off`, `short`, `medium`, or `long`. `SCREENSAVER_STARS_SPEED`: `slow`, `normal`, or `fast`. `SCREENSAVER_STARS_COUNT`: `few`, `normal`, or `many`. `SCREENSAVER_STARS_COLOR`: a color such as `#6fb7ff`. `SCREENSAVER_STARS_RATE`: 10, 15, 20, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
@@ -1206,9 +1208,17 @@ something larger has the same place. **Next Hours** and **Next Days** take about
 weather entity has no such forecast. A form that a panel does not know shows as the default one.
 
 `SCREENSAVER_SHADE` helps to read them: `gradient` makes the background darker behind them, `shadow` gives the texts a large,
-soft shadow, and `nothing` leaves both out. The background and the widgets do not affect each other: the texts are white
+soft shadow, and `nothing` leaves both out. `SCREENSAVER_SHADE_GRADIENT_LEVEL` and `SCREENSAVER_SHADE_SHADOW_LEVEL` say how
+dark each of the two is, from 0 (not to be seen) to 100 percent.
+
+`SCREENSAVER_TINT` covers the whole background with a color, from 0 (no tint, the default) to 100 percent (only the color is
+seen). The color is `SCREENSAVER_TINT_COLOR`, black unless you choose another, such as a warm brown (`#3a2410`). The tint is
+behind the widgets and can be combined with the gradient, the shadow, or `nothing`.
+
+The background and the widgets do not affect each other: the texts are white
 over every background, so with `nothing` they can be hard to read on a light one. `SCREENSAVER_CLOCK=0`,
-`SCREENSAVER_DATE=0`, and `SCREENSAVER_WEATHER=0` each hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets.
+`SCREENSAVER_DATE=0`, and `SCREENSAVER_WEATHER=0` each hide one of them, and `SCREENSAVER_FOREGROUND=off` hides all widgets,
+and the tint with them.
 
 `STOCK_ART` is the old name of `SCREENSAVER_PHOTOS`. It still counts while the new one is not set, and
 means what it always did: `fallback`, `mix`, and `off`, which is now called `only_mine`. When both are set,
@@ -1283,6 +1293,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `SCREENSAVER_CLOCK_FORM` / `SCREENSAVER_DATE_FORM` / `SCREENSAVER_WEATHER_FORM` | `large` / `long` / `large` | How they look, see above |
 | `SCREENSAVER_CLOCK_POSITION` / `SCREENSAVER_DATE_POSITION` / `SCREENSAVER_WEATHER_POSITION` | `bottom_outer_left` / `bottom_outer_left` / `bottom_outer_right` | Where they stand: `top` or `bottom`, the row (`outer`, `middle`, or `inner`), and `left`, `center`, or `right`, joined by `_` |
 | `SCREENSAVER_SHADE` | `gradient` | What helps to read them: `gradient` = darker behind them, `shadow` = a large, soft shadow, `nothing` |
+| `SCREENSAVER_SHADE_GRADIENT_LEVEL` / `SCREENSAVER_SHADE_SHADOW_LEVEL` | `60` / `85` | How dark the gradient and the shadow are, 0–100 percent |
+| `SCREENSAVER_TINT` / `SCREENSAVER_TINT_COLOR` | `0` / `#000000` | A tint over the whole background, 0–100 percent, and its color |
 | `SCREENSAVER_FOREGROUND` | `panel` | `panel` = the widgets that are switched on, `off` = only the background |
 | `NIGHT_WAKE_SECS` | `180` | How long a touch at night keeps the screen on |
 | `SCREENSAVER` | `1` | `1` = photo slideshow, `0` = just dim |

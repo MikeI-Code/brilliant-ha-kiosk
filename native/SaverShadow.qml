@@ -12,7 +12,7 @@ Item {
     property real blur: 11 * Theme.u     // the standard deviation: it can be seen about twice as far
     property real drop: 3 * Theme.u      // to the right and down
     property real gain: 7                // blurred, the thin lines of a text would be hardly darker than what is behind
-    property real most: 0.85             // how dark it can be
+    property real most                   // how dark it can be, 0 to 1
 
     readonly property int part: 4        // the pictures are this much smaller, which blurs as well
     // A picture is as large as what it shows, times the display's own scale (1 on a panel): its textureSize had no

@@ -173,6 +173,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
                 ("#1b2a41 #5b7fa6 90", "#1b2a41 #5b7fa6 90"),
                 ("theme", "theme"),
             ],
+            "screensaver_tint_color": [("#3a2410", "#3a2410")],
             "screensaver_stars_color": [("#6fb7ff", "#6fb7ff"), ("#FFFFFF", "#FFFFFF")],
             "screensaver_rain_color": [("#6fb7ff", "#6fb7ff")],
             "screensaver_snow_color": [("#6fb7ff", "#6fb7ff")],
@@ -242,6 +243,10 @@ UNSET = {
     "screensaver_date_form": "long",
     "screensaver_foreground": "panel",
     "screensaver_shade": "gradient",
+    "screensaver_shade_gradient_level": "60",
+    "screensaver_shade_shadow_level": "85",
+    "screensaver_tint": "0",
+    "screensaver_tint_color": "#000000",
     "screensaver_background": "photos",
     "screensaver_photos": "fallback",
     "screensaver_color": "#000000",
@@ -307,6 +312,10 @@ RUNS = {
     "screensaver_date_form": [],
     "screensaver_foreground": [],
     "screensaver_shade": [],
+    "screensaver_shade_gradient_level": [],
+    "screensaver_shade_shadow_level": [],
+    "screensaver_tint": [],
+    "screensaver_tint_color": [],
     "screensaver_background": [],  # Screensaver.qml reads the files when it starts, and while it shows
     "screensaver_photos": DISPLAY,
     "screensaver_color": [],  # as screensaver_background
@@ -614,6 +623,10 @@ def test_a_switch_takes_its_command_in_any_case(panel: Any, payload: str) -> Non
         ("SCREENSAVER_FOREGROUND=0", "screensaver_foreground", "panel"),
         ("SCREENSAVER_SHADE=shadow", "screensaver_shade", "shadow"),
         ("SCREENSAVER_SHADE=none", "screensaver_shade", "gradient"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=0", "screensaver_shade_gradient_level", "0"),
+        ("SCREENSAVER_SHADE_GRADIENT_LEVEL=150", "screensaver_shade_gradient_level", "100"),
+        ("SCREENSAVER_SHADE_SHADOW_LEVEL=dark", "screensaver_shade_shadow_level", "85"),
+        ("SCREENSAVER_TINT=40", "screensaver_tint", "40"),
         ("KIOSK_VOICE=1", "kiosk_voice", "ON"),
         ("KIOSK_VOICE=true", "kiosk_voice", "OFF"),  # the service wants exactly 1
     ],
@@ -728,6 +741,7 @@ def test_no_entity_takes_what_a_shell_would_run(panel: Any) -> None:
         ("screensaver_gradient_color", "#1b2a41"),  # one color cannot move
         ("screensaver_stars_color", "#1b2a41 #5b7fa6 180"),  # no gradient
         ("screensaver_stars_color", "theme"),
+        ("screensaver_tint_color", "theme"),
     ],
 )
 def test_a_text_that_is_nearly_right_is_refused(panel: Any, key: str, payload: str) -> None:

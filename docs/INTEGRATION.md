@@ -379,6 +379,7 @@ SCREENSAVER_GRADIENT_LOOK SCREENSAVER_GRADIENT_COLOR SCREENSAVER_GRADIENT_SPEED 
 SCREENSAVER_STARS_TRAILS SCREENSAVER_STARS_SPEED SCREENSAVER_STARS_COUNT SCREENSAVER_STARS_COLOR SCREENSAVER_STARS_RATE
 SCREENSAVER_RAIN_SPEED SCREENSAVER_RAIN_WIND SCREENSAVER_RAIN_COUNT SCREENSAVER_RAIN_COLOR SCREENSAVER_RAIN_RATE
 SCREENSAVER_SNOW_SPEED SCREENSAVER_SNOW_WIND SCREENSAVER_SNOW_COUNT SCREENSAVER_SNOW_COLOR SCREENSAVER_SNOW_RATE
+SCREENSAVER_SHADE_GRADIENT_LEVEL SCREENSAVER_SHADE_SHADOW_LEVEL SCREENSAVER_TINT SCREENSAVER_TINT_COLOR
 SCREENSAVER_FOREGROUND SCREENSAVER_SHADE SCREENSAVER_CLOCK SCREENSAVER_CLOCK_POSITION
 SCREENSAVER_CLOCK_FORM SCREENSAVER_DATE SCREENSAVER_DATE_POSITION SCREENSAVER_DATE_FORM
 SCREENSAVER_WEATHER_POSITION SCREENSAVER_WEATHER_FORM
@@ -621,6 +622,10 @@ hand-written until they became its first lines, and these:
 | `screensaver_date_form` | select | `SCREENSAVER_DATE_FORM` | `long`, `short`, `weekday`, `tiny_mdy`, or `tiny_dmy`; anything else in the files shows as `long` | nothing (as `screensaver_color`) |
 | `screensaver_foreground` | select | `SCREENSAVER_FOREGROUND` | `panel`/`off`; anything else in the files shows as `panel` | nothing (as `screensaver_color`) |
 | `screensaver_shade` | select | `SCREENSAVER_SHADE` | `gradient`/`shadow`/`nothing`; anything else in the files shows as `gradient` | nothing (as `screensaver_color`) |
+| `screensaver_shade_gradient_level` | number | `SCREENSAVER_SHADE_GRADIENT_LEVEL` | 0-100, 60 unless set | nothing (as `screensaver_color`) |
+| `screensaver_shade_shadow_level` | number | `SCREENSAVER_SHADE_SHADOW_LEVEL` | 0-100, 85 unless set | nothing (as `screensaver_color`) |
+| `screensaver_tint` | number | `SCREENSAVER_TINT` | 0-100, 0 unless set: no tint | nothing (as `screensaver_color`) |
+| `screensaver_tint_color` | text | `SCREENSAVER_TINT_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
 | `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
 | `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |

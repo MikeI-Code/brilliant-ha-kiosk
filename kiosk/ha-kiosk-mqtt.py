@@ -410,6 +410,20 @@ SETTINGS = (
             says=("What helps to read the widgets on the background. gradient: it is darker behind "
                   "them. shadow: the texts have a large, soft shadow. nothing: only the texts, which can be hard to "
                   "read on a light background.")),
+    _number("screensaver_shade_gradient_level", "SCREENSAVER_SHADE_GRADIENT_LEVEL", "Screensaver text gradient level",
+            "mdi:gradient-vertical", 0, 100, 60, "%", (),
+            says=("Used when Screensaver behind the text is gradient. How dark it is at the edge of the screen: 0 cannot "
+                  "be seen, and 100 is black.")),
+    _number("screensaver_shade_shadow_level", "SCREENSAVER_SHADE_SHADOW_LEVEL", "Screensaver text shadow level",
+            "mdi:box-shadow", 0, 100, 85, "%", (),
+            says=("Used when Screensaver behind the text is shadow. How dark the shadow of the texts is at most: 0 cannot "
+                  "be seen, and 100 is the darkest.")),
+    _number("screensaver_tint", "SCREENSAVER_TINT", "Screensaver tint", "mdi:circle-opacity", 0, 100, 0, "%", (),
+            says=("Covers the whole background with the Screensaver tint color, behind the widgets. 0: no tint. 100: only "
+                  "the color can be seen. It adds to what Screensaver behind the text does.")),
+    _text("screensaver_tint_color", "SCREENSAVER_TINT_COLOR", "Screensaver tint color", "mdi:palette",
+          r"#[0-9A-Fa-f]{6}", 7, 7, "#000000", "not_a_color", (),
+          says="The color of the Screensaver tint, such as #3a2410. Black makes the background darker."),
     # What fills the screen behind them.
     _select("screensaver_background", "SCREENSAVER_BACKGROUND", "Screensaver background", "mdi:image-frame",
             ("photos", "color", "moving_gradient", "starfield", "rain", "snow"), "photos", (),
