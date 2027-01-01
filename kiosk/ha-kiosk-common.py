@@ -630,13 +630,13 @@ class DiscoveryTopics:
     """Records the discovery config topics one process publishes into the shared state file.
 
     Several services (bridge/mqtt, voice, intercom, capture) record into the same file, so every
-    change is a read-merge-write under a lock, and the file is replaced atomically. ``add`` is
-    cheap after the first time a topic is seen (it only touches the file for a new topic).
+    change is a read-merge-write under a lock, and the file is replaced atomically. ``add`` only
+    writes for a topic that is not on record: the file is read once, at the first one.
     """
 
     def __init__(self, path=None):
         self.path = path or DISCOVERY_TOPICS
-        self.seen = set()
+        self.seen = None                # the topics on record; None: not read yet
         self._lock = threading.Lock()
 
     def _update(self, add=(), drop=()):
@@ -666,9 +666,13 @@ class DiscoveryTopics:
 
     def add(self, topic):
         """Record ``topic`` (call it before publishing, so a crash cannot lose it). Never raises."""
-        if topic in self.seen or not valid_topic(topic):
+        if not valid_topic(topic):
             return
         with self._lock:
+            if self.seen is None:
+                self.seen = read_topics(self.path)
+            if topic in self.seen:
+                return
             try:
                 self._update(add=[topic])
                 self.seen.add(topic)
@@ -678,7 +682,8 @@ class DiscoveryTopics:
     def discard(self, topic):
         """Forget ``topic`` (it is withdrawn here, or owned by another integration now)."""
         with self._lock:
-            self.seen.discard(topic)
+            if self.seen:
+                self.seen.discard(topic)
             if topic in read_topics(self.path):
                 try:
                     self._update(drop=[topic])

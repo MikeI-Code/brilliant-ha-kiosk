@@ -41,6 +41,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Closing a camera could leave you on the first tab** instead of the one you came from. The screensaver started behind the camera after **Close controls after**, and that opened the first tab. An open camera now keeps your tab.
 - **Saving the dashboard in Home Assistant sent a panel in use to its first tab**, because its pages are made again. The open tab now stays open.
 - **Tab names ran into each other or were cut off** when a panel had many tabs. With **Tab names** on `auto`, the bar now shows only the icons when the names don't fit.
+- **The panel took longer than needed to show as available in Home Assistant after a start**, about 1 to 2 seconds. It keeps a list of its entities in a file, and wrote the whole file again for each of them, also when nothing was new. It now reads the file once and writes only what is new.
 
 ## [v1.8.0](https://github.com/MikeI-Code/brilliant-ha-kiosk/releases/tag/v1.8.0) — 2027-01-01 — Smoother screens, steadier live video, and many more settings in Home Assistant
 
