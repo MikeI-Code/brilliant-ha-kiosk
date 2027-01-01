@@ -142,7 +142,7 @@ var DOES = {
         var p = standing(age), h = smooth(0, 1.2, t), b = Math.sin(age * 1.2);
         p.hip = [mix(-4, -10, h), mix(-25, -37, h)]; p.chest = [mix(2, 13, h), mix(-43, -40 - b, h)]; p.head = [mix(10, 31, h), mix(-61, -50 - b * 0.6, h)];
         p.tail = [mix(-22, -34, h), mix(-15, -35, h), mix(-45, -54, h), mix(-10, -15 + 3 * b, h)];
-        p.feet = [mix(-3, -24, h), mix(0, -33, h), mix(5, -19, h), mix(0, -50 + 4 * Math.sin(age * 3), h)]; p.hands = [mix(7, 25, h), mix(-27, -31, h), mix(10, 32, h), mix(-28, -32, h)];
+        p.feet = [mix(-3, -24, h), mix(0, -33, h), mix(5, -31, h), mix(0, -33, h)]; p.hands = [mix(7, 25, h), mix(-27, -31, h), mix(10, 32, h), mix(-28, -32, h)];
         p.look = -0.12 * h; out.shade = put(me, 0, 0, 1 - h);
         if (h > 0.9) out.shades = put(me + (p.head[0] + 4) * K, (p.head[1] - 4.5) * K, -5);
         return p;

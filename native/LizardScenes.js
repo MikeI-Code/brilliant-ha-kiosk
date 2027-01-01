@@ -311,7 +311,7 @@ var THINGS = {
     club: [20, 50, 10, 23, true, function (c) { line(c, [0, -19, 0, 17], 1.8, "#d8dcdc"); line(c, [0, -19, 0, -10], 3, "#33363d"); line(c, [0, 18, 7, 18], 4, "#8f979b"); }],
     small: [10, 10, 5, 5, true, function (c) { disc(c, 0, 0, 3.6, "#ffffff"); disc(c, 1, 1, 1, "#d5d8d8"); }],
     sail: [120, 150, 56, 144, false, function (c) { line(c, [14, -14, 8, -134], 3.2, "#7a5a40"); shape(c, [9, -132, 12, -30, 60, -34, 46, -84], "#f5efe0"); shape(c, [9.8, -108, 10.6, -84, 46, -84, 30, -108], "#e2603c"); shape(c, [11.4, -56, 12, -32, 60, -34, 55, -57], "#3f8fa8"); line(c, [-40, -12, 34, -12], 6, "#9a6b45"); line(c, [-40, -14.5, 34, -14.5], 1.3, "#c99468"); line(c, [4, -40, -8, -30], 1, "#e9e2d0"); wheel(c, -28, -5.5, 6.5, "#33363d", "#e9b93c"); wheel(c, 24, -5.5, 6.5, "#33363d", "#e9b93c"); }],
-    fire: [150, 46, 75, 36, false, function (c) { var i; line(c, [-79 + 8, -9, -79 + 52, -9], 16, "#4b3540"); oval(c, -27, -9, 4, 8, "#8d6a66"); for (i = 0; i < 7; i++) disc(c, -16 + i * 7, 3 + (i % 2) * 2, 4.6, i % 2 ? "#4a4770" : "#5b5784"); line(c, [-8, 0, 17, -8], 5, "#5d3f34"); line(c, [17, 0, -8, -8], 5, "#6e4c3c"); }],
+    fire: [160, 46, 85, 36, false, function (c) { var i; line(c, [-79 + 8, -9, -79 + 52, -9], 16, "#4b3540"); oval(c, -27, -9, 4, 8, "#8d6a66"); for (i = 0; i < 7; i++) disc(c, -16 + i * 7, 3 + (i % 2) * 2, 4.6, i % 2 ? "#4a4770" : "#5b5784"); line(c, [-8, 0, 17, -8], 5, "#5d3f34"); line(c, [17, 0, -8, -8], 5, "#6e4c3c"); }],
     flame: [36, 46, 18, 34, false, function (c) { c.fillStyle = "#f0762c"; c.beginPath(); c.moveTo(-12, 9); c.bezierCurveTo(-17, -8, -4, -12, -3, -30); c.bezierCurveTo(7, -20, 6, -12, 9, -14); c.bezierCurveTo(15, -4, 14, 4, 11, 9); c.closePath(); c.fill(); c.fillStyle = "#ffd25a"; c.beginPath(); c.moveTo(-7, 9); c.bezierCurveTo(-9, -2, -1, -6, 0, -16); c.bezierCurveTo(6, -6, 8, 0, 6, 9); c.closePath(); c.fill(); }],
     glow: [200, 200, 100, 100, false, function (c) { for (var i = 8; i > 0; i--) disc(c, 0, 0, 12 * i, "rgba(255,160,70,0.045)"); }],
     stick: [64, 22, 26, 11, true, function (c) { line(c, [-24, 0, 24, 0], 1.8, "#8a6248"); c.fillStyle = "#e0402f"; c.beginPath(); c.moveTo(13, -4); c.bezierCurveTo(24, -7, 33, -3, 36, 4); c.bezierCurveTo(28, 3, 20, 6, 13, 3.5); c.closePath(); c.fill(); line(c, [13, 0, 10, -3], 2.4, "#4f9a55"); }],
@@ -341,3 +341,11 @@ function thing(c, name, w) {
     var t = THINGS[name]; if (!t) return;
     var u = w / t[0]; c.save(); c.scale(u, u); c.translate(t[2], t[3]); t[5](c); c.restore();
 }
+// The places that have pictures in lizard/ (tools/paint_lizard_land.py); the others are painted here.
+var PICTURES = { sunny: true, night: true };
+// The light on the lizard: where it comes from (right, down, to us), its color, and the color of the shade.
+var LIGHT = {
+    sunny:  [[0.55, -0.56, 0.62], [1.02, 0.92, 0.74], [0.46, 0.45, 0.50]],   cloudy: [[0.2, -0.75, 0.63], [0.62, 0.64, 0.66], [0.56, 0.58, 0.60]],
+    rainy:  [[-0.2, -0.75, 0.63], [0.42, 0.50, 0.58], [0.46, 0.52, 0.58]],   snowy:  [[0.3, -0.72, 0.63], [0.66, 0.70, 0.78], [0.56, 0.60, 0.68]],
+    windy:  [[0.45, -0.62, 0.64], [0.86, 0.82, 0.70], [0.50, 0.51, 0.52]],   night:  [[-0.52, -0.60, 0.60], [0.50, 0.55, 0.84], [0.25, 0.25, 0.42]]
+};
