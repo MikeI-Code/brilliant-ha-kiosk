@@ -150,6 +150,14 @@ Item {
         _used[entityId] = true;
         return states[entityId] || null;
     }
+    // May this picture be asked for now? Home Assistant counts asking for the picture of a camera or player that
+    // it does not have as a failed sign-in, and can block the panel's address for it (http: ip_ban_enabled).
+    // After a restart it is without most of them for a while, and lists them as `restored` until they are back.
+    // So: only once it has named the entity on this connection. Any other address may always be asked for.
+    function mayAsk(url) {
+        var named = /\/api\/[a-z_]+_proxy\/([a-z0-9_]+\.[a-z0-9_]+)/.exec(url);
+        return !named || (current && _seen[named[1]] === true && !states[named[1]].attributes.restored);
+    }
     // Entities the screens will ask for: every entity id in a layout (as JSON text).
     function want(text) {
         var more = [];

@@ -43,7 +43,8 @@ Item {
         turn.start();
     }
     // Load `from` behind the picture that shows. Never begun while the pages are swiped: once they
-    // stand again, this is called again.
+    // stand again, this is called again. Nor while Home Assistant may not be asked for it (Ha.mayAsk):
+    // what shows stays.
     function load() {
         var want = go ? from : "";
         if (want === shown) return;
@@ -51,7 +52,7 @@ Item {
             shown = ""; front = -1; loading = -1; a.source = ""; b.source = "";
             return;
         }
-        if (Panel.sliding) return;
+        if (Panel.sliding || !Ha.mayAsk(want)) return;
         shown = want;
         loading = front === 0 ? 1 : 0;
         (loading === 0 ? a : b).source = want;
@@ -76,6 +77,7 @@ Item {
     onGoChanged: load()
     Component.onCompleted: arm()
     Connections { target: Panel; function onSlidingChanged() { pic.arm(); pic.load(); } }
+    Connections { target: Ha; function onStatesLoaded() { Qt.callLater(pic.load); } }     // once the tiles have the new address
 
     Image { id: a; anchors.fill: parent; asynchronous: true; cache: pic.cache; fillMode: Image.PreserveAspectCrop
             sourceSize: pic.wanted; visible: pic.front === 0; onStatusChanged: pic.arrived(0, status) }
