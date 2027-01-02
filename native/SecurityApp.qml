@@ -213,7 +213,7 @@ Flickable {
                     Item {
                         id: spot
                         width: (body.width - Theme.gap) / 2; height: cam.height
-                        // As the tiles of the other pages (Page.qml): out of sight a tile is switched
+                        // As the tiles of a page (Page.qml): out of sight a tile is switched
                         // off, and loads no pictures. This item keeps its place.
                         readonly property real fromTop: y + parent.y + parent.parent.y + body.y
                         CameraTile {

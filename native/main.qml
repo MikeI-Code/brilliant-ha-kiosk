@@ -17,20 +17,69 @@ Window {
     property int current: 0
     property string displayState: "awake"
 
-    // Opt-in Capture screen (KIOSK_CAPTURE=1, ha-kiosk-capture on 127.0.0.1:10721). Appended as a
-    // synthetic last tab; win.layout.pages itself is left untouched for other code.
+    // Opt-in Capture screen (KIOSK_CAPTURE=1, ha-kiosk-capture on 127.0.0.1:10721). Added as a
+    // synthetic nav item; win.layout.pages itself is left untouched for other code.
     property bool captureEnabled: false
     readonly property string captureApi: "http://127.0.0.1:10721"
     // Security tab: appears by itself when Brilliant reports Ring/Schlage devices (SECURITY_TAB=0 hides it).
     // Latched once shown so the tab bar doesn't rebuild if a poll misses.
     property bool securityEnabled: false
-    readonly property bool securityAllowed: !/^\s*SECURITY_TAB\s*=\s*"?(0|off|false|no)/mi.test(Ha.readFile("/etc/ha-kiosk/kiosk.env"))
-    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && win.securityAllowed) win.securityEnabled = true; } }
-    readonly property int securityIndex: securityEnabled ? (layout.pages || []).length : -1
-    readonly property var allPages: (layout.pages || [])
-        .concat(securityEnabled ? [{ type: "security", title: "Security", icon: "shield-home" }] : [])
-        .concat(captureEnabled ? [{ type: "capture", title: "Capture", icon: "microphone" }] : [])
-    readonly property int captureIndex: captureEnabled ? (layout.pages || []).length + (securityEnabled ? 1 : 0) : -1
+    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && !win.securityEnabled) win.changeNavItems(function () { win.securityEnabled = true; }); } }
+    readonly property int securityIndex: navIndex("security")
+    readonly property var allNavItems: LovelaceLayout.navItems((layout.pages || [])
+        .concat(LovelaceLayout.appNavItems({ security: securityEnabled, capture: captureEnabled })), navSettings)
+    readonly property int captureIndex: navIndex("capture")
+    function navIndex(name) {
+        return (allNavItems || []).findIndex(function (p) { return p.name === name; });
+    }
+
+    // A nav item is an entry in the tab bar. Its destination is what it opens: a dashboard page or an app.
+    // allNavItems has one object for both, and so has the list named destinations.
+
+    // The start destination: NAV_START, or the first nav item if that is empty or not shown.
+    // This is not part of navSettings, because changing navSettings creates all destinations again.
+    property string startDestination: ""
+    readonly property int startIndex: Math.max(0, navIndex(startDestination))
+    // Opens the start destination. Does nothing while a camera is open, so that the previous one is still there when
+    // the user closes the camera.
+    function openStartDestination() {
+        if (Panel.cameraOpen) return;
+        current = startIndex;
+        Panel.goHome();
+    }
+    function openStartDestinationIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartDestination(); }
+
+    // The navigation settings: NAV_ORDER, and the settings that hide a nav item (0 = hidden): <NAME>_PAGE for a dashboard
+    // page, <NAME>_APP for an app, and SECURITY_TAB. The destination of a hidden nav item is not created. readSettings below
+    // reads them again when a settings file changes, so no restart is needed.
+    property var navSettings: ({ off: [], order: [] })
+    readonly property bool allHidden: (allNavItems || []).length === 0 && (layout.pages || []).length > 0
+    function readNav(set) {              // set: the result of Ha.settings()
+        var wanted = {
+            off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(set.off),
+            order: LovelaceLayout.navNames(set.get("NAV_ORDER"))
+        };
+        if (JSON.stringify(wanted) !== JSON.stringify(navSettings)) changeNavItems(function () { navSettings = wanted; });
+        var start = LovelaceLayout.navName(set.get("NAV_START")), atStart = current === startIndex;
+        if (start !== startDestination) {
+            startDestination = start;
+            if (atStart) current = startIndex;    // switch to the new start destination
+        }
+    }
+    // Runs change(), which changes the nav items, and keeps the current destination open even if its position changes.
+    // If it was removed, or was the start destination, the start destination opens. They are compared by name,
+    // because reading the dashboard again creates new objects.
+    function changeNavItems(change) {
+        var open = current === startIndex ? "" : allNavItems[current].name;
+        change();                        // creates allNavItems again, which resets the list to the first one
+        var at = navIndex(open);
+        current = at >= 0 ? at : startIndex;
+    }
+    // Opens a destination by name, or by the number of its nav item. If it does not exist, opens the first one.
+    function openDestination(which) {
+        var at = /^\s*\d+\s*$/.test(which) ? parseInt(which) : navIndex(LovelaceLayout.navName(which));
+        current = allNavItems[at] ? at : 0;
+    }
     Connections { target: Panel; function onShowSecurity() { if (win.securityIndex >= 0) win.current = win.securityIndex; } }
     property double captureProbeStart: 0
     function captureStatus(cb) {
@@ -52,15 +101,15 @@ Window {
             win.captureStatus(function (s) {
                 if (!s) return;
                 captureProbe.stop();
-                if (s.enabled) { win.captureEnabled = true; console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
+                if (s.enabled) { win.changeNavItems(function () { win.captureEnabled = true; }); console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
             });
         }
     }
-    // HA-started recording while awake: bring the Capture tab forward (the page itself polls only
+    // HA-started recording while awake: open the Capture app (the app itself polls only
     // while on screen, so this light 3 s check runs only while awake and on another tab).
     Timer {
         interval: 3000; repeat: true
-        running: win.captureEnabled && win.displayState === "awake" && win.current !== win.captureIndex
+        running: win.captureIndex >= 0 && win.displayState === "awake" && win.current !== win.captureIndex
         onTriggered: win.captureStatus(function (s) {
             if (!s || s.state !== "recording" || s.source !== "ha") return;
             win.current = win.captureIndex; idleHome.restart();
@@ -78,8 +127,8 @@ Window {
         try { var l = JSON.parse(txt); } catch (e) { console.log("native: bad layout from " + from + ": " + e); return false; }
         if (!l.pages || l.pages.length === 0) return false;
         Ha.want(txt);                    // before what shows them is made
-        layoutJson = txt; layout = l;
-        if (current >= l.pages.length + (captureEnabled ? 1 : 0)) current = 0;
+        layoutJson = txt;
+        changeNavItems(function () { layout = l; });
         console.log("native: layout from " + from + ", " + l.pages.length + " pages");
         return true;
     }
@@ -109,6 +158,7 @@ Window {
         Theme.u = Math.max(1, Math.min(width, height) / 360);
         var m = /^\s*LAYOUT_DASHBOARD\s*=\s*"?([A-Za-z0-9_-]+)/m.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
         layoutDashboard = m ? m[1] : "";
+        readSettings();                  // before the destinations are created
         if (!(layoutDashboard && setLayout(Ha.readFile(cachePath), "cache")))
             setLayout(Ha.readUrl(Qt.resolvedUrl("layout.json")), "layout.json");
         console.log("native: u=" + Theme.u + (layoutDashboard ? ", layout dashboard: " + layoutDashboard : ""));
@@ -116,10 +166,10 @@ Window {
         captureProbeStart = Date.now(); captureProbe.start();
     }
 
-    // Pages side by side: swipe left/right (or tap a tab) to switch. All pages stay loaded
-    // (large cacheBuffer), so switching is instant. Vertical drags still scroll the page.
+    // Destinations side by side: swipe left/right (or tap a tab) to switch. All of them stay loaded
+    // (large cacheBuffer), so switching is instant. Vertical drags still scroll the one that is open.
     ListView {
-        id: pages
+        id: destinations
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: tabs.top }
         orientation: ListView.Horizontal
         snapMode: ListView.SnapOneItem
@@ -132,10 +182,10 @@ Window {
         clip: true
         opacity: saver.covers ? 0 : Ha.connected ? 1 : 0.6        // stale data while offline (the panel's own light still works)
         interactive: win.displayState !== "asleep" && win.displayState !== "photos" && !Panel.multi
-        model: win.allPages
+        model: win.allNavItems
         onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== win.current) win.current = currentIndex
         onMovingChanged: Panel.sliding = moving
-        // The pages count as moving until the finger is lifted and the slide has settled. Within that
+        // The destinations count as moving until the finger is lifted and the slide has settled. Within that
         // they can stop: a finger that rests halfway, or the end of the slide. `paused` is true from
         // 0.1 s after the last step of more than a few pixels until the next one.
         property bool paused: false
@@ -146,42 +196,42 @@ Window {
             paused = false;
             pause.restart();
         }
-        Timer { id: pause; interval: 100; onTriggered: pages.paused = pages.moving }
-        // What is seen of a page is a picture of it. While the page stands still on the screen, the
-        // picture follows it. While the pages are swiped, the pictures stay as they are and only they
+        Timer { id: pause; interval: 100; onTriggered: destinations.paused = destinations.moving }
+        // What is seen of a destination is a picture of it. While it stands still on the screen, the
+        // picture follows it. While they are swiped, the pictures stay as they are and only they
         // are moved: the graphics driver of the i.MX6 panels takes about half a millisecond for every
-        // drawing command, a page is 30 to 400 of them, and drawing two pages for every step of a
+        // drawing command, a destination is 30 to 400 of them, and drawing two for every step of a
         // swipe gave 7 pictures a second, or one, with the favorites of the Music page.
-        // So a page that is swiped in shows as it was when it last stood on the screen, until the
-        // pages pause or the swipe is over: each pause takes the pictures once more. (Qt cannot keep
-        // the picture of a page that is not visible up to date: what changes there does not reach
-        // it.) Only a page that has never stood there is drawn while it comes in.
+        // So one that is swiped in shows as it was when it last stood on the screen, until the
+        // swipe pauses or is over: each pause takes the pictures once more. (Qt cannot keep
+        // the picture of one that is not visible up to date: what changes there does not reach
+        // it.) Only one that has never stood there is drawn while it comes in.
         delegate: Item {
             id: slot
-            width: pages.width; height: pages.height
-            readonly property bool onScreen: x + width > pages.contentX && x < pages.contentX + pages.width
-            readonly property Item item: loader.item        // the page itself (tapTab)
+            width: destinations.width; height: destinations.height
+            readonly property bool onScreen: x + width > destinations.contentX && x < destinations.contentX + destinations.width
+            readonly property Item item: loader.item        // the destination itself (tapTab)
             property bool pictured: false                   // it has stood on the screen, complete
-            // While the page itself scrolls, it is drawn as it is, not through its picture: every step
+            // While the destination itself scrolls, it is drawn as it is, not through its picture: every step
             // of a scroll changes the picture, and drawing first the picture and then the screen is
             // two passes for each step.
             readonly property bool scrolling: loader.item !== null && loader.item.moving === true
             Timer { interval: 400; onTriggered: slot.pictured = true
-                    running: slot.onScreen && !pages.moving && loader.status === Loader.Ready && !slot.pictured }
+                    running: slot.onScreen && !destinations.moving && loader.status === Loader.Ready && !slot.pictured }
             Loader {
                 id: loader
                 anchors.fill: parent
-                // A page that is off screen stays loaded, but counts as not visible: its camera
+                // A destination that is off screen stays loaded, but counts as not visible: its camera
                 // pictures and timers rest.
                 visible: slot.onScreen
                 asynchronous: index !== 0
-                sourceComponent: modelData.type === "security" ? securityPage : modelData.type === "capture" ? capturePage
+                sourceComponent: modelData.type === "security" ? securityApp : modelData.type === "capture" ? captureApp
                     : (modelData.type === "music" || modelData.type === "sonos") ? musicPage : gridPage
                 property var spec: modelData
             }
             Connections {
-                target: pages
-                function onPausedChanged() { if (pages.paused && slot.onScreen) picture.scheduleUpdate(); }
+                target: destinations
+                function onPausedChanged() { if (destinations.paused && slot.onScreen) picture.scheduleUpdate(); }
             }
             ShaderEffectSource {
                 id: picture
@@ -189,17 +239,17 @@ Window {
                 sourceItem: loader
                 hideSource: !slot.scrolling
                 visible: slot.onScreen && !slot.scrolling
-                live: slot.onScreen && !(pages.moving && slot.pictured)
+                live: slot.onScreen && !(destinations.moving && slot.pictured)
             }
         }
         Component { id: gridPage
             Page { spec: parent.spec; weatherEntity: win.layout.weather || ""; insideEntity: win.layout.insideTemp || "" } }
         Component { id: musicPage
             MusicPage { speakers: parent.spec.speakers || [] } }
-        Component { id: securityPage
-            SecurityPage {} }
-        Component { id: capturePage
-            CapturePage { previewAllowed: win.current === win.captureIndex && win.displayState === "awake" } }
+        Component { id: securityApp
+            SecurityApp {} }
+        Component { id: captureApp
+            CaptureApp { previewAllowed: win.current === win.captureIndex && win.displayState === "awake" } }
     }
 
     // Connection banner: what is wrong and for how long. Sits above the tab bar, clear of the clock.
@@ -238,14 +288,21 @@ Window {
         function onStatesLoaded() { win.beat(); }
         function onEntityUpdated(id) { if (id === win.nightEntity && win.nightState() !== win.nightSaid) win.beat(); }
     }
-    // TAB_LABELS: auto (names hidden at TEXT_SCALE 1.25 and up, icons only), on, off.
+    // TAB_LABELS: auto (names hidden, icons only, at TEXT_SCALE 1.25 and up or when a name does not fit), on, off.
     property string tabLabelsMode: "auto"
-    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25)
+    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && navNamesFit)
+    FontMetrics { id: navFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
+    readonly property real navItemWidth: tabs.width / Math.max(1, allNavItems.length)
+    readonly property real navNameWidth: navItemWidth - 4 * Theme.u
+    readonly property bool navNamesFit: {
+        var font = navFont.font;         // evaluate this again when the font changes
+        return allNavItems.every(function (p) { return navFont.advanceWidth(p.title) <= navNameWidth; });
+    }
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
     // Read at the start, and when the bridge says that a settings file was written (Panel.kindChanged).
     // Only without that: every 5 s.
-    Timer { interval: 5000; running: !pages.moving && !Panel.told.settings; repeat: true; triggeredOnStart: true
+    Timer { interval: 5000; running: !destinations.moving && !Panel.told.settings; repeat: true; triggeredOnStart: true
             onTriggered: win.readSettings() }
     Connections {
         target: Panel
@@ -256,6 +313,7 @@ Window {
     }
     function readSettings() {
         var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
+        win.readNav(Ha.settings(over, env));
         function setting(re) { return re.exec(over) || re.exec(env); }
         var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
         if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
@@ -318,28 +376,30 @@ Window {
 
     // Nothing to show yet: say why instead of a blank screen.
     Column {
-        anchors.centerIn: pages
+        anchors.centerIn: destinations
         width: parent.width - 48 * Theme.u
         spacing: 10 * Theme.u
-        visible: (win.layout.pages || []).length === 0
+        visible: (win.layout.pages || []).length === 0 || win.allHidden
         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 48; name: "view-dashboard-outline"; color: Theme.textDim }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 18; font.weight: Font.DemiBold
-                text: win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
+                text: win.allHidden ? "All pages and apps are hidden"
+                    : win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
                                           : "No dashboard set up" }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; size: 13; color: Theme.textDim
-                text: win.layoutDashboard
+                text: win.allHidden ? "To show one, turn on its switch on this panel's device in Home Assistant, or change this panel's kiosk.env."
+                    : win.layoutDashboard
                       ? (Ha.connected ? "Add cards to it in Home Assistant; this panel updates when you save."
                                       : "Waiting for Home Assistant at " + (Ha.baseUrl || "(no HA_URL)") + ".")
                       : "Set LAYOUT_DASHBOARD in kiosk.env to a Home Assistant dashboard, or add a layout.json." }
     }
 
-    // A tap on the tab that is already open scrolls its page back to the top.
+    // A tap on the tab that is already open scrolls its destination back to the top.
     function tapTab(index) {
         if (index !== current) { current = index; return; }
-        var page = pages.currentItem ? pages.currentItem.item : null;     // null while it is still loading
-        if (!page || !(page.contentY > 0)) return;                        // at the top, or it does not scroll
-        page.cancelFlick();
-        toTop.target = page;
+        var open = destinations.currentItem ? destinations.currentItem.item : null;     // null while it is still loading
+        if (!open || !(open.contentY > 0)) return;                        // at the top, or it does not scroll
+        open.cancelFlick();
+        toTop.target = open;
         toTop.restart();
     }
     NumberAnimation { id: toTop; property: "contentY"; to: 0; duration: 250; easing.type: Easing.OutCubic }
@@ -354,16 +414,16 @@ Window {
         Row {
             anchors.fill: parent
             Repeater {
-                model: win.allPages
+                model: win.allNavItems
                 Item {
-                    width: tabs.width / Math.max(1, win.allPages.length); height: tabs.height
+                    width: win.navItemWidth; height: tabs.height
                     readonly property bool sel: index === win.current
                     Column {
                         anchors.centerIn: parent; spacing: 2 * Theme.u
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 26; name: modelData.icon
                                color: parent.parent.sel ? Theme.amber : Theme.textDim }
                         Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title; visible: win.tabLabels
-                                width: Math.min(implicitWidth, tabs.width / Math.max(1, win.allPages.length) - 4 * Theme.u)
+                                width: Math.min(implicitWidth, win.navNameWidth)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }
                     MouseArea { anchors.fill: parent; onClicked: win.tapTab(index) }
@@ -383,18 +443,18 @@ Window {
             if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
             win.displayState = s;
         }
-        // Remote tab switch for testing/automation: echo N > /run/ha-kiosk-display/page (only acted on
+        // Remote navigation for testing/automation: echo N (or a name) > /run/ha-kiosk-display/page (only acted on
         // when it changes, so it can't keep pulling a swipe back).
         if (!page) return;
         var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
-        if (p !== lastPage) { lastPage = p; if (p !== "" && !isNaN(p)) win.current = parseInt(p); }
+        if (p !== lastPage) { lastPage = p; if (p !== "") win.openDestination(p); }
     }
     // A touch on a dark screen wakes it. In case the notification of the new state is missed, the
     // state is also polled for the next three seconds (wakeLook), so the UI never stays blocked behind
     // a lit screen.
     Timer {
         interval: 300; repeat: true                                 // no file reads mid-swipe
-        running: !pages.moving && (!Panel.told.display || wakeLook.running)
+        running: !destinations.moving && (!Panel.told.display || wakeLook.running)
         property int tick: 0
         onTriggered: win.readDisplay(++tick % 7 === 0)             // the page about every 2 s
     }
@@ -526,7 +586,7 @@ Window {
     }
 
     // Doorbell / camera pop-up: above everything, including the screensaver and the touch shield.
-    Doorbell { anchors.fill: parent; z: 120 }
+    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.openStartDestinationIfAsleep() }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
     // The PIN for unlocking, over the camera pop-up too.
@@ -550,30 +610,30 @@ Window {
         MultiPointTouchArea { anchors.fill: parent; mouseEnabled: true }
         MouseArea { anchors.fill: parent; onPressed: wakeLook.restart() }
     }
-    // After waking from night/dim, go back to Home.
-    onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
+    onCurrentChanged: if (destinations.currentIndex !== current) destinations.currentIndex = current
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
-        if (displayState === "asleep" || displayState === "photos") { current = 0; Panel.goHome(); }
-        else if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
+        openStartDestinationIfAsleep();  // so that the start destination is open when the panel wakes
+        if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
         _prevDisplay = displayState;
     }
     Timer { id: wakeFx; interval: 350; onTriggered: Panel.woke() }   // after the screen is lit
 
     // Full-screen weather, opened by tapping the Home sky; closes on idle like other overlays.
     Loader {
-        id: weatherPage
+        id: weatherApp
         anchors.fill: parent; z: 112
         active: false
-        source: "WeatherPage.qml"
+        source: "WeatherApp.qml"
         onLoaded: { item.weatherEntity = Qt.binding(function () { return win.layout.weather || ""; });
-                    item.closed.connect(function () { weatherPage.active = false; }); }
+                    item.closed.connect(function () { weatherApp.active = false; }); }
         Connections { target: Panel
-            function onShowWeather() { if (win.layout.weather) weatherPage.active = true; }
-            function onGoHome() { weatherPage.active = false; } }
+            function onShowWeather() { if (win.layout.weather) weatherApp.active = true; }
+            function onGoHome() { weatherApp.active = false; } }
     }
 
-    // Idle: after 2 minutes without a touch, go back to Home and scroll pages to the top.
-    Timer { id: idleHome; interval: 120000; running: true
-            onTriggered: { win.current = 0; Panel.goHome(); } }
+    // Idle: after 2 minutes without a touch, go back to the start destination and scroll all to the top.
+    // The 2 minutes start again when a camera is closed.
+    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.openStartDestination() }
+    Connections { target: Panel; function onCameraOpenChanged() { if (!Panel.cameraOpen) idleHome.restart(); } }
 }

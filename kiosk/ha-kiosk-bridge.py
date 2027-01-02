@@ -359,7 +359,9 @@ class FileWatch:
 
     # folder: {file: kind}
     WATCHED = {os.path.dirname(common.DISPLAY_STATE): dict.fromkeys(("state", "page", "levels"), "display"),
-               os.path.dirname(common.OVERRIDES_ENV): {os.path.basename(common.OVERRIDES_ENV): "settings"},
+               # LAYOUT_CACHE: the MQTT service has a switch for each dashboard page in it.
+               os.path.dirname(common.OVERRIDES_ENV): {os.path.basename(common.OVERRIDES_ENV): "settings",
+                                                       os.path.basename(common.LAYOUT_CACHE): "settings"},
                os.path.dirname(common.KIOSK_ENV): {os.path.basename(common.KIOSK_ENV): "settings"}}
     CLOSE_WRITE, MOVED_TO, DELETE, IGNORED = 0x8, 0x80, 0x200, 0x8000
     RETRY_SECS = 5

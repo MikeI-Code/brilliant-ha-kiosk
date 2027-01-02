@@ -172,13 +172,23 @@ def test_bare_lines_would_have_been_exploitable(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "key", ["HA_URL", "GESTURE_2_TAP", "GESTURE_3_SWIPE_LEFT", "SLIDER_TARGET_2", "SLIDER_DEBUG"]
+    "key",
+    [
+        "HA_URL",
+        "GESTURE_2_TAP",
+        "GESTURE_3_SWIPE_LEFT",
+        "SLIDER_TARGET_2",
+        "SLIDER_DEBUG",
+        "LIVING_ROOM_PAGE",
+    ],
 )
 def test_known_setting_keys(key):
     assert validate_setting_key(key) == key
 
 
-@pytest.mark.parametrize("key", ["NOPE", "GESTURE_4_TAP", "bad key"])
+@pytest.mark.parametrize(
+    "key", ["NOPE", "GESTURE_4_TAP", "bad key", "_PAGE", "2_PAGE", "garden_PAGE", "GARDEN_APP"]
+)
 def test_unknown_setting_keys(key):
     with pytest.raises(InvalidArgument):
         validate_setting_key(key)

@@ -226,7 +226,7 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
 #            nearest the number that is set; "stock_art": where it is not set, what the setting's
-#            old name STOCK_ART says (OLD_STOCK_ART)
+#            old name STOCK_ART says (OLD_STOCK_ART); "nav": a select with the names of nav items as options
 #   names    what Home Assistant calls the options of a select, one for each, where the words of the
 #            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
@@ -261,6 +261,23 @@ SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch
 # places in each. SaverForeground.qml reads them.
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
+# Name and title of each app (APPS in LovelaceLayout.js).
+APPS = {"security": "Security", "capture": "Capture"}
+FIRST_NAV_ITEM = "first_nav_item"       # the "Nav start" option for an empty NAV_START. nav_name never returns it: it has a _
+PAGES = common.LAYOUT_CACHE
+PAGE_SETTING = re.compile(r"[A-Z][A-Z0-9_]*_PAGE")      # made by pageSetting in LovelaceLayout.js
+PAGE_KEY = re.compile(r".+_page")       # the entity keys of the page switches
+
+
+def nav_name(text):
+    """The name of a page or app in NAV_ORDER and NAV_START. Same as navName in LovelaceLayout.js."""
+    return re.sub(r"[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+", "-", str(text or "").lower()).strip("-")
+
+
+def _page(title, setting):
+    """The switch for one dashboard page. ``setting`` is its name in kiosk.env, such as GARDEN_PAGE."""
+    return _switch(setting.lower(), setting, f"{title} page", "mdi:view-dashboard-outline", (), default="1", reader="unless_off",
+                   says=f"Shows the dashboard page {title} on the panel.")
 
 
 def _saver_place(widget, name, icon, default):
@@ -359,7 +376,28 @@ SETTINGS = (
     # auto hides the tab names (icons only) at TEXT_SCALE 1.25 and up.
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
-            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more.")),
+            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when a name does not fit.")),
+    # Show or hide a page or app. No service restart is needed: the UI reads these again when a settings file
+    # changes (readNav in main.qml). KioskMqtt.offered adds a switch for each dashboard page.
+    # This only shows or hides it. SECURITY_ACCESS controls what the panel is allowed to do, and can
+    # only be set in kiosk.env.
+    _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:shield-home", (), default="1", reader="unless_off",
+            says=("Shows the Security tab on the panel, if an alarm, locks, or doorbells are connected to Brilliant. "
+                  "When off, the security status on Home and the doorbell pop-up still work.")),
+    # The capture service also reads this, and refuses all recordings when the app is hidden.
+    _switch("capture_app", "CAPTURE_APP", "Capture app", "mdi:microphone", (CAPTURE_UNIT,), default="1", reader="unless_off",
+            says=("Shows the Capture app on the panel when Capture is on. When off, the panel refuses all recordings, "
+                  "including those started by Home Assistant, because the screen could not show that it is recording.")),
+    # navItems in LovelaceLayout.js ignores names that don't match a page or app.
+    _text("nav_order", "NAV_ORDER", "Nav order", "mdi:sort",
+          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_nav_names", (),
+          says=("The order of pages and apps on this panel: names with commas between them, such as home, music, "
+                "security. Those not listed are shown last. Empty = the dashboard's order.")),
+    # KioskMqtt.offered adds the dashboard pages to these options.
+    _select("nav_start", "NAV_START", "Nav start", "mdi:home-import-outline",
+            (FIRST_NAV_ITEM, *APPS), FIRST_NAV_ITEM, (), reader="nav", names=("First nav item", *APPS.values()),
+            says=("The page or app that opens when the panel wakes, and after two minutes without a touch. If it "
+                  "is hidden or deleted, the first one opens.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "
@@ -490,7 +528,7 @@ SETTINGS = (
     # it starts, so Capture restarts it as well, and so does the camera where the service comes
     # or goes with it (_set_setting).
     _switch("kiosk_capture", "KIOSK_CAPTURE", "Capture", "mdi:record-rec", (CAPTURE_UNIT, UI_UNIT),
-            says=("Allows basic recording functionality on the panel. Adds the Capture tab to the panel "
+            says=("Allows basic recording functionality on the panel. Adds the Capture app to the panel "
                   "interface. Capture camera needs it.")),
     _switch("capture_video", "CAPTURE_VIDEO", "Capture camera", "mdi:camera", (CAPTURE_UNIT,),
             lock="ALLOW_CAMERA",
@@ -585,7 +623,8 @@ CHANGE_FRESH = 300                      # seconds such a result is still taken o
 CAPPED_BY_DAY = ("MIN_LEVEL", "DIM_LEVEL")
 # An empty state (a text that is not set) cannot be kept on the broker: an empty retained message
 # removes the one that is there. Home Assistant may not listen yet when it is published right after
-# a discovery, so such states are said once more this many seconds later.
+# a discovery, so such states are said once more this many seconds later. The state of Nav start is
+# also sent again, because Home Assistant may have matched the first one against the old options.
 RESEND_SECS = 15
 # What Home Assistant's forms take for the texts (the panel checks again, more narrowly).
 SAFE_TEXT = "[^\"'`$\\\\]"
@@ -604,8 +643,10 @@ def setting_config(s, base):
         cfg["options"] = list(s.names or s.options)
         if s.names:
             pairs = list(zip(s.options, s.names))
-            cfg["value_template"] = "{{ %s.get(value, value) }}" % json.dumps(dict(pairs))
-            cfg["command_template"] = "{{ %s.get(value, value) }}" % json.dumps({n: o for o, n in pairs})
+            # ensure_ascii=False: Home Assistant's templates do not decode the \u escapes of an emoji correctly.
+            words = functools.partial(json.dumps, ensure_ascii=False)
+            cfg["value_template"] = "{{ %s.get(value, value) }}" % words(dict(pairs))
+            cfg["command_template"] = "{{ %s.get(value, value) }}" % words({n: o for o, n in pairs})
     elif s.kind == "text":
         cfg.update({"mode": "text", "min": s.low, "max": s.high, "pattern": s.pattern})
     if s.kind == "switch":          # besides its state: what is stored, and what keeps it off (switch_said)
@@ -671,6 +712,8 @@ def setting_state(s, cfg, base=None):
             return min(s.options, key=lambda option: abs(float(option) - number))
         if s.reader == "stock_art" and not raw:
             raw = OLD_STOCK_ART.get(cfg.get("STOCK_ART"))
+        if s.reader == "nav":           # as readNav in main.qml. If this name does not exist, the first nav item opens
+            raw = nav_name(raw)
         return raw if raw in s.options else s.default
     if s.kind == "text":
         value = s.default if raw is None else raw
@@ -678,7 +721,7 @@ def setting_state(s, cfg, base=None):
     if s.reader == "word":              # ha-kiosk-display.sh: off|0
         return "OFF" if raw in ("off", "0") else "ON"
     if s.reader == "unless_off":        # Screensaver.qml: off for a deny word, else on
-        return "OFF" if re.match(r"(0|off|false|no)\b", str(raw or ""), re.I) else "ON"
+        return "OFF" if common.switched_off(raw) else "ON"
     if (s.default if raw is None else raw) != "1":
         return "OFF"
     return "OFF" if base is not None and switch_blocked(s, base, cfg) else "ON"
@@ -691,6 +734,8 @@ def setting_value(s, payload, cfg):
     if s.kind == "number":
         return str(max(s.low, min(s.high, int(float(payload)))))
     if s.kind == "select":
+        if s.reader == "nav" and payload == FIRST_NAV_ITEM:
+            return ""
         return payload if payload in s.options else None
     if s.kind == "text":
         return payload if text_fits(s, payload) else None
@@ -1038,8 +1083,13 @@ class KioskMqtt:
                                           "icon": "mdi:brightness-6", "entity_category": "diagnostic"})
         self._cfg("sensor", "room_light", {"name": "Room light level", "state_topic": f"{b}/room_light",
                                            "unit_of_measurement": "%", "icon": "mdi:theme-light-dark"})
-        for s in self.offered.values():
-            self._cfg(s.kind, s.key, setting_config(s, b))
+        with self.paging:
+            self._look_for_pages(read_env(KIOSK_ENV))
+            offered = self.offered
+            for s in offered.values():
+                self._cfg(s.kind, s.key, setting_config(s, b))
+            if self.pages is not None:      # remove switches of pages deleted while this service was stopped
+                self._withdraw_recorded("switch", PAGE_KEY, offered)
         if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
             self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
         self._publish_sliders()
@@ -1075,6 +1125,9 @@ class KioskMqtt:
     resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
     on_written = None                   # the bridge's: called with the settings a command wrote
     night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
+    pages = None                        # {name: (title, setting)} of the dashboard's pages; None: not read yet
+    paging = threading.Lock()           # held while the pages are read and published: two threads do this
+    pages_seen = None                   # modification time and size of the file they were read from (_look_for_pages)
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
@@ -1092,15 +1145,59 @@ class KioskMqtt:
 
     @property
     def offered(self):
-        """The lines of SETTINGS this panel has, by key, with this panel's defaults."""
+        """The lines of SETTINGS this panel has, by key, with this panel's defaults. Also a switch for
+        each dashboard page, and those pages as options of Nav start."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
         imx6 = common.is_imx6(BL)
         without += I350_ONLY if imx6 else IMX6_ONLY
         if not CAMERA_HERE:
             without += NEEDS_CAMERA
         faster = () if imx6 else RATES
-        return {key: s._replace(default=I350_RATE) if key in faster else s
-                for key, s in SETTING_BY_KEY.items() if key not in without}
+        offered = {key: s._replace(default=I350_RATE) if key in faster else s
+                   for key, s in SETTING_BY_KEY.items() if key not in without}
+        pages = self.pages or {}
+        titles = {name: title for name, (title, _setting) in pages.items()}
+        choices = {FIRST_NAV_ITEM: offered["nav_start"].names[0]}
+        for name, title in {**titles, **APPS}.items():
+            choices[name] = title if title not in choices.values() else f"{title} ({name})"   # for example, a page with the title Security
+        offered["nav_start"] = offered["nav_start"]._replace(options=tuple(choices), names=tuple(choices.values()))
+        offered.update({s.key: s for s in [_page(*page) for page in pages.values()]})
+        return offered
+
+    def _look_for_pages(self, base):
+        """Read the dashboard's pages if the file has changed. Returns True if the pages are different.
+        If the file cannot be read, the known pages are kept, so that no switch is removed by mistake."""
+        if not base:                    # kiosk.env could not be read
+            return False
+        was = self.pages
+        if not base.get("LAYOUT_DASHBOARD"):    # this panel has no dashboard: ignore the file
+            self.pages, self.pages_seen = {}, None
+        else:
+            try:
+                about = os.stat(PAGES)
+                seen = (about.st_mtime_ns, about.st_size)
+                if seen == self.pages_seen:
+                    return False
+                with open(PAGES, encoding="utf-8") as f:
+                    pages = {page["name"]: (" ".join(page["title"].split()), page["setting"])
+                             for page in json.load(f)["pages"]}
+                if not all(PAGE_SETTING.fullmatch(setting) for _title, setting in pages.values()):
+                    return False
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return False            # missing, incomplete, or written by an older version
+            self.pages, self.pages_seen = pages, seen
+        return list(self.pages.items()) != list((was or {}).items())
+
+    def _publish_pages(self):
+        """Publish a switch for each page and the options of Nav start. Remove the switches of deleted pages."""
+        offered = self.offered
+        for s in offered.values():
+            if s.reader == "nav" or PAGE_KEY.fullmatch(s.key):
+                self._cfg(s.kind, s.key, setting_config(s, self.base))
+                self.last.pop(s.key, None)      # send the state again: the title of the selected nav item may have changed
+        self._withdraw_recorded("switch", PAGE_KEY, offered)
+        self.said = None
+        self.resend_at = time.time() + RESEND_SECS
 
     def _withdraw_recorded(self, component, pattern, keep):
         """Remove our retained discovery for the entities of ``component`` whose key matches
@@ -1440,9 +1537,17 @@ class KioskMqtt:
         base = read_env(KIOSK_ENV) if base is None else base
         if self.resend_at and time.time() >= self.resend_at:
             self.resend_at = 0.0
-            for key in [key for key, value in self.last.items() if value == ""]:
+            for key in [key for key, value in self.last.items() if value == "" or key == "nav_start"]:
                 del self.last[key]
             self.said = None
+        if not self.paging.acquire(blocking=False):     # the other thread is publishing: try again later
+            self.look_again = time.time() + self.BLIND_SECS
+        else:
+            try:
+                if self._look_for_pages(base):
+                    self._publish_pages()
+            finally:
+                self.paging.release()
         # This runs once a second. The states come from the two files alone: with the same settings
         # as at the last look, and nothing to say again, there is nothing to work out.
         seen = (cfg, base, self.strips, self.gangs)

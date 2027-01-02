@@ -90,6 +90,7 @@ def read_env(path):
 
 KIOSK_ENV = "/etc/ha-kiosk/kiosk.env"
 OVERRIDES_ENV = "/var/lib/ha-kiosk/overrides.env"
+LAYOUT_CACHE = "/var/lib/ha-kiosk/layout-cache.json"     # the UI's saved copy of the dashboard (cachePath in main.qml)
 
 
 # ---------- privacy locks ----------
@@ -100,6 +101,11 @@ def denied(value):
     """True when a privacy lock (ALLOW_MIC, ALLOW_CAMERA) is set, to 0/off/false/no or to anything
     else that is not a plain yes: someone who wrote "locked" there wants it locked."""
     return str(value or "").strip().lower() not in ALLOW_WORDS
+
+
+def switched_off(value):
+    """True if the value is 0/off/false/no. For settings that are on by default (SCREENSAVER_WEATHER, CAPTURE_APP)."""
+    return bool(re.match(r"(0|off|false|no)\b", str(value or ""), re.I))
 
 
 # ---------- what Home Assistant may only set with the panel's permission ----------
@@ -624,13 +630,13 @@ class DiscoveryTopics:
     """Records the discovery config topics one process publishes into the shared state file.
 
     Several services (bridge/mqtt, voice, intercom, capture) record into the same file, so every
-    change is a read-merge-write under a lock, and the file is replaced atomically. ``add`` is
-    cheap after the first time a topic is seen (it only touches the file for a new topic).
+    change is a read-merge-write under a lock, and the file is replaced atomically. ``add``
+    reads the file once, on the first call, and writes only if the topic is not in it yet.
     """
 
     def __init__(self, path=None):
         self.path = path or DISCOVERY_TOPICS
-        self.seen = set()
+        self.seen = None                # the topics in the file; None: not read yet
         self._lock = threading.Lock()
 
     def _update(self, add=(), drop=()):
@@ -660,9 +666,13 @@ class DiscoveryTopics:
 
     def add(self, topic):
         """Record ``topic`` (call it before publishing, so a crash cannot lose it). Never raises."""
-        if topic in self.seen or not valid_topic(topic):
+        if not valid_topic(topic):
             return
         with self._lock:
+            if self.seen is None:
+                self.seen = read_topics(self.path)
+            if topic in self.seen:
+                return
             try:
                 self._update(add=[topic])
                 self.seen.add(topic)
@@ -672,7 +682,8 @@ class DiscoveryTopics:
     def discard(self, topic):
         """Forget ``topic`` (it is withdrawn here, or owned by another integration now)."""
         with self._lock:
-            self.seen.discard(topic)
+            if self.seen:
+                self.seen.discard(topic)
             if topic in read_topics(self.path):
                 try:
                     self._update(drop=[topic])

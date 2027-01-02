@@ -42,9 +42,12 @@ Item {
     }
     function readFile(path) { return readUrl("file://" + path); }
     // The settings of the panel as they are now: get(KEY) is null where it is not set, on(KEY) is for a switch that
-    // is on unless a file says otherwise. From overrides.env (Home Assistant) before kiosk.env, the last line of
+    // is on unless a file says otherwise, and off(KEY) is true if the value that get returns means off.
+    // keys(re) lists the names of the settings in both files that match re.
+    // From overrides.env (Home Assistant) before kiosk.env, the last line of
     // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for.
-    function settings() {
+    // If the caller has already read both files, it can pass their contents.
+    function settings(overText, envText) {
         function parse(text, off) {
             var re = /^([A-Z0-9_]+)=(.*)$/gm, m, found = {};
             while ((m = re.exec(text)) !== null) {
@@ -53,11 +56,16 @@ Item {
             }
             return found;
         }
-        // In kiosk.env any line that says off counts, as SCREENSAVER_WEATHER always did.
-        var off = {}, over = parse(readFile("/var/lib/ha-kiosk/overrides.env"), {}), env = parse(readFile("/etc/ha-kiosk/kiosk.env"), off);
+        function meansOff(value) { return /^(0|off|false|no)\b/i.test(value); }
+        // For on(KEY), any line in kiosk.env that says off counts, as SCREENSAVER_WEATHER always did.
+        var off = {}, over = parse(overText === undefined ? readFile("/var/lib/ha-kiosk/overrides.env") : overText, {}),
+            env = parse(envText === undefined ? readFile("/etc/ha-kiosk/kiosk.env") : envText, off),
+            all = Object.assign({}, env, over);
         return {
-            get: function (key) { return over[key] !== undefined ? over[key] : env[key] !== undefined ? env[key] : null; },
-            on: function (key) { return over[key] !== undefined ? !/^(0|off|false|no)\b/i.test(over[key]) : !off[key]; }
+            get: function (key) { return all[key] !== undefined ? all[key] : null; },
+            keys: function (re) { return Object.keys(all).filter(function (key) { return re.test(key); }).sort(); },
+            off: function (key) { return meansOff(all[key]); },
+            on: function (key) { return over[key] !== undefined ? !meansOff(over[key]) : !off[key]; }
         };
     }
     function setting(key) { return settings().get(key); }

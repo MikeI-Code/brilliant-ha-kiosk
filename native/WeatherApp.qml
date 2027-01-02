@@ -76,7 +76,7 @@ Rectangle {
 
     Connections { target: Ha
         function onEntityUpdated(id) { if (id === wp.weatherEntity) wp.w = Ha.get(id); else if (id === "sun.sun") wp.sun = Ha.get(id); } }
-    // An answer can come when the page was closed meanwhile. `wp` is null then.
+    // An answer can come when the app was closed meanwhile. `wp` is null then.
     function load() {
         Ha.getForecast(weatherEntity, "hourly", function (l) { if (wp) wp.hourly = l.slice(0, 24); });
         Ha.getForecast(weatherEntity, "twice_daily", function (l) {
@@ -98,7 +98,7 @@ Rectangle {
             wp.days = out.slice(0, 7);
         });
     }
-    // main.qml sets the entity after this page has loaded, so there is nothing to fetch before that.
+    // main.qml sets the entity after this app has loaded, so there is nothing to fetch before that.
     onWeatherEntityChanged: if (weatherEntity) load()
 
     Sky {

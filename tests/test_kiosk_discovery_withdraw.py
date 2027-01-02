@@ -153,6 +153,36 @@ def test_recording_is_a_union_across_processes_and_atomic(
     assert [p.name for p in Path(path).parent.iterdir() if p.name.startswith(".mqtt-")] == []
 
 
+def test_the_file_is_not_written_at_the_next_start_if_nothing_is_new(
+    common: types.ModuleType, tmp_path: Path
+) -> None:
+    """Before, each start wrote the whole file once for every entity, which took 1 to 2 seconds."""
+    path = str(tmp_path / "topics")
+    a, b, c, other = (f"homeassistant/sensor/n/{key}/config" for key in ("a", "b", "c", "other"))
+    before = common.DiscoveryTopics(path)
+    before.add(a)
+    before.add(b)
+
+    rec, writes = common.DiscoveryTopics(path), []  # as after a restart of the service
+    update = rec._update
+    rec._update = lambda **what: (writes.append(what), update(**what))
+    rec.add(a)
+    rec.add(b)
+    assert writes == []
+    rec.add(c)  # a new topic
+    assert writes == [{"add": [c]}]
+    common.DiscoveryTopics(path).add(other)  # another service adds a topic to the same file
+    rec.discard(a)
+    rec.add(a)  # added again after it was removed
+    assert writes[1:] == [{"drop": [a]}, {"add": [a]}]
+    assert common.read_topics(path) == {a, b, c, other}
+
+    first = common.DiscoveryTopics(path)
+    first.discard(b)  # before the first add
+    first.add(b)
+    assert common.read_topics(path) == {a, b, c, other}
+
+
 def test_invalid_topics_are_never_recorded(common: types.ModuleType, tmp_path: Path) -> None:
     path = str(tmp_path / "t")
     rec = common.DiscoveryTopics(path)

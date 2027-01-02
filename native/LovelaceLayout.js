@@ -122,6 +122,68 @@ function itemsOf(card) {
     return [it];
 }
 
+// Converts a URL or title to the name used in NAV_ORDER, NAV_START, and "page:" gestures.
+// "Living room" becomes living-room, and "Garden (back)" becomes garden-back: ASCII characters other than
+// letters and digits are replaced with a hyphen.
+function navName(text) {
+    return String(text || "").toLowerCase().replace(/[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g, "-").replace(/^-|-$/g, "");
+}
+function navNames(list) { return String(list || "").split(",").map(navName).filter(Boolean); }
+
+// The apps, in their default order. The key is the page type, and also the name.
+// setting shows or hides the app: new apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
+// To add an app, add a row here. In main.qml, add when it is available (allNavItems), and its component (sourceComponent).
+// In ha-kiosk-mqtt.py, add its title (APPS) and its switch.
+var APPS = {
+    security: { title: "Security", icon: "shield-home", setting: "SECURITY_TAB" },
+    capture: { title: "Capture", icon: "microphone", setting: "CAPTURE_APP" }
+};
+
+// The nav items of the apps that this panel has. available: { security: true, capture: false }
+function appNavItems(available) {
+    return Object.keys(APPS).filter(function (type) { return available[type]; }).map(function (type) {
+        return { type: type, title: APPS[type].title, icon: APPS[type].icon };
+    });
+}
+
+// The setting that shows or hides a dashboard page: living-room has LIVING_ROOM_PAGE. Setting names can only have A to Z,
+// digits, and underscores, and must start with a letter. Other characters are replaced with their Unicode number,
+// so küche has K_UFC_CHE_PAGE, and a name that starts with a digit gets N_ in front.
+function pageSetting(name) {
+    // The first part of the pattern keeps an emoji as one character. Array.from would split it in two in the panel's Qt.
+    var key = name.replace(/[\ud800-\udbff][\udc00-\udfff]|[^a-z0-9-]/g, function (c) {
+        return "_u" + c.codePointAt(0).toString(16) + "_";
+    }).toUpperCase().replace(/[-_]+/g, "_").replace(/^_|_$/g, "");
+    return (/^[0-9]/.test(key) ? "N_" : "") + key + "_PAGE";
+}
+
+// Sets item.name (from the view's URL, or from its title if it has no URL) and item.setting (the setting
+// that shows or hides it). The MQTT service reads both from the layout file that main.qml saves. Both are unique: a
+// second page named lights becomes lights-2. Dashboard pages can't use the names in APPS. Only the settings are
+// compared, because pages with the same name would also have the same setting.
+function nameNavItems(items) {
+    var taken = Object.keys(APPS).map(pageSetting);
+    items.forEach(function (item) {
+        if (APPS[item.type]) { item.name = item.type; item.setting = APPS[item.type].setting; return; }
+        var name = navName(item.path) || navName(item.title) || "page", free = name;
+        for (var n = 2; taken.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
+        item.name = free;
+        item.setting = pageSetting(free);
+        taken.push(item.setting);
+    });
+}
+
+// Returns the nav items to show, in order. settings: { off, order } = the settings that are off (item.setting), and the
+// names in the wanted order. Nav items that are not in the order are placed last.
+function navItems(items, settings) {
+    nameNavItems(items);
+    function place(item) { return settings.order.indexOf(item.name); }
+    var shown = items.filter(function (item) { return settings.off.indexOf(item.setting) < 0; });
+    return shown.filter(function (item) { return place(item) >= 0; })
+        .sort(function (a, b) { return place(a) - place(b); })          // names are unique, so no two are equal
+        .concat(shown.filter(function (item) { return place(item) < 0; }));
+}
+
 // Lovelace config -> { weather, insideTemp, pages: [...] }. nameOf(entity) gives HA friendly names.
 function convert(config, nameOf) {
     var layout = { weather: "", insideTemp: "", pages: [], source: "ha" };
@@ -137,6 +199,7 @@ function convert(config, nameOf) {
         });
 
         var vpath = String(view.path || "").toLowerCase();
+        if (vpath) page.path = vpath;
         if (vpath === "music" || vpath === "sonos") {
             page.type = "music"; page.speakers = [];
             groups.forEach(function (g) { g.forEach(function (c) { itemsOf(c).forEach(function (it) {
@@ -171,5 +234,6 @@ function convert(config, nameOf) {
         });
         layout.pages.push(page);
     });
+    nameNavItems(layout.pages);
     return layout;
 }

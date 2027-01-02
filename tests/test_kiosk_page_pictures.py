@@ -218,8 +218,8 @@ def test_the_pictures_of_the_pages_all_wait_their_turn() -> None:
     assert "property bool sliding: false" in _qml("Panel.qml")
 
 
-def test_a_camera_of_the_security_page_out_of_sight_is_switched_off() -> None:
-    qml = _qml("SecurityPage.qml")
+def test_a_camera_of_the_security_app_out_of_sight_is_switched_off() -> None:
+    qml = _qml("SecurityApp.qml")
     spot = qml[qml.index("id: spot") :]
     assert "readonly property real fromTop: y + parent.y + parent.parent.y + body.y" in spot
     assert "visible: Theme.inView(spot.fromTop, height, page.scrolled, page.height)" in spot
@@ -230,13 +230,13 @@ def _picture_is_live(steps: str) -> Any:
     """The answers of the picture's `live` rule for a list of (on screen, moving, pictured)."""
     qml = _qml("main.qml")
     rule = re.search(
-        r"^ +live: (slot\.onScreen && !\(pages\.moving && slot\.pictured\))$", qml, re.M
+        r"^ +live: (slot\.onScreen && !\(destinations\.moving && slot\.pictured\))$", qml, re.M
     )
     assert rule
     return _node(f"""
       var out = [];
       {steps}.forEach(function (c) {{
-        var slot = {{ onScreen: c[0], pictured: c[2] }}, pages = {{ moving: c[1] }};
+        var slot = {{ onScreen: c[0], pictured: c[2] }}, destinations = {{ moving: c[1] }};
         out.push({rule.group(1)});
       }});
       process.stdout.write(JSON.stringify(out));
@@ -259,7 +259,10 @@ def _pauses(steps: str) -> Any:
     qml = _qml("main.qml")
     body = re.search(r"onContentXChanged: \{\n(.*?)\n        \}\n", qml, re.DOTALL)
     assert body
-    assert "Timer { id: pause; interval: 100; onTriggered: pages.paused = pages.moving }" in qml
+    assert (
+        "Timer { id: pause; interval: 100; onTriggered: destinations.paused = destinations.moving }"
+        in qml
+    )
     return _node(f"""
       var Theme = {{ u: 2 }}, contentX = 0, pausedAt = 0, paused = false, due = null, now = 0, out = [];
       var pause = {{ restart() {{ due = now + 100; }} }};
@@ -289,7 +292,7 @@ def test_a_finger_that_rests_halfway_and_trembles_counts_as_a_pause_once() -> No
 def test_each_pause_takes_the_pictures_of_the_pages_in_sight_once_more() -> None:
     qml = _qml("main.qml")
     assert "id: picture" in qml[qml.index("ShaderEffectSource {") :][:60]
-    paused = "if (pages.paused && slot.onScreen) picture.scheduleUpdate();"
+    paused = "if (destinations.paused && slot.onScreen) picture.scheduleUpdate();"
     assert f"function onPausedChanged() {{ {paused} }}" in qml
 
 
@@ -313,7 +316,7 @@ def test_a_page_shows_as_a_picture_of_itself() -> None:
     took = slot[slot.index("property bool pictured: false") : slot.index("Loader {")]
     assert "onTriggered: slot.pictured = true" in took
     assert (
-        "running: slot.onScreen && !pages.moving && loader.status === Loader.Ready && !slot.pictured"
+        "running: slot.onScreen && !destinations.moving && loader.status === Loader.Ready && !slot.pictured"
         in took
     )
 
@@ -330,7 +333,7 @@ def test_a_picture_on_a_page_that_is_deleted_out_of_sight_is_left_alone() -> Non
 
 @pytest.mark.parametrize(
     ("file", "function", "name"),
-    [("Hero.qml", "loadForecast", "hero"), ("WeatherPage.qml", "load", "wp")],
+    [("Hero.qml", "loadForecast", "hero"), ("WeatherApp.qml", "load", "wp")],
 )
 @pytest.mark.parametrize("days", [0, 2])
 def test_a_forecast_that_comes_when_the_page_is_gone_is_dropped(

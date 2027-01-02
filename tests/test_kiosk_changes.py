@@ -166,6 +166,10 @@ def test_the_kernels_word_of_a_written_file_becomes_its_kind(
     ]
     assert watch.kinds(watch.events(data)) == {"display", "settings"}
     assert watch.kinds(watch.events(_event(3, watch.MOVED_TO, "kiosk.env"))) == {"settings"}
+    # The screen's copy of the dashboard. Each page has a switch (KioskMqtt._look_for_pages).
+    assert watch.kinds(watch.events(_event(2, watch.CLOSE_WRITE, "layout-cache.json"))) == {
+        "settings"
+    }
     assert watch.kinds(watch.events(_event(1, watch.MOVED_TO, "levels"))) == {"display"}
     assert watch.kinds(watch.events(_event(1, watch.CLOSE_WRITE, "page"))) == {"display"}
 
@@ -993,8 +997,11 @@ def test_the_screens_timers_only_run_for_what_it_is_not_told_of() -> None:
     main = (NATIVE / "main.qml").read_text(encoding="utf-8")
     panel = (NATIVE / "Panel.qml").read_text(encoding="utf-8")
     doorbell = (NATIVE / "Doorbell.qml").read_text(encoding="utf-8")
-    assert "running: !pages.moving && (!Panel.told.display || wakeLook.running)" in main
-    assert "interval: 5000; running: !pages.moving && !Panel.told.settings; repeat: true" in main
+    assert "running: !destinations.moving && (!Panel.told.display || wakeLook.running)" in main
+    assert (
+        "interval: 5000; running: !destinations.moving && !Panel.told.settings; repeat: true"
+        in main
+    )
     assert 'if (kind === "settings") win.readSettings();' in main
     assert 'else if (kind === "display") win.readDisplay(true);' in main
     assert (
@@ -1041,7 +1048,7 @@ def test_the_display_state_and_the_page_are_read_as_before() -> None:
     out: Any = _node(f"""
       var files = {{ "/run/ha-kiosk-display/state": "asleep\\n", "/run/ha-kiosk-display/page": "" }}, reads = [];
       var Ha = {{ readFile(path) {{ reads.push(path.split("/").pop()); return files[path]; }} }};
-      var win = {{ displayState: "awake", current: 0 }}, lastPage = "";
+      var win = {{ displayState: "awake", current: 0, openDestination(p) {{ this.current = parseInt(p); }} }}, lastPage = "";
       {_functions("main.qml", "readDisplay")}
       var steps = [];
       function step() {{ steps.push([win.displayState, win.current, reads.join(",")]); reads = []; }}
@@ -1063,9 +1070,9 @@ def test_the_settings_are_read_from_each_file_once() -> None:
       var reads = [], files = {{
         "/var/lib/ha-kiosk/overrides.env": 'TEXT_SCALE="1.25"\\n',
         "/etc/ha-kiosk/kiosk.env": 'TEXT_SCALE=1.0\\nTAB_LABELS=on\\nCLOCK_WEIGHT=bold\\n' }};
-      var Ha = {{ readFile(path) {{ reads.push(path); return files[path]; }} }};
+      var Ha = {{ readFile(path) {{ reads.push(path); return files[path]; }}, settings() {{}} }};
       var Font = {{ Normal: 50, DemiBold: 63, Bold: 75, Light: 25 }};
-      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto" }};
+      var Theme = {{ textScale: 1, clockWeight: 25 }}, win = {{ tabLabelsMode: "auto", readNav() {{}} }};
       {_functions("main.qml", "readSettings")}
       readSettings();
       process.stdout.write(JSON.stringify([Theme.textScale, win.tabLabelsMode, Theme.clockWeight, reads.length]));""")
@@ -1269,7 +1276,7 @@ def test_the_tiles_are_asked_at_steps_of_the_scroll_and_never_too_late() -> None
       process.stdout.write(JSON.stringify([steps.size, late, step(500, 0)]));""")
     # 28 steps for 4,200 pixels of scrolling, none of them late; and a page that has no size yet.
     assert out == [28, 0, 500]
-    for name in ("Page.qml", "MusicPage.qml", "SecurityPage.qml"):
+    for name in ("Page.qml", "MusicPage.qml", "SecurityApp.qml"):
         text = (NATIVE / name).read_text(encoding="utf-8")
         assert "readonly property real scrolled: Theme.step(contentY, height)" in text
         assert "page.contentY, page.height)" not in text

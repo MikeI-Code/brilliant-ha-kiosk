@@ -1,7 +1,7 @@
 // Capture: opt-in voice / camera capture (KIOSK_CAPTURE=1, video with CAPTURE_VIDEO=1).
 // Talks to ha-kiosk-capture on 127.0.0.1 (CAPTURE_PORT + 1, default 10721). The mic and camera are
 // opened only while a recording runs; each clip is published to Home Assistant over MQTT
-// (<base>/capture/event) for your own automations. Polls only while this page is on screen.
+// (<base>/capture/event) for your own automations. Polls only while this app is on screen.
 import QtQuick 2.15
 import "."
 

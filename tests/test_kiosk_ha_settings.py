@@ -48,9 +48,10 @@ OFFICE = {
     "gangbox_peripheral_1": {**DIMMER, "display_name": "Office"},
 }
 # Never to be set from Home Assistant: connection, secrets, who may reach the panel, the locks.
+# (SECURITY_TAB is allowed: it only shows or hides the Security tab. SECURITY_ACCESS controls what the panel can do.)
 NEVER = re.compile(
     r"HA_URL|TOKEN|MQTT_.*|KIOSK_MQTT|TZ|TZ_LOCAL|ALLOW_.*|.*_ALLOW|.*_PORT|.*_BIND|PANEL_GROUP"
-    r"|SECURITY_.*|.*_DIRS?|TOUCH_DEVICE"
+    r"|SECURITY_(?!TAB$).*|.*_DIRS?|TOUCH_DEVICE"
 )
 needs_node = pytest.mark.skipif(NODE_JS is None, reason="node is not installed")
 
@@ -152,9 +153,12 @@ def _sample(s: Any) -> list[tuple[str, str]]:
         middle = (s.low + s.high) // 2
         return [(str(s.low), str(s.low)), (f"{middle}.0", str(middle)), (str(s.high), str(s.high))]
     if s.kind == "select":
+        if s.reader == "nav":  # the first option is stored as an empty value
+            return [(option, option) for option in s.options[1:]] + [(s.options[0], "")]
         return [(option, option) for option in s.options]
     if s.kind == "text":
         return {
+            "nav_order": [("home, küche,security", "home, küche,security"), ("", "")],
             "sleep_start": [("22:15", "22:15"), ("00:00", "00:00")],
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
             "night_entity": [("switch.sleep_mode_2", "switch.sleep_mode_2"), ("", "")],
@@ -229,6 +233,10 @@ UNSET = {
     "light_sensor": "",
     "text_scale": "1.0",
     "tab_labels": "auto",
+    "security_tab": "ON",
+    "capture_app": "ON",
+    "nav_order": "",
+    "nav_start": "first_nav_item",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
     "dim_level": "4",
@@ -300,6 +308,10 @@ RUNS = {
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
     "text_scale": DISPLAY,
     "tab_labels": DISPLAY,
+    "security_tab": [],  # the UI reads this again when the file changes
+    "capture_app": off("capture"),  # KIOSK_CAPTURE is not on
+    "nav_order": [],
+    "nav_start": [],
     "idle_dim_secs": DISPLAY,
     "night_wake_secs": DISPLAY,
     "dim_level": DISPLAY,
@@ -377,6 +389,9 @@ def test_the_table_is_complete_and_names_each_entity_once() -> None:
             assert re.fullmatch(s.pattern, s.default)
             assert s.refusal
         assert re.fullmatch(r"[a-z][a-z0-9_]*", s.key)
+        assert not s.key.endswith(
+            "_page"
+        )  # only the switches of dashboard pages end like this (PAGE_KEY)
         if s.kind == "number":
             assert s.low < s.high
             assert s.low <= int(s.default) <= s.high
@@ -583,8 +598,15 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
     now[0] += panel.mod.RESEND_SECS - 1
     assert said() == []
     now[0] += 1
-    empty = ["ha_photo_folder", "light_sensor", "night_entity", "slider_feed_1", "slider_target_1"]
-    assert sorted(said()) == empty
+    assert sorted(said()) == [
+        "ha_photo_folder",
+        "light_sensor",
+        "nav_order",
+        "nav_start",  # its options may have changed
+        "night_entity",
+        "slider_feed_1",
+        "slider_target_1",
+    ]
     now[0] += 60
     assert said() == []  # once
 
@@ -615,6 +637,9 @@ def test_a_switch_takes_its_command_in_any_case(panel: Any, payload: str) -> Non
         ("SCREENSAVER_WEATHER=No", "screensaver_weather", "OFF"),
         ("SCREENSAVER_WEATHER=1", "screensaver_weather", "ON"),
         ("SCREENSAVER_WEATHER=nope", "screensaver_weather", "ON"),
+        ("SECURITY_TAB=0", "security_tab", "OFF"),
+        ("SECURITY_TAB=no", "security_tab", "OFF"),
+        ("SECURITY_TAB=", "security_tab", "ON"),
         ("SCREENSAVER_CLOCK=off", "screensaver_clock", "OFF"),
         ("SCREENSAVER_CLOCK=1", "screensaver_clock", "ON"),
         ("SCREENSAVER_DATE=0", "screensaver_date", "OFF"),
@@ -1159,7 +1184,7 @@ def test_several_settings_are_written_together_or_not_at_all(
 @pytest.mark.parametrize(
     ("filename", "keys"),
     [
-        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO"),
+        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO CAPTURE_APP"),
         ("ha-kiosk-voice.py", "KIOSK_VOICE"),
         ("ha-kiosk-intercom.py", "KIOSK_INTERCOM INTERCOM_MIC"),
     ],

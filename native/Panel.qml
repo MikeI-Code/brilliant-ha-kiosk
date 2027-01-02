@@ -8,7 +8,7 @@ pragma Singleton
 //   GESTURE_2_TAP=load.toggle         two-finger tap
 //   GESTURE_3_TAP=…                   three-finger tap
 //   GESTURE_<2|3>_SWIPE_<LEFT|RIGHT|UP|DOWN>=…   (two-finger up/down = dim the load unless set)
-// Actions: load.toggle | load.on | load.off | page:<n> | <domain>.<service>[:<entity_id>]
+// Actions: load.toggle | load.on | load.off | page:<name or n> | <domain>.<service>[:<entity_id>]
 import QtQuick 2.15
 import "."
 
@@ -63,7 +63,7 @@ Item {
         });
     }
     signal showSecurity()                // header summary tapped: open the Security tab
-    signal showWeather()                 // Home sky tapped: full-screen weather (WeatherPage.qml)
+    signal showWeather()                 // Home sky tapped: full-screen weather (WeatherApp.qml)
     signal woke()                        // display came back from asleep/photos (sky flourish)
     property var ringDevices: []
     property var security: null          // {status, caps, reasons, disarm_unverified, lockout_until, last_disarm}         // [{name, kind: doorbell|camera, last_press}] from Brilliant's Ring link
@@ -185,7 +185,7 @@ Item {
         if (action === "load.toggle") toggle();
         else if (action === "load.on") setLoad({ on: true });
         else if (action === "load.off") setLoad({ on: false });
-        else if (action.indexOf("page:") === 0) win.current = parseInt(action.substr(5)) || 0;
+        else if (action.indexOf("page:") === 0) win.openDestination(action.substr(5));
         else {
             var m = /^([a-z_]+)\.([a-z_]+)(?::(.+))?$/.exec(action);
             if (!m) { console.log("gesture: bad action " + action); return false; }

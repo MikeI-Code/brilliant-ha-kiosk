@@ -34,6 +34,7 @@ Rectangle {
 
     property bool active: false
     onActiveChanged: Panel.cameraOpen = active
+    signal unattended()                  // the camera closed automatically, after a time without a touch
     property string camera: ""
     property string title: ""
     property string subtitle: ""
@@ -372,7 +373,7 @@ Rectangle {
         function onShowCamera(entity, t) { db.open(entity, t || db.niceName(entity), "Camera", false); }
     }
 
-    Timer { id: closeTimer; onTriggered: db.close() }
+    Timer { id: closeTimer; onTriggered: { db.close(); db.unattended(); } }
     // Stills keep coming until live video is actually on screen (and again if it stops).
     Timer { interval: 3000; repeat: true; running: db.active && !db.playing; onTriggered: db.load() }
 

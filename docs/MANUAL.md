@@ -277,6 +277,9 @@ so they have no effect with the kiosk installed.
 | **Light sensor** | `LIGHT_SENSOR`: a light sensor of Home Assistant (lux) in the panel's room, such as `sensor.kitchen_illuminance`, or empty for none. **Smart dimming** then goes by its reading instead of by the sun and the room's lights. Read at the next look, without a restart |
 | Text size | `TEXT_SCALE`: 1.0, 1.15, 1.25 or 1.5; applies within a few seconds |
 | Tab names | `TAB_LABELS`: auto, on or off |
+| One switch for each dashboard page, such as **Garden page**, and **Security tab** and **Capture app** | Show or hide that page or app on the panel: `GARDEN_PAGE` and so on for the dashboard pages, `SECURITY_TAB`, and `CAPTURE_APP` (section 4, *Choosing which pages and apps are shown*). Changing **Capture app** also restarts the capture service |
+| **Nav order** | `NAV_ORDER`: the order of pages and apps on the panel (section 4, *The order of pages and apps*) |
+| **Nav start** | `NAV_START`: the page or app that opens when the panel wakes, selected from a list (section 4, *The order of pages and apps*) |
 | **Close controls after**, **Night wake time** | `IDLE_DIM_SECS` (10–3600 s) and `NIGHT_WAKE_SECS` (5–3600 s): how long the kiosk UI stays without a touch, and how long a wake at night lasts. Restarts the display service |
 | **Dimmed brightness**, **Screensaver brightness**, **Darkest brightness** | `DIM_LEVEL`, `PHOTO_LEVEL`, and `MIN_LEVEL`, each 1–15. The first two restart the display service; **Darkest brightness** (smart dimming) is taken at the next look at the room light, within `AMBIENT_SECS`. **Dimmed brightness** and **Darkest brightness** are never set above the day brightness: a higher value is set to it (lower them yourself if you lower the day brightness later) |
 | **Seconds per photo** | `PHOTO_SECS` (5–3600 s). Nothing is restarted: while the screensaver shows, it counts within a few seconds |
@@ -291,7 +294,7 @@ so they have no effect with the kiosk installed.
 | **Screensaver stars trails**, **Screensaver stars speed**, **Screensaver stars number**, **Screensaver stars color**, **Screensaver stars frame rate** | For **Starfield**. `SCREENSAVER_STARS_TRAILS`: `off`, `short`, `medium`, or `long`. `SCREENSAVER_STARS_SPEED`: `slow`, `normal`, or `fast`. `SCREENSAVER_STARS_COUNT`: `few`, `normal`, or `many`. `SCREENSAVER_STARS_COLOR`: a color such as `#6fb7ff`. `SCREENSAVER_STARS_RATE`: 10, 15, 20, or 30 pictures a second; more makes the panel work harder and get warmer. Nothing is restarted (section 6) |
 | **Screensaver rain speed**, **Screensaver rain wind**, **Screensaver rain number**, **Screensaver rain color**, **Screensaver rain frame rate**, **Screensaver snow speed**, **Screensaver snow wind**, **Screensaver snow number**, **Screensaver snow color**, **Screensaver snow frame rate** | For **Rain** and **Snow**. `SCREENSAVER_RAIN_WIND`, `SCREENSAVER_SNOW_WIND`: `calm`, `light_left`, `light_right`, `strong_left`, or `strong_right`. The others are as for the stars: `SCREENSAVER_RAIN_SPEED`, `SCREENSAVER_RAIN_COUNT`, `SCREENSAVER_RAIN_COLOR`, `SCREENSAVER_RAIN_RATE`, and `SCREENSAVER_SNOW_SPEED`, `SCREENSAVER_SNOW_COUNT`, `SCREENSAVER_SNOW_COLOR`, `SCREENSAVER_SNOW_RATE`. Nothing is restarted (section 6) |
 | **Motion clear time** | `MOTION_CLEAR_SECS` (10–600 s), see section 7. Applies at once |
-| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
+| **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture app appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
@@ -613,7 +616,7 @@ locked, and disables it otherwise.
 again to stop (it stops by itself at `CAPTURE_MAX_SECS`). A level meter and timer show while it
 records. With `CAPTURE_VIDEO=1` there are also **Snapshot** and **Video clip** buttons. A red
 *Recording* pill shows whenever the mic or camera is in use, including recordings Home Assistant
-started (labelled *Requested by Home Assistant*; the panel switches to the Capture tab so the person
+started (labelled *Requested by Home Assistant*; the panel switches to the Capture app so the person
 in the room sees it). The last clip and any reply text from HA are shown below.
 
 **Local camera preview.** With video capture enabled, tap **Preview panel camera** on the
@@ -705,7 +708,7 @@ at the time of writing; this is one of the reasons the project builds on Brillia
 **On the panel**
 
 * A **Security** tab appears by itself when Brilliant reports any of these devices
-  (`SECURITY_TAB=0` or `SECURITY_ACCESS=off` hides it on a panel). It has three sections:
+  (`SECURITY_TAB=0`, the panel's **Security tab** switch, or `SECURITY_ACCESS=off` hides it on a panel). It has three sections:
   * **Alarm:** status, **Arm home** / **Arm away**, and **Disarm** with your alarm code.
   * **Locks:** one card per lock. Tap to lock; unlocking needs a second tap within 3 s.
   * **Doorbells & cameras:** each Ring device as a camera tile (Home Assistant's still pictures,
@@ -1003,6 +1006,79 @@ Every Material Design icon (`mdi:…`) from HA's icon picker works.
 behind a Universal Devices eisy/Polisy/ISY hub appear as normal entities once Home Assistant's
 *Universal Devices ISY/IoX* integration is added (section 2.8), and their scenes work well as tiles.
 
+### Choosing which pages and apps are shown
+
+The tab bar shows the pages of the dashboard and the panel's own apps, Security and Capture. All panels use the same
+dashboard, but you can choose which pages and apps each panel shows. Each one has a switch on the panel's device in Home
+Assistant: **Garden page** and so on for the pages, **Security tab**, and **Capture app**. On means that it is shown, and
+all are on by default.
+
+When you save the dashboard, the panel adds a switch for each new page and removes the switch of each deleted page.
+If you change the title of a page that has a URL, it keeps its switch and its setting. If you change the URL, or the
+title of a page without a URL, the panel treats it as a new page, so it is shown until you hide it again.
+
+What happens when these are hidden:
+
+| Page or app | When it is hidden |
+|---|---|
+| A page with speakers or cameras | Media and camera tiles on other pages, the doorbell pop-up, and cameras opened by a sensor still work |
+| **Security tab** | You can't arm, disarm, or use the locks on that tab. Home still shows the security status, but tapping it does nothing. When `SECURITY_ACCESS=off`, this tab is always hidden |
+| **Capture app** | The panel does not record. If Home Assistant starts a recording, the panel refuses it with a `capture_error`, because the screen could not show that it is recording |
+
+You can also set this in `kiosk.env`, with `0` to hide a page or app and `1` to show it. Use the switches if you can, because
+then you don't need to know the names:
+
+| Page or app | In `kiosk.env` |
+|---|---|
+| A dashboard page | Its name and `_PAGE`, in capital letters and with `_` instead of `-`: `GARDEN_PAGE=0`, `LIVING_ROOM_PAGE=0`. To find the name of a page, see *The order of pages and apps* below |
+| Capture | `CAPTURE_APP=0` |
+| Security | `SECURITY_TAB=0` |
+
+If a name starts with a digit, put `N_` in front: `N_1ST_FLOOR_PAGE`. If it has other letters than A to Z, give the page a
+URL without them. If the panel uses a `layout.json` instead of a dashboard, its pages have no switches, and you can
+only use `kiosk.env`.
+
+Changes apply within about a second, without a restart. A hidden page or app is not loaded. If you hide the one
+that is open, the panel opens the one selected in **Nav start**, or the first one. If you hide another one, the open one
+stays open. If all are hidden, the screen shows a message that explains how to turn one on.
+
+In a gesture, `page:<n>` only counts the pages and apps that are shown, so the same number can open a different one after
+you hide one. A name, such as `page:music`, always opens the same one. If it does not exist, the first one opens.
+
+Hiding a page or app is not a security feature. Anyone who can change the panel's settings in Home Assistant can show
+it again, even if it is off in `kiosk.env`. To prevent arming or unlocking on a panel, use `SECURITY_ACCESS`
+(section 2.13).
+
+### The order of pages and apps
+
+By default, the order is: the dashboard's pages, Security, and Capture. To change the order on one
+panel, list the names in **Nav order** on the panel's device in Home Assistant, such as `home,music,security,lights`, or
+in its `kiosk.env`:
+
+```bash
+NAV_ORDER=home,music,security,lights
+```
+
+- To name a page, use the last part of its URL in the dashboard (**Edit view** > **URL**), or its title if it has
+  no URL. Names are not case-sensitive, and "Living room" and `living-room` are the same. Leave out
+  brackets and quotes: for "Garden (back)", use `garden-back`.
+- Use `security` and `capture` for the apps. They can be at any position.
+- Pages and apps that are not in the list are shown after the ones that are. A page that you add to the dashboard later
+  is also shown there, until you add it to the list.
+- Names that don't match a page or app are ignored.
+- If you leave **Nav order** empty, the panel uses the dashboard's order.
+
+This changes only this panel. The dashboard and the other panels keep their order. Changes apply within about a
+second, and the page or app that is open stays open.
+
+The first page or app opens when the panel wakes from the screensaver or night mode, and after two minutes without a
+touch. To open a different one, select it in **Nav start** on the panel's device in Home Assistant, or set it in
+`kiosk.env` (`NAV_START=security`). Its position in the tab bar does not change. If it does not exist, the first one
+opens. If the panel is showing the selected page or app when you choose a different one, it switches to the new one.
+
+While a camera is open, the panel does not switch to another page or app, so the previous one is still there when you
+close the camera. If the camera closes automatically during the screensaver or night mode, the one in **Nav start** opens.
+
 > Prefer files? Leave `LAYOUT_DASHBOARD` empty and edit `.private/layout.json` instead (format:
 > `native/layout.example.json`), then re-run `scripts/install.sh`.
 
@@ -1083,13 +1159,14 @@ gesture never presses the tile under your fingers.
 GESTURE_3_TAP=scene.turn_on:scene.goodnight
 GESTURE_2_SWIPE_LEFT=media_player.media_next_track:media_player.kitchen
 GESTURE_2_SWIPE_RIGHT=media_player.media_previous_track:media_player.kitchen
-GESTURE_3_SWIPE_LEFT=page:3
+GESTURE_3_SWIPE_LEFT=page:music
 ```
 
 | Action | Meaning |
 |---|---|
 | `load.toggle`, `load.on`, `load.off` | This switch's wired load |
-| `page:<n>` | Jump to tab *n* (0 = first) |
+| `page:<name>` | Jump to a page or app by its name, such as `page:music` (section 4, *The order of pages and apps*) |
+| `page:<n>` | Jump to page or app *n* in the tab bar (0 = first). Hidden ones are not counted |
 | `<domain>.<service>` | Any HA action with no target, e.g. `script.turn_on` |
 | `<domain>.<service>:<entity_id>` | Any HA action on an entity, e.g. `light.turn_off:all` |
 
@@ -1126,7 +1203,7 @@ The **`ha-kiosk-display`** service owns the screen:
     The 10 minutes start then.
   * This needs the native UI. With `KIOSK_MODE=web` the clock always decides.
 * **Touch to wake**: the waking touch is swallowed, so it never presses anything. After the
-  screensaver or night, the panel returns to the Home tab.
+  screensaver or night, the panel opens the page or app selected in **Nav start**, or the first one.
 * **Motion wake**: walking up to the panel wakes it (`MOTION_WAKE=day`, `always` or `off`). It uses
   the faceplate's motion sensor, through Brilliant's own logic. Motion does not end the photo screensaver
   (a touch does) unless you set `MOTION_ENDS_SCREENSAVER=1` (or turn on the panel's **Motion ends screensaver** switch).
@@ -1279,11 +1356,14 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `TZ` / `TZ_LOCAL` | US Eastern | POSIX time zone for the clock (`TZ`) and the display schedule (`TZ_LOCAL`); set both the same (the panel runs in UTC) |
 | `WEATHER_FX` | `sky` | Animated sky behind the clock on Home (beta): `off`, `sky` (still sky that follows the weather and sun, about 4 % CPU) or `full` (adds rain, snow, clouds, fog, leaves and lightning; about one CPU core in bad weather, so the panel runs warm). `sky` is the default and what the example file sets; `full` is opt-in |
 | `TEXT_SCALE` | `1.0` | Text size, 0.8 to 1.6 (for example `1.25` or `1.5`). Enlarges tile names and states, headings, buttons and the tab bar; the clock, header temperature and screensaver keep their size. Also settable from the panel's **Text size** select in Home Assistant |
-| `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
+| `TAB_LABELS` | `auto` | Names under the tab icons: `auto` hides them (icons only) at `TEXT_SCALE` 1.25 and up, or when a name does not fit, `on` always shows them, `off` never does. Also the panel's **Tab names** select |
+| `<NAME>_PAGE` | `1` | `0` hides that dashboard page on this panel, such as `GARDEN_PAGE=0` (section 4, *Choosing which pages and apps are shown*). In Home Assistant, each page has a switch, such as **Garden page** |
+| `NAV_ORDER` | empty | The order of pages and apps on this panel, such as `home,music,security,lights`. Those not listed are shown last. Empty = the dashboard's order (section 4, *The order of pages and apps*). Also the panel's **Nav order** text |
+| `NAV_START` | empty | The page or app that opens when the panel wakes, and after two minutes without a touch, such as `security`. Empty = the first one (section 4, *The order of pages and apps*). Also the panel's **Nav start** select |
 | `CLOCK_WEIGHT` | `light` | Thickness of the time and temperature on the screensaver: `light`, `normal`, `demibold` or `bold`. Applies within a few seconds |
 | `CLIMATE_CONTROLLER` | — | A climate entity that drives your thermostats, such as a Flair "structure" or a Keen home. Thermostat tiles then show a **Mode** chip and −/+ that go to this controller, and a **Fan** chip that goes to the thermostat itself. Room tiles keep their own setpoint and show the house mode. Empty = every tile controls its own entity. |
 | `CLIMATE_THERMOSTATS` | — (auto) | Which climate entities count as thermostats for `CLIMATE_CONTROLLER`. Default: those with fan modes. Comma-separated. |
-| `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel |
+| `SECURITY_TAB` | `1` | `0` hides the Security tab (Ring Alarm, Schlage locks, Ring doorbells and cameras from Brilliant's integrations) on this panel. Also the panel's **Security tab** switch, which can show the tab again. To restrict the panel, use `SECURITY_ACCESS` |
 | `SECURITY_ACCESS` | `control` | `control`, `view` (status only) or `off` (no Security tab, alarm, locks or doorbell pop-up) on this panel. See 2.13 |
 | `SECURITY_DEVICES` | — (all) | Comma-separated device names this panel may see and control (case-insensitive); `alarm` includes the Ring Alarm |
 | `UNLOCK_SECRET_PIN` | — (off) | A PIN of 4 to 8 digits that the panel asks for before it unlocks any lock. See the Security tab section |
@@ -1428,6 +1508,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 |---|---|---|
 | `KIOSK_CAPTURE` | `0` | `1` = Capture screen and clip API (§2.11) |
 | `CAPTURE_VIDEO` | `0` | `1` = also camera snapshots and video clips |
+| `CAPTURE_APP` | `1` | `0` hides the Capture app on this panel, and the panel refuses all recordings, including those started by Home Assistant (section 4, *Choosing which pages and apps are shown*). Also the panel's **Capture app** switch |
 | `CAPTURE_PORT` | `10720` | LAN port serving clips; local control port is this + 1 |
 | `CAPTURE_ALLOW` | host in `HA_URL` | Addresses allowed to download clips |
 | `CAPTURE_BIND` | auto | LAN address the clip server listens on |
@@ -1467,7 +1548,7 @@ integration's `logs` action returns the same, redacted.
 | `/run/ha-kiosk/heartbeat.json` | The UI's heartbeat and Home Assistant connection state |
 | `/var/lib/ha-kiosk/overrides.env` | Runtime overrides from the MQTT switches |
 | `/var/lib/ha-kiosk/setup.log` | `ha-kiosk-setup` log |
-| `echo 2 > /run/ha-kiosk-display/page` | Switch the UI to tab 2 (handy for testing) |
+| `echo 2 > /run/ha-kiosk-display/page` | Switch the UI to tab 2 (handy for testing). You can also use the name of a page or app |
 
 **Updating**: `git pull`, then `scripts/install.sh all` (or `scripts/install.sh <panel>` for one).
 To follow the nightly channel instead of stable, see *Release channels* at the end of this section.
@@ -1656,7 +1737,7 @@ file first.
 | **Intercom**: no microphone button | It needs `KIOSK_INTERCOM=1` **and** `INTERCOM_MIC=1` on this panel, and at least one other intercom panel online. `journalctl -u ha-kiosk-intercom` lists `peers: …`. |
 | **Intercom**: the other panel stays silent | Press **Intercom test tone**. The receiving panel's log should show `listening to <room>`; if not, check that both panels reach each other on UDP `INTERCOM_PORT`. Check its speaker volume. |
 | **Capture**: clip URL gives 403 | The downloading host is not in `CAPTURE_ALLOW` (default: the host in `HA_URL`). |
-| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off`. |
+| **Security** tab missing | Brilliant reports no Ring or Schlage devices (link them in the Brilliant app), or `SECURITY_TAB=0` / `SECURITY_ACCESS=off`, or the panel's **Security tab** switch in Home Assistant is off. |
 | The stock UI came back after a firmware update | `/var/lib/ha-kiosk/ha-kiosk-setup reapply` on the panel. |
 | Want the stock UI back | `scripts/uninstall.sh panel1` |
 

@@ -522,7 +522,7 @@ def _layout(run: str) -> Any:
         class XMLHttpRequest {{ open() {{}} send() {{}} }}
         const cachePath = "";
         var layoutDashboard = "panel", layoutJson = "", layoutAgain = false, layout = {{}};
-        var current = 0, captureEnabled = false;
+        const changeNavItems = (change) => change();
         {_functions("main.qml", "setLayout", "fetchLayout")}
         {run}
         told(JSON.stringify(log));"""
