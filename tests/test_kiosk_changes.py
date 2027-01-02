@@ -997,8 +997,11 @@ def test_the_screens_timers_only_run_for_what_it_is_not_told_of() -> None:
     main = (NATIVE / "main.qml").read_text(encoding="utf-8")
     panel = (NATIVE / "Panel.qml").read_text(encoding="utf-8")
     doorbell = (NATIVE / "Doorbell.qml").read_text(encoding="utf-8")
-    assert "running: !pages.moving && (!Panel.told.display || wakeLook.running)" in main
-    assert "interval: 5000; running: !pages.moving && !Panel.told.settings; repeat: true" in main
+    assert "running: !destinations.moving && (!Panel.told.display || wakeLook.running)" in main
+    assert (
+        "interval: 5000; running: !destinations.moving && !Panel.told.settings; repeat: true"
+        in main
+    )
     assert 'if (kind === "settings") win.readSettings();' in main
     assert 'else if (kind === "display") win.readDisplay(true);' in main
     assert (
@@ -1273,7 +1276,7 @@ def test_the_tiles_are_asked_at_steps_of_the_scroll_and_never_too_late() -> None
       process.stdout.write(JSON.stringify([steps.size, late, step(500, 0)]));""")
     # 28 steps for 4,200 pixels of scrolling, none of them late; and a page that has no size yet.
     assert out == [28, 0, 500]
-    for name in ("Page.qml", "MusicPage.qml", "SecurityPage.qml"):
+    for name in ("Page.qml", "MusicPage.qml", "SecurityApp.qml"):
         text = (NATIVE / name).read_text(encoding="utf-8")
         assert "readonly property real scrolled: Theme.step(contentY, height)" in text
         assert "page.contentY, page.height)" not in text

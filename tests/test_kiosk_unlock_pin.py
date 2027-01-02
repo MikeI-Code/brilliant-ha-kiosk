@@ -280,7 +280,7 @@ def test_the_buttons_on_the_pop_up_ask_in_place_of_the_second_tap() -> None:
 
 def test_every_place_that_unlocks_asks() -> None:
     """A new one would be refused by callService or the bridge; this says so before a person does."""
-    asking = {"EntityLockButton", "LockButton", "LockTile", "SceneTile", "SecurityPage", "Panel"}
+    asking = {"EntityLockButton", "LockButton", "LockTile", "SceneTile", "SecurityApp", "Panel"}
     found = {
         p.stem
         for p in NATIVE.glob("*.qml")

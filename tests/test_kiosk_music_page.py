@@ -35,7 +35,7 @@ def test_a_reconnect_and_another_speaker_ask_for_new_ones() -> None:
 
 
 def test_a_page_that_is_not_on_screen_is_not_visible() -> None:
-    on_screen = "onScreen: x + width > pages.contentX && x < pages.contentX + pages.width"
+    on_screen = "onScreen: x + width > destinations.contentX && x < destinations.contentX + destinations.width"
     assert f"readonly property bool {on_screen}" in MAIN
     loader = MAIN[MAIN.index("id: loader") : MAIN.index("ShaderEffectSource {")]
     assert loader.count("visible: slot.onScreen") == 1  # see also test_kiosk_page_pictures.py

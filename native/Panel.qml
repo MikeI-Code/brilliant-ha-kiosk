@@ -63,7 +63,7 @@ Item {
         });
     }
     signal showSecurity()                // header summary tapped: open the Security tab
-    signal showWeather()                 // Home sky tapped: full-screen weather (WeatherPage.qml)
+    signal showWeather()                 // Home sky tapped: full-screen weather (WeatherApp.qml)
     signal woke()                        // display came back from asleep/photos (sky flourish)
     property var ringDevices: []
     property var security: null          // {status, caps, reasons, disarm_unverified, lockout_until, last_disarm}         // [{name, kind: doorbell|camera, last_press}] from Brilliant's Ring link

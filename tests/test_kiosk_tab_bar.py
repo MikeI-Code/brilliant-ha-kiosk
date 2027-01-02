@@ -12,7 +12,7 @@ def _taps(steps: str) -> Any:
       var current = 0, moves = [];
       function page(y) {{ return {{ contentY: y, flicking: true, cancelFlick: function () {{ this.flicking = false; }} }}; }}
       var items = [page(0), page(0), {{}}, null];       // two that scroll, one that does not, one still loading
-      var pages = {{ get currentItem() {{ return {{ item: items[current] }}; }} }};
+      var destinations = {{ get currentItem() {{ return {{ item: items[current] }}; }} }};
       var toTop = {{ target: null, restart: function () {{
         moves.push([items.indexOf(this.target), this.target.contentY, this.target.flicking]);
         this.target.contentY = 0; }} }};

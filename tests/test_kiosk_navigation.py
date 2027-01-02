@@ -65,18 +65,18 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
         want: function () {{}} }};
       var made = LovelaceLayout.convert({{ views: {json.dumps(views)} }}, String);
       var securityEnabled = true, captureEnabled = true;
-      var pages = {{ currentIndex: 0 }}, at = 0;
+      var destinations = {{ currentIndex: 0 }}, at = 0;
       var Panel = {{ cameraOpen: false, home: 0, goHome: function () {{ this.home++; }} }}, displayState = "awake", layoutJson = "";
       Object.defineProperties(globalThis, {{
-        allPages: {{ get: function () {{ return {_property("allPages")}; }} }},
+        allNavItems: {{ get: function () {{ return {_property("allNavItems")}; }} }},
         securityIndex: {{ get: function () {{ return {_property("securityIndex")}; }} }},
         captureIndex: {{ get: function () {{ return {_property("captureIndex")}; }} }},
         startIndex: {{ get: function () {{ return {_property("startIndex")}; }} }},
         layout: {{ get: function () {{ return made; }},
-                   set: function (v) {{ made = v; pages.currentIndex = 0; current = 0; }} }},
+                   set: function (v) {{ made = v; destinations.currentIndex = 0; current = 0; }} }},
         allHidden: {{ get: function () {{ return {_property("allHidden")}; }} }},
         navSettings: {{ get: function () {{ return said; }},
-                     set: function (v) {{ said = v; pages.currentIndex = 0; current = 0; }} }},
+                     set: function (v) {{ said = v; destinations.currentIndex = 0; current = 0; }} }},
         current: {{ get: function () {{ return at; }}, set: function (v) {{ if (v !== at) {{ at = v; changed(); }} }} }} }});
       function changed() {{ {_line("main.qml", "onCurrentChanged: ").removeprefix("onCurrentChanged: ")}; }}
       {_functions("main.qml", "navIndex", "readNav", "changeNavItems", "openDestination", "openStartDestination", "setLayout")}
@@ -84,8 +84,8 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
       {HIDE_NAV_ITEMS}
       {UI_SETTINGS}
       function readHere() {{ readNav(settings()); }}
-      function titles() {{ return allPages.map(function (p) {{ return p.title; }}); }}
-      function open() {{ return allPages.length ? allPages[current].title : null; }}
+      function titles() {{ return allNavItems.map(function (p) {{ return p.title; }}); }}
+      function open() {{ return allNavItems.length ? allNavItems[current].title : null; }}
       {steps}
       process.stdout.write(JSON.stringify(out));
     """)
@@ -154,8 +154,8 @@ def test_the_current_destination_stays_open_unless_it_is_hidden() -> None:
     """Hide and show each nav item, with each destination as the current one."""
     steps = f"""{json.dumps(list(HIDES))}.forEach(function (setting) {{ {json.dumps(ALL)}.forEach(function (page) {{
         current = titles().indexOf(page); hideNavItems([setting]);
-        var then = [setting, page, open(), pages.currentIndex === current];
-        hideNavItems([]); out.push(then.concat(open(), pages.currentIndex === current, titles().length));
+        var then = [setting, page, open(), destinations.currentIndex === current];
+        hideNavItems([]); out.push(then.concat(open(), destinations.currentIndex === current, titles().length));
       }}); }});"""
     expected = []
     for setting, title in HIDES.items():
@@ -189,7 +189,7 @@ def test_the_message_is_not_shown_on_a_panel_without_a_dashboard() -> None:
 def test_an_app_is_shown_only_when_it_is_available() -> None:
     steps = """[[false, false], [true, false], [false, true], [true, true]].forEach(function (is) {
         securityEnabled = is[0]; captureEnabled = is[1];
-        out.push(allPages.slice(1).map(function (p) { return [p.type, p.icon, p.setting]; })); });"""
+        out.push(allNavItems.slice(1).map(function (p) { return [p.type, p.icon, p.setting]; })); });"""
     security, capture = (
         ["security", "shield-home", "SECURITY_TAB"],
         ["capture", "microphone", "CAPTURE_APP"],
@@ -199,7 +199,7 @@ def test_an_app_is_shown_only_when_it_is_available() -> None:
 
 def test_a_gesture_for_a_missing_destination_opens_the_first_one() -> None:
     steps = """hideNavItems(["SECURITY_TAB", "CAPTURE_APP"]); current = 2; out.push(open());
-      openDestination("5"); out.push(open(), pages.currentIndex);"""
+      openDestination("5"); out.push(open(), destinations.currentIndex);"""
     assert _screen(steps) == ["Cameras", "Home", 0]
 
 
@@ -302,7 +302,7 @@ def test_the_current_destination_stays_open_when_it_moves() -> None:
     steps = f"""{json.dumps(ALL)}.forEach(function (page) {{
         files["kiosk.env"] = ""; readHere(); current = titles().indexOf(page);
         files["kiosk.env"] = "NAV_ORDER=capture,lights"; readHere();
-        out.push([open(), pages.currentIndex === current]); }});"""
+        out.push([open(), destinations.currentIndex === current]); }});"""
     assert _screen(steps) == [[page if page != "Home" else "Capture", True] for page in ALL]
 
 
@@ -310,7 +310,7 @@ def test_a_nav_item_added_later_gets_its_position_and_the_current_destination_st
     """Security and Capture are added when their services respond, and can be between other nav items."""
     steps = """securityEnabled = false; files["kiosk.env"] = "NAV_ORDER=home,security"; readHere();
       current = titles().indexOf("Lights");
-      changeNavItems(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
+      changeNavItems(function () { securityEnabled = true; destinations.currentIndex = 0; current = 0; });
       out = [titles().indexOf("Security"), open()];"""
     assert _screen(steps) == [1, "Lights"]
     assert MAIN.count("win.changeNavItems(function () { win.securityEnabled = true; })") == 1
@@ -333,14 +333,14 @@ def test_only_icons_are_shown_when_a_name_does_not_fit() -> None:
         r"^    readonly property bool navNamesFit: \{\n(.*?)^    \}$", MAIN, re.M | re.S
     )
     fits: Any = _node(f"""
-      var Theme = {{ u: 2 }}, tabs = {{ width: 800 }}, allPages = [];
+      var Theme = {{ u: 2 }}, tabs = {{ width: 800 }}, allNavItems = [];
       var navFont = {{ font: {{}}, advanceWidth: function (t) {{ return t.length * 10; }} }};
       var win = globalThis;
       Object.defineProperties(globalThis, {{
         navItemWidth: {{ get: function () {{ return {_property("navItemWidth")}; }} }},
         navNameWidth: {{ get: function () {{ return {_property("navNameWidth")}; }} }} }});
       function fit() {{ {body} }}
-      function names(count, title) {{ allPages = Array(count).fill({{ title: title }}); return fit(); }}
+      function names(count, title) {{ allNavItems = Array(count).fill({{ title: title }}); return fit(); }}
       process.stdout.write(JSON.stringify([names(0), names(8, "Security"), names(8, "Living room"),
         names(4, "Living room"), names(10, "Security")]));""")
     assert fits == [True, True, False, True, False]
@@ -370,7 +370,7 @@ def test_the_panel_returns_to_its_start_destination(settings: str, expected: str
     steps = f"""files["kiosk.env"] = {json.dumps(settings)}; readHere(); out.push(open());
       ["photos", "asleep", "awake"].forEach(function (state) {{
         openDestination("cameras"); displayState = state; openStartDestinationIfAsleep(); out.push(open()); }});
-      openStartDestination(); out.push(open(), pages.currentIndex === current, Panel.home);"""
+      openStartDestination(); out.push(open(), destinations.currentIndex === current, Panel.home);"""
     assert _screen(steps) == [expected, expected, expected, "Cameras", expected, True, 3]
 
 
@@ -378,7 +378,7 @@ def test_a_start_destination_added_later_opens_only_if_the_panel_is_on_the_curre
     steps = """files["kiosk.env"] = "NAV_START=security";
       ["home", "lights"].forEach(function (name) {
         securityEnabled = false; readHere(); openDestination(name);
-        changeNavItems(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
+        changeNavItems(function () { securityEnabled = true; destinations.currentIndex = 0; current = 0; });
         out.push(open()); });"""
     assert _screen(steps) == ["Security", "Lights"]
 
@@ -420,7 +420,7 @@ def test_the_current_destination_stays_open_when_the_dashboard_is_saved() -> Non
       var first = JSON.stringify(layout);
       ["home", "lights", "music", "capture"].forEach(function (name) {{
         setLayout(first, "test"); openDestination(name); setLayout(saved, "test");
-        out.push([open(), pages.currentIndex === current]); }});"""
+        out.push([open(), destinations.currentIndex === current]); }});"""
     # On the start destination: the new first one opens. The Music page was deleted.
     assert _screen(steps) == [
         ["Lights", True],

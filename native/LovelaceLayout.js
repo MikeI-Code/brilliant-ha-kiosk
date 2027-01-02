@@ -132,7 +132,7 @@ function navNames(list) { return String(list || "").split(",").map(navName).filt
 
 // The apps, in their default order. The key is the page type, and also the name.
 // setting shows or hides the app: new apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
-// To add an app, add a row here. In main.qml, add when it is available (allPages), and its component (sourceComponent).
+// To add an app, add a row here. In main.qml, add when it is available (allNavItems), and its component (sourceComponent).
 // In ha-kiosk-mqtt.py, add its title (APPS) and its switch.
 var APPS = {
     security: { title: "Security", icon: "shield-home", setting: "SECURITY_TAB" },
