@@ -35,7 +35,7 @@ Item {
     readonly property var set: Scenes.SETS[place]
     readonly property var skin: Walk.MOODS[place]
     readonly property var light: Scenes.LIGHT[place]
-    readonly property string pictures: Scenes.PICTURES[place] ? "lizard/" + place + "/" : ""     // "": painted here
+    readonly property string pictures: "lizard/" + place + "/"     // painted by tools/paint_lizard_land.py
 
     function step() {
         var now = Date.now(), dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
@@ -79,12 +79,7 @@ Item {
         NumberAnimation { target: curtain; property: "opacity"; to: 0; duration: 900 }
     }
 
-    Image { visible: trip.pictures !== ""; anchors.bottom: parent.bottom; width: parent.width; height: Math.max(parent.height, 640 * trip.u)
-            source: visible ? trip.pictures + "sky.jpg" : "" }
-    Canvas { id: sky; visible: trip.pictures === ""; anchors.fill: parent; property string place: trip.place; onPlaceChanged: requestPaint()
-             onPaint: { var c = getContext("2d"); c.clearRect(0, 0, width, height); Scenes.sky(c, place, width, height); } }
-    Canvas { visible: trip.scene.sun === true && trip.pictures === ""; width: 150 * trip.u; height: width; x: (262 - 75) * trip.u; y: trip.down + (165 - 75) * trip.u
-             onPaint: { var c = getContext("2d"); c.clearRect(0, 0, width, height); Scenes.sun(c, width); } }
+    Image { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(parent.height, 640 * trip.u); source: trip.pictures + "sky.jpg" }
     Item {
         id: clouds
         property real far: 0
@@ -94,14 +89,7 @@ Item {
                 width: modelData.size * trip.u; height: width * 0.44
                 x: ((modelData.from + clouds.far * trip.scene.clouds * modelData.pace) % (360 + 2 * modelData.size) - modelData.size) * trip.u
                 y: trip.down + trip.scene.cloudy[1 - index] * trip.u
-                Image { anchors.fill: parent; visible: trip.pictures !== ""; source: visible ? trip.pictures + "cloud.png" : ""; smooth: true }
-                Canvas {
-                    anchors.fill: parent
-                    visible: trip.pictures === ""
-                    readonly property string color: trip.scene.cloud
-                    onColorChanged: requestPaint()
-                    onPaint: { var c = getContext("2d"); c.clearRect(0, 0, width, height); Scenes.cloud(c, width, color); }
-                }
+                Image { anchors.fill: parent; source: trip.pictures + "cloud.png"; smooth: true }
             }
         }
     }
@@ -117,15 +105,7 @@ Item {
             width: Math.ceil(360 * trip.u); height: Math.ceil((box[1] - box[0]) * trip.u)
             x: Math.round((gone > 360 ? gone - 720 : gone) * trip.u); y: trip.down + box[0] * trip.u
             visible: x < trip.width
-            Image { anchors.fill: parent; source: trip.pictures ? trip.pictures + modelData.strip + "-" + modelData.part + ".png" : "" }
-            Canvas {
-                anchors.fill: parent
-                visible: trip.pictures === ""
-                readonly property string place: trip.place
-                onPlaceChanged: requestPaint()
-                onPaint: { var c = getContext("2d"), hill = Trip.PLANS[place].hill; c.clearRect(0, 0, width, height);
-                           if (!trip.pictures) Scenes.strip(c, place, modelData.strip, modelData.part, 360 * trip.u, function (x) { return Trip.ground(hill, x); }); }
-            }
+            Image { anchors.fill: parent; source: trip.pictures + modelData.strip + "-" + modelData.part + ".png" }
         }
     }
     component Thing: Item {
@@ -138,13 +118,6 @@ Item {
         transform: [Scale { origin.x: one.look[2] * trip.u; origin.y: one.look[3] * trip.u; xScale: one.size; yScale: one.size },
                     Rotation { origin.x: one.look[2] * trip.u; origin.y: one.look[3] * trip.u; angle: one.angle }]
         Image { anchors.fill: parent; source: Scenes.pictureOf(trip.place, one.picture); smooth: true }
-        Canvas {
-            anchors.fill: parent
-            visible: trip.pictures === ""
-            readonly property string what: trip.pictures ? "" : one.picture
-            onWhatChanged: requestPaint()
-            onPaint: { var c = getContext("2d"); c.clearRect(0, 0, width, height); Scenes.thing(c, what, width); }
-        }
     }
     // What stands at the two stops.
     Repeater {

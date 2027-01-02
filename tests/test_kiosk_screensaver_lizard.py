@@ -106,10 +106,10 @@ def test_each_place_has_a_trip_and_everything_on_it_has_a_picture() -> None:
         "return [PLANS, STOPS, REST, Object.keys(DOES), Object.keys(RIDES)];",
         None,
     )
-    sets, things, land, scenes = _js(
-        SCENES, "return [SETS, Object.keys(THINGS), LAND, Object.keys(SCENES)];", None
+    sets, things, scenes = _js(
+        SCENES, "return [SETS, Object.keys(THINGS), Object.keys(SCENES)];", None
     )
-    assert set(plans) == set(sets) == set(land) == set(scenes)
+    assert set(plans) == set(sets) == set(scenes)
     used = [name for plan in plans.values() for name in plan["stops"]]
     assert sorted(used) == sorted(stops) == sorted(does), "each stop is at one place"
     assert set(rest) <= set(stops)
@@ -128,12 +128,11 @@ def test_a_lizard_that_the_panel_cannot_draw_is_hidden() -> None:
 
 
 @needs_node
-def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> None:
-    pictures, sets = _js(SCENES, "return [PICTURES, SETS];", None)
+def test_each_place_has_all_its_pictures_and_they_are_in_the_bundle() -> None:
+    sets = _js(SCENES, "return SETS;", None)
     folder = ROOT / "native" / "lizard"
-    assert sorted([*pictures, "coat"]) == sorted(one.name for one in folder.iterdir())
-    for place in pictures:
-        one = sets[place]
+    assert sorted([*sets, "coat"]) == sorted(one.name for one in folder.iterdir())
+    for place, one in sets.items():
         shown = [one["ride"], *one["move"].values()]
         shown += [line[0] for line in one["stand"] + one.get("lie", []) if line[0]]
         land = [f"{strip}-{part}" for strip in ("far", "mid", "near") for part in (0, 1)]
@@ -142,7 +141,7 @@ def test_a_painted_place_has_all_its_pictures_and_they_are_in_the_bundle() -> No
     names = ["van", "rock", "shade", "banjo", ""]
     asked = _js(SCENES, "return input.map(function (n) { return pictureOf('night', n); });", names)
     assert asked == ["lizard/night/van.png", "", "lizard/night/shade.png", "", ""]
-    assert _js(SCENES, "return pictureOf('rainy', 'banjo');", None) == ""
+    assert _js(SCENES, "return pictureOf('rainy', 'banjo');", None) == "lizard/rainy/banjo.png"
     coats = {f"{place}.png" for place in _js(WALK, "return Object.keys(MOODS);", None)}
     assert {file.name for file in (folder / "coat").iterdir()} == {*coats, "shape.png"}
     script = (ROOT / "scripts" / "build-bundle.sh").read_text(encoding="utf-8")
@@ -198,5 +197,3 @@ def test_the_land_has_no_seam() -> None:
         None,
     )
     assert all(abs(one) < 0.01 for one in found), found
-    seam = _js(SCENES, "return range(400, 20, 1.3)(0) - range(400, 20, 1.3)(720);", None)
-    assert abs(seam) < 0.01

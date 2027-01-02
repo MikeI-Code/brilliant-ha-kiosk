@@ -183,87 +183,9 @@ function wings(c, w) {
 // Three strips of land that go by at different speeds. Each repeats every 720 units and is painted in two halves of 360,
 // so nothing is painted while they move. From the top of each strip's picture to its lower edge, in units of the place above.
 var STRIPS = { far: [235, 480], mid: [285, 545], near: [250, 640] };
-// Like ridge(), but the same again after 720 units.
-function range(y, high, seed) { return function (x) { var a = x * TAU / 720; return y - high * (0.5 * Math.sin(2 * a + seed) + 0.35 * Math.sin(5 * a + seed * 2.7) + 0.15 * Math.sin(11 * a + seed * 5)); }; }
-var LAND = {
-    sunny:  { far: ["#dba07c", "#e9bf92"], mid: ["#dda662", "#c98750"], near: ["#c07a48", "#6a3a2a"], edge: "#d89a62" },
-    cloudy: { far: ["#9ab2ae", "#a9bfae"], mid: ["#7fa377", "#658c62"], near: ["#5d8e55", "#24432e"], edge: "#7fae6c" },
-    rainy:  { far: ["#3b505d", "#40575f"], mid: ["#2f4a4c", "#263d3c"], near: ["#2d4c41", "#0f1d1a"], edge: "#45695a" },
-    snowy:  { far: ["#a3b6cf", "#c9d6e4"], mid: ["#dbe5ee", "#c0cfdf"], near: ["#f0f5f9", "#8ea3bd"], edge: "#ffffff" },
-    windy:  { far: ["#9fbfae", "#b0c9a4"], mid: ["#a9b86a", "#8fa858"], near: ["#8fa44b", "#34471f"], edge: "#b9c96a" },
-    night:  { far: ["#2f2c58", "#38346a"], mid: ["#2a2750", "#232047"], near: ["#232148", "#0b0b1c"], edge: "#3f3b70" }
-};
-// The sky of a trip: that of the place, without its land.
-function sky(c, name, w, h) {
-    var u = w / 360, high = h / u, s = SCENES[name], i;
-    c.save(); c.scale(u, u); c.translate(0, high - 640);
-    c.fillStyle = fall(c, 640 - high, 450, s.sky); c.fillRect(0, 640 - high, 360, high);
-    if (s.sun) for (i = 5; i > 0; i--) disc(c, 262, 165, 34 + 13 * i, "rgba(255,240,180,0.13)");
-    if (name === "night") {
-        for (i = 6; i > 0; i--) disc(c, 92, 150, 32 + 12 * i, "rgba(200,205,255,0.045)");
-        disc(c, 92, 150, 32, "#e9e6d2"); disc(c, 80, 142, 6, "#d3cfbb"); disc(c, 102, 160, 8.5, "#d6d2bd"); disc(c, 100, 136, 3.5, "#d3cfbb"); disc(c, 84, 165, 3.5, "#d6d2bd");
-    }
-    c.restore();
-}
-function bush(c, x, y, r, dark, light) { disc(c, x - r * 0.8, y - r * 0.5, r * 0.7, dark); disc(c, x + r * 0.8, y - r * 0.45, r * 0.65, dark); disc(c, x, y - r * 0.8, r, dark); disc(c, x - r * 0.25, y - r * 1.1, r * 0.5, light); }
-function decor(c, name, strip, top) {
-    var i, x;
-    if (strip === "far") {
-        if (name === "sunny") { mesa(c, 120, top(120) + 14, 130, 92, "#cf8d68", "#e0a47a", "#b87659"); mesa(c, 330, top(330) + 12, 74, 56, "#d6977a", "#e6b08f", "#c08268"); mesa(c, 560, top(560) + 14, 170, 74, "#cb8763", "#dd9f78", "#b27054"); }
-        if (name === "night") { mesa(c, 300, top(300) + 14, 140, 96, "#2b2850", "#37335f", "#221f42"); mesa(c, 590, top(590) + 12, 84, 54, "#302c56", "#3a3664", "#272349"); }
-        if (name === "snowy") for (i = 0; i < 5; i++) { x = [60, 190, 330, 470, 640][i]; var h = [120, 86, 140, 96, 128][i], y = top(x) + 24; shape(c, [x - h * 0.9, y, x, y - h, x + h * 0.95, y], "#8fa4bf"); shape(c, [x, y - h, x - h * 0.27, y - h * 0.7, x - h * 0.1, y - h * 0.74, x + h * 0.03, y - h * 0.62, x + h * 0.14, y - h * 0.73, x + h * 0.28, y - h * 0.7], "#f2f6fa"); }
-        if (name === "windy") for (i = 0; i < 3; i++) { x = [150, 400, 620][i]; mill(c, x, top(x) + 4, [84, 62, 76][i]); c.save(); c.translate(x, top(x) + 4 - [84, 62, 76][i]); c.rotate(i); c.scale(0.36, 0.36); c.translate(-50, -50); wings(c, 100); c.restore(); }
-        if (name === "rainy" || name === "cloudy") for (i = 0; i < 20; i++) { x = i * 36 + 7; if (name === "rainy") pine(c, x, top(x) + 4, 24 + (i * 11) % 15, "#30474f", "#2a4048", ""); else disc(c, x, top(x), 7 + (i * 5) % 6, "#8ba79a"); }
-    } else if (strip === "mid") {
-        for (i = 0; i < 12; i++) {
-            x = i * 60 + (i * 37) % 31;
-            if (name === "sunny") { if (i % 3 === 0) cactus(c, x, top(x) + 3, 38 + (i * 7) % 20, "#5c9168", "#86b38c", i % 2 ? "#e8607a" : ""); else if (i % 3 === 1) rock(c, x, top(x) + 4, 10, "#b97a50", "#d99c6c"); }
-            if (name === "night" && i % 2 === 0) cactus(c, x, top(x) + 3, 36 + (i * 7) % 22, "#1d2742", "#33436a", "");
-            if (name === "cloudy") tree(c, x, top(x) + 4, 44 + (i * 13) % 26, "#4a7a50", "#588a59", "#78a870", 0);
-            if (name === "rainy") pine(c, x, top(x) + 5, 56 + (i * 17) % 36, "#223c3c", "#1b3232", "");
-            if (name === "snowy") pine(c, x, top(x) + 5, 52 + (i * 17) % 34, "#557a82", "#486a74", "#f7fafc");
-            if (name === "windy") { if (i % 2) tree(c, x, top(x) + 4, 46 + (i * 13) % 24, "#96722f", "#c08d35", "#dfae4c", 11); else bush(c, x, top(x) + 4, 8, "#7f9648", "#9fb562"); }
-        }
-    } else {
-        // only on the hills: the stops need the flat part, 135 units to both sides of 0
-        for (i = 0; i < 6; i++) {
-            x = 185 + i * 68 + (i * 29) % 23;
-            if (name === "sunny") { if (i % 2 === 0) cactus(c, x, top(x) + 4, 74 + (i * 19) % 40, "#2f6f50", "#64a57a", "#f0708a"); else rock(c, x, top(x) + 6, 17, "#94573c", "#bd7f60"); }
-            if (name === "night") { if (i % 2 === 0) cactus(c, x, top(x) + 4, 72 + (i * 19) % 36, "#14203a", "#2f4264", "#8f86d8"); else rock(c, x, top(x) + 6, 16, "#1b1a38", "#34315e"); }
-            if (name === "cloudy") { if (i % 3 === 0) tree(c, x, top(x) + 6, 120, "#376841", "#467b4c", "#689c60", 0); else bush(c, x, top(x) + 4, 11, "#477a49", "#6fa062"); }
-            if (name === "rainy") { if (i % 2 === 0) pine(c, x, top(x) + 6, 112 + (i * 13) % 30, "#1c3836", "#152c2b", ""); else bush(c, x, top(x) + 4, 10, "#254339", "#3a6152"); }
-            if (name === "snowy") { if (i % 2 === 0) pine(c, x, top(x) + 7, 108 + (i * 13) % 40, "#35605f", "#2a4d4d", "#f9fcfd"); else disc(c, x, top(x) + 5, 11, "#f4f8fb"); }
-            if (name === "windy") { if (i % 3 === 1) tree(c, x, top(x) + 5, 108, "#8a6a2c", "#b8862f", "#dba945", 28); }
-        }
-    }
-}
-// `part` 0 or 1: which half. ground(x) is the line of the near strip, on which the lizard goes.
-function strip(c, name, which, part, w, ground) {
-    var u = w / 360, l = LAND[name], box = STRIPS[which], x, i, pass, y;
-    var top = which === "near" ? ground : which === "mid" ? range(415, name === "snowy" ? 20 : 15, 1.3) : range(372, name === "snowy" ? 12 : 20, 4.2);
-    c.save(); c.scale(u, u); c.translate(-360 * part, -box[0]);
-    if (which !== "near") for (pass = 0; pass < 2; pass++) { c.save(); c.translate(pass ? (part ? 720 : -720) : 0, 0); decor(c, name, which, top); c.restore(); }
-    c.fillStyle = fall(c, which === "near" ? 440 : top(0) - 15, box[1], which === "near" ? l.near : l[which]);
-    c.beginPath(); c.moveTo(360 * part - 2, 660);
-    for (x = 360 * part - 2; x <= 360 * part + 364; x += 3) c.lineTo(x, top(x));
-    c.lineTo(360 * part + 364, 660); c.closePath(); c.fill();
-    if (which === "near") {
-        var edge = []; for (x = 360 * part - 3; x <= 360 * part + 366; x += 3) edge.push(x, top(x) + 1.4);
-        line(c, edge, 3, l.edge);
-        decor(c, name, which, top);
-        for (i = 0; i < 64; i++) {          // what lies on the ground, and the closer the larger
-            x = (i * 137.5) % 720; y = 466 + (i * 61) % 165; var near = (y - 440) / 200;
-            if (x < 360 * part - 12 || x > 360 * part + 372) continue;
-            y += top(x) - 452;
-            if (name === "snowy") shadow(c, x, y, 5 + 9 * near, "rgba(140,165,195,0.28)");
-            else if (name === "sunny" || name === "night") shadow(c, x, y, 2 + 5 * near, name === "sunny" ? "rgba(255,214,160,0.28)" : "rgba(120,115,190,0.20)");
-            else { var g = 4 + 9 * near, lean = name === "windy" ? 0.8 : 0.15; for (var k = -1; k < 2; k++) line(c, [x + k * 2.4, y, x + k * 3 + lean * g, y - g * (1 - 0.2 * Math.abs(k))], 1.3, l.edge); if (i % 5 === 0 && name === "cloudy") disc(c, x + 7, y - 3, 1.5 + near, i % 2 ? "#f3efd9" : "#f0b95a"); }
-        }
-    }
-    c.restore();
-}
 
 // Things. Each: [width, height, where its anchor is in it, whether it is in front of the lizard, how it is painted from the anchor].
+// The panel shows the pictures that tools/paint_lizard_land.py makes of them.
 function oval(c, x, y, rx, ry, color) { c.save(); c.translate(x, y); c.scale(1, ry / rx); disc(c, 0, 0, rx, color); c.restore(); }
 function box(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
 function plump(c, x, y, w, h, r, color) { c.fillStyle = color; c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r); c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath(); c.fill(); }
@@ -337,18 +259,12 @@ var SETS = {
     windy:  { stand: [["", 0], ["flag", 72]],         ride: "sail",     move: { pile: "pile", burst: "burst", ball: "small", club: "club" } },
     night:  { stand: [["fire"], ["pillow"]],          ride: "van",      move: { glow: "glow", flame: "flame", stick: "stick", bag: "bag", zzz: "zzz" } }
 };
-function thing(c, name, w) {
-    var t = THINGS[name]; if (!t) return;
-    var u = w / t[0]; c.save(); c.scale(u, u); c.translate(t[2], t[3]); t[5](c); c.restore();
-}
-// The places that have pictures in lizard/ (tools/paint_lizard_land.py); the others are painted here.
-var PICTURES = { sunny: true, night: true };
 // The picture of a thing, or "". While the place changes, the things of the last one are still there for a moment.
 function pictureOf(place, name) {
     var set = SETS[place];
     var here = ["shade", set.ride].concat(Object.keys(set.move).map(function (k) { return set.move[k]; }),
         set.stand.concat(set.lie || []).map(function (line) { return line[0]; }));
-    return PICTURES[place] && name && here.indexOf(name) >= 0 ? "lizard/" + place + "/" + name + ".png" : "";
+    return name && here.indexOf(name) >= 0 ? "lizard/" + place + "/" + name + ".png" : "";
 }
 // The light on the lizard: where it comes from (right, down, to us), its color, and the color of the shade.
 var LIGHT = {
