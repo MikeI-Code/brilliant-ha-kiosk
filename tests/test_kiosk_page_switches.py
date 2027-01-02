@@ -142,7 +142,7 @@ def test_a_switch_changes_only_its_own_page(
 def test_invalid_commands_and_unknown_pages_are_ignored(panel: Any) -> None:
     _send(panel, "garden_page", "garden,home")
     assert _change(panel) == ("refused", "garden_page", "not_an_option")
-    for key in ("attic_page", "music_tab", "tab_order"):
+    for key in ("attic_page", "music_tab"):
         _send(panel, key, "OFF")
     assert _change(panel)[1] == "garden_page"
     assert _overrides(panel) == {}
@@ -378,6 +378,31 @@ def test_each_switch_hides_the_page_in_its_name(
         )
         assert shown == [*titles[:at], *titles[at + 1 :], "Security", "Capture"], s.name
         _send(k, s.key, "ON")
+
+
+@needs_node
+def test_the_order_from_home_assistant_is_the_order_on_the_screen(panel: Any) -> None:
+    """A settings page with a list to drag would send the names of all tabs, as here."""
+    views = [{"title": title, "path": tab, "cards": []} for tab, title in PAGES.items()]
+    order = ["capture", "küche", "music", "security", "home", "garden", "cameras"]
+    for payload, expected in (
+        (
+            ",".join(order),
+            [{**PAGES, "security": "Security", "capture": "Capture"}[t] for t in order],
+        ),
+        ("", [*PAGES.values(), "Security", "Capture"]),
+    ):
+        _send(panel, "tab_order", payload)
+        assert _change(panel) == ("applied", "tab_order", None)
+        assert panel.last["tab_order"] == payload
+        over = Path(panel.mod.OVERRIDES).read_text(encoding="utf-8")
+        shown = f'files["overrides.env"] = {json.dumps(over)}; readHere(); out = titles();'
+        assert _screen(shown, views) == expected
+    assert panel.mod.restarts == []
+    for payload in ('home"', "home;music", "$(home)", "a" * 256):
+        _send(panel, "tab_order", payload)
+        assert _change(panel) == ("refused", "tab_order", "not_tab_names")
+    assert _overrides(panel) == {"TAB_ORDER": ""}
 
 
 # ---------------------------------------------------------------- with Home Assistant's MQTT integration

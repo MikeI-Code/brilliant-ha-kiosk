@@ -158,6 +158,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
         return [(option, option) for option in s.options]
     if s.kind == "text":
         return {
+            "tab_order": [("home, küche,security", "home, küche,security"), ("", "")],
             "sleep_start": [("22:15", "22:15"), ("00:00", "00:00")],
             "sleep_end": [("07:00", "07:00"), ("23:59", "23:59")],
             "night_entity": [("switch.sleep_mode_2", "switch.sleep_mode_2"), ("", "")],
@@ -234,6 +235,7 @@ UNSET = {
     "tab_labels": "auto",
     "security_tab": "ON",
     "capture_app": "ON",
+    "tab_order": "",
     "start_tab": "first_tab",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
@@ -308,6 +310,7 @@ RUNS = {
     "tab_labels": DISPLAY,
     "security_tab": [],  # the UI reads this again when the file changes
     "capture_app": off("capture"),  # KIOSK_CAPTURE is not on
+    "tab_order": [],
     "start_tab": [],
     "idle_dim_secs": DISPLAY,
     "night_wake_secs": DISPLAY,
@@ -599,6 +602,7 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
         "slider_feed_1",
         "slider_target_1",
         "start_tab",  # its options may have changed
+        "tab_order",
     ]
     now[0] += 60
     assert said() == []  # once

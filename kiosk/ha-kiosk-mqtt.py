@@ -388,8 +388,12 @@ SETTINGS = (
     _switch("capture_app", "CAPTURE_APP", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
             says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
+    # A settings page can save the order here. tabsOf in LovelaceLayout.js ignores names that don't match a tab.
+    _text("tab_order", "TAB_ORDER", "Tab order", "mdi:tab",
+          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+          says=("The tab order on this panel: tab names with commas between them, such as home, music, security. "
+                "Tabs that are not listed are shown last. Empty = the dashboard's order.")),
     # KioskMqtt.offered adds the dashboard pages to these options, and adds a switch for each page.
-    # TAB_ORDER can only be set in kiosk.env: Home Assistant has no control for sorting a list.
     _select("start_tab", "START_TAB", "Start tab", "mdi:tab-search",
             (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
             says=("The tab that opens when the panel wakes, and after two minutes without a touch. If that tab "
