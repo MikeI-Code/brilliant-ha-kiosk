@@ -29,10 +29,10 @@ Tile {
             var a = null;
             if (x.status === 200) try { a = JSON.parse(x.responseText); } catch (e) {}
             if (!t) return;               // the page was rebuilt meanwhile
-            asking = false; tick++;
-            if (!a || !a.ok) { notBefore = Date.now() + 60000; own = false; return; }
+            asking = false;
+            if (!a || !a.ok) { tick++; notBefore = Date.now() + 60000; own = false; return; }
             shotAt = Date.now() - a.age * 1000;
-            shot = "http://127.0.0.1:8765/still?" + a.key;
+            shot = "http://127.0.0.1:8765/still?" + a.key; tick++;
         };
         x.open("POST", "http://127.0.0.1:8765/still"); x.setRequestHeader("X-Kiosk", "1");
         x.send(JSON.stringify({ camera: entity, address: address }));
@@ -63,7 +63,7 @@ Tile {
             anchors.fill: parent
             cache: false
             wanted: Qt.size(width, 0)
-            from: t.own ? t.shot : t.pic ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
+            from: t.own && t.shot ? t.shot : t.pic ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
             onFailed: t.failed()
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
