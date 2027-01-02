@@ -130,9 +130,21 @@ function tabName(text) {
 }
 function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
 
-// Tabs that are not dashboard pages (apps): the type, which is also the tab name, and the setting that shows or
-// hides the tab. New apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
-var OWN_TABS = { security: "SECURITY_TAB", capture: "CAPTURE_APP" };
+// Tabs that are not dashboard pages (apps), in their default order. The key is the page type, and also the tab name.
+// setting shows or hides the tab: new apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
+// To add an app, add a row here. In main.qml, add when it is available (allPages), and its page (sourceComponent).
+// In ha-kiosk-mqtt.py, add its title (OWN_TABS) and its switch.
+var OWN_TABS = {
+    security: { title: "Security", icon: "shield-home", setting: "SECURITY_TAB" },
+    capture: { title: "Capture", icon: "microphone", setting: "CAPTURE_APP" }
+};
+
+// The pages of the apps that this panel has. available: { security: true, capture: false }
+function appPages(available) {
+    return Object.keys(OWN_TABS).filter(function (type) { return available[type]; }).map(function (type) {
+        return { type: type, title: OWN_TABS[type].title, icon: OWN_TABS[type].icon };
+    });
+}
 
 // The setting that shows or hides a dashboard page: living-room has LIVING_ROOM_PAGE. Setting names can only have A to Z,
 // digits, and underscores, and must start with a letter. Other characters are replaced with their Unicode number,
@@ -152,7 +164,7 @@ function pageSetting(tab) {
 function nameTabs(pages) {
     var taken = Object.keys(OWN_TABS).map(pageSetting);
     pages.forEach(function (page) {
-        if (OWN_TABS[page.type]) { page.tab = page.type; page.setting = OWN_TABS[page.type]; return; }
+        if (OWN_TABS[page.type]) { page.tab = page.type; page.setting = OWN_TABS[page.type].setting; return; }
         var name = tabName(page.path) || tabName(page.title) || "page", free = name;
         for (var n = 2; taken.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
         page.tab = free;

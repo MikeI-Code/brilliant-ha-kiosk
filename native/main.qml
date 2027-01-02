@@ -26,11 +26,8 @@ Window {
     property bool securityEnabled: false
     Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && !win.securityEnabled) win.changeTabs(function () { win.securityEnabled = true; }); } }
     readonly property int securityIndex: tabAt("security")
-    readonly property var securityTab: ({ type: "security", title: "Security", icon: "shield-home" })
-    readonly property var captureTab: ({ type: "capture", title: "Capture", icon: "microphone" })
     readonly property var allPages: LovelaceLayout.tabsOf((layout.pages || [])
-        .concat(securityEnabled ? [securityTab] : [])
-        .concat(captureEnabled ? [captureTab] : []), tabSettings)
+        .concat(LovelaceLayout.appPages({ security: securityEnabled, capture: captureEnabled })), tabSettings)
     readonly property int captureIndex: tabAt("capture")
     function tabAt(name) {
         return (allPages || []).findIndex(function (p) { return p.tab === name; });

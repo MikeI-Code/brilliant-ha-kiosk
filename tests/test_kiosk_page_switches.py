@@ -350,8 +350,9 @@ def test_the_screen_and_the_service_convert_names_the_same_way(mqtt_mod: types.M
     names, own = _node(script)
     assert [mqtt_mod.tab_name(text) for text in ODD] == names
     assert mqtt_mod.FIRST_TAB not in names
-    assert list(own) == list(mqtt_mod.OWN_TABS)
-    assert set(own.values()) <= {s.var for s in mqtt_mod.SETTINGS}  # each app has a switch
+    assert [(tab, app["title"]) for tab, app in own.items()] == list(mqtt_mod.OWN_TABS.items())
+    switches = {s.var for s in mqtt_mod.SETTINGS if s.kind == "switch"}
+    assert {app["setting"] for app in own.values()} <= switches
 
 
 def test_all_programs_accept_the_same_page_settings(mqtt_mod: types.ModuleType) -> None:  # noqa: F811

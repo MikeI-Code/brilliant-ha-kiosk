@@ -58,8 +58,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
     As on the panel, changing the tabs resets the page list to the first page."""
     return _node(f"""
       var LovelaceLayout = (function () {{ {LAYOUT_JS.replace(".pragma library", "")}
-          return {{ convert: convert, tabsOf: tabsOf, tabName: tabName, tabNames: tabNames }}; }})();
-      var securityTab = {_property("securityTab")}, captureTab = {_property("captureTab")};
+          return {{ convert: convert, tabsOf: tabsOf, appPages: appPages, tabName: tabName, tabNames: tabNames }}; }})();
       var win = globalThis, files = {{}}, said = {{ off: [], order: [] }}, startTab = "", out = [];
       console.log = function () {{}};
       var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }},
@@ -185,6 +184,17 @@ def test_a_message_is_shown_when_all_tabs_are_hidden() -> None:
 def test_the_message_is_not_shown_on_a_panel_without_a_dashboard() -> None:
     steps = """layout = { pages: [] }; securityEnabled = captureEnabled = false; out = [titles(), allHidden];"""
     assert _screen(steps) == [[], False]
+
+
+def test_an_app_has_a_tab_only_when_it_is_available() -> None:
+    steps = """[[false, false], [true, false], [false, true], [true, true]].forEach(function (is) {
+        securityEnabled = is[0]; captureEnabled = is[1];
+        out.push(allPages.slice(1).map(function (p) { return [p.type, p.icon, p.setting]; })); });"""
+    security, capture = (
+        ["security", "shield-home", "SECURITY_TAB"],
+        ["capture", "microphone", "CAPTURE_APP"],
+    )
+    assert _screen(steps, [HOME]) == [[], [security], [capture], [security, capture]]
 
 
 def test_a_gesture_for_a_missing_tab_opens_the_first_tab() -> None:
