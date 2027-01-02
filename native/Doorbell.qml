@@ -245,9 +245,12 @@ Rectangle {
         "v4l2": [v4l2Decoder + "v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12 ! ",
                  v4l2Decoder + "v4l2convert output-io-mode=dmabuf-import ! video/x-raw,format=NV12,width=720,height=720 ! "]
     })
+    // No caps filter between rtspsrc and rtph264depay. With one, GStreamer adds a capsfilter for every pad
+    // of rtspsrc, without a lock: when the video and audio pads appear at the same time, the video pad can
+    // be linked twice, or not at all. rtph264depay accepts only H.264 video anyway.
     function pipeline(url, scale) {
         return "gst-pipeline: rtspsrc location=" + url + " protocols=tcp latency=200 name=s "
-             + "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse "
+             + "s. ! rtph264depay ! h264parse "
              + "! " + decoders[decoder][scale ? 1 : 0]
              + "qtvideosink sync=false";
     }

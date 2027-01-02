@@ -11,6 +11,8 @@ PLUGINS=${QT_PLUGIN_DIR:-/usr/lib/plugins}
 DRM=${DRM_CLASS_DIR:-/sys/class/drm}
 GALCORE=${GALCORE_DEV:-/dev/galcore}
 QMLSCENE=${QMLSCENE:-/usr/bin/qmlscene}
+PYTHON=${KIOSK_PYTHON:-/data/switch-embedded/env/bin/python}
+GST_PLUGINS=${GST_PLUGIN_DIR:-/usr/lib/gstreamer-1.0}
 
 # eglfs_viv unless this panel clearly is not a Vivante one: no Vivante Qt backend, no Vivante GPU
 # driver (/dev/galcore) and Qt's KMS backend installed. So a plugin folder that is not where this
@@ -44,6 +46,13 @@ if [ "$QT_QPA_EGLFS_INTEGRATION" = eglfs_kms ]; then
         export QT_QPA_EGLFS_KMS_CONFIG="$RUN/eglfs-kms.json"
     fi
     decoder=v4l2
+    # With two of the i350's own GStreamer plugins, live video loses memory and can freeze the screen.
+    # The kiosk loads corrected copies instead, when there are any for this firmware. Its own registry,
+    # so that GStreamer programs without the copies and the kiosk do not keep rewriting the shared one.
+    gst=${STATE_DIRECTORY:-/var/lib/ha-kiosk}/gstreamer
+    if "$PYTHON" -I "${0%/*}/ha-kiosk-gstreamer.py" "$GST_PLUGINS" "$gst/plugins"; then
+        export GST_PLUGIN_PATH="$gst/plugins" GST_REGISTRY="$gst/registry.bin"
+    fi
     echo "ui: eglfs_kms on ${card:-the default DRM device}"
 fi
 echo "$decoder" > "$RUN/video-decoder"

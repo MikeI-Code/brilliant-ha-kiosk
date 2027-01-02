@@ -32,6 +32,9 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   it. In integration 0.5.13.
 
 ### Fixed
+- **Each live view that closed kept about 15 MB of memory on i350 panels**, until the screen restarted. The video decoder in Brilliant's software never releases the memory of its pictures. The kiosk now uses its own corrected copy of the decoder and does not change Brilliant's. If a firmware update changes the decoder, the kiosk uses the panel's own again and writes that to its log.
+- **The screen could freeze when a camera's stream ended while its live view was opening or closing on i350 panels.** The panel's GStreamer waited without a limit for the stream's timers. The kiosk now uses its own corrected copy of that plugin too, with the fix from GStreamer 1.22.
+- **Live video sometimes did not start, or left errors in the log when it closed.** When a camera's video and audio were set up at the same time, GStreamer could connect the video twice, or not at all. The kiosk no longer uses the filter that caused this.
 - **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now
   leaves by itself after about 10 minutes.
 - **A panel could show old states for many minutes after it lost Home Assistant.** If Home Assistant's computer lost power or the network failed, the panel did not detect it: there was no banner, and taps had no effect. The panel now checks the connection when a tap gets no reply, when the screen wakes, and after 1 minute without a message. It first shows **Waiting for Home Assistant to respond**, and if there is still no reply, it shows that it is disconnected and reconnects.

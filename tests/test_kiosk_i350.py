@@ -256,6 +256,7 @@ def _ui(
         "DRM_CLASS_DIR": str(tmp_path / "drm"),
         "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         "QMLSCENE": str(qmlscene),
+        "KIOSK_PYTHON": "false",  # no corrected GStreamer plugins: see test_kiosk_gstreamer.py
         **extra,
     }
     out = _sh("", env, file=KIOSK / "ha-kiosk-ui.sh").splitlines()
@@ -318,7 +319,7 @@ def test_the_ui_unit_leaves_the_backend_to_the_launcher() -> None:
 RTSP = "rtsp://user:pw@10.0.0.5:8554/front_door"
 HEAD = (
     f"gst-pipeline: rtspsrc location={RTSP} protocols=tcp latency=200 name=s "
-    "s. ! application/x-rtp,media=video,encoding-name=H264 ! rtph264depay ! h264parse ! "
+    "s. ! rtph264depay ! h264parse ! "  # no caps filter: see pipeline() in Doorbell.qml
 )
 SINK = "qtvideosink sync=false"
 
