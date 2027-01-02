@@ -1,4 +1,4 @@
-"""The switch for each dashboard page in Home Assistant, and the options of Start tab.
+"""The switch for each dashboard page in Home Assistant, and the options of Nav start.
 
 The screen writes the dashboard to layout-cache.json whenever it reads a new one, with the name and the
 setting of each page (nameTabs in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
@@ -111,7 +111,7 @@ def test_each_page_has_a_switch_that_is_on_by_default(panel: Any) -> None:
     assert {panel.last[key] for key in _switches(panel)} == {"ON"}
     panel.publish_discovery()
     configs = _published(panel)
-    assert {c["name"] for c in configs.values()} == {f"{title} tab" for title in PAGES.values()}
+    assert {c["name"] for c in configs.values()} == {f"{title} page" for title in PAGES.values()}
     for key, config in configs.items():
         assert config["entity_category"] == "config"
         assert config["command_topic"] == f"{panel.base}/{key}/set"
@@ -164,9 +164,9 @@ def test_switches_are_added_and_removed_with_the_pages(panel: Any) -> None:
     for key in ("music_page", "cameras_page", KITCHEN):
         assert said.pop(key) == {}  # the page was deleted
     assert {key: config["name"] for key, config in said.items()} == {
-        "home_page": "Home tab",
-        "garden_page": "Yard tab",  # the same page with a new title
-        "pool_page": "Pool tab",
+        "home_page": "Home page",
+        "garden_page": "Yard page",  # the same page with a new title
+        "pool_page": "Pool page",
     }
     assert (panel.last["pool_page"], panel.last["garden_page"]) == ("ON", "OFF")
     panel.dashboard.write({"home": "Home"})
@@ -215,7 +215,7 @@ def test_the_switch_of_a_page_deleted_while_the_service_was_stopped_is_removed(p
 
 @pytest.mark.parametrize(
     "during", ["security_tab", "photo_secs"]
-)  # before Start tab is published, and after
+)  # before Nav start is published, and after
 @pytest.mark.parametrize("before", [None, {"home": "Home", "pool": "Pool"}])
 def test_pages_written_during_discovery_get_their_switches(
     mqtt_mod: types.ModuleType,  # noqa: F811
@@ -383,7 +383,7 @@ def test_each_switch_hides_the_page_in_its_name(
     k._poll_settings()
     titles = [view["title"] for view in views]
     switches = [s for s in k.offered.values() if s.key.endswith("_page")]
-    assert [s.name for s in switches] == [f"{title} tab" for title in titles]
+    assert [s.name for s in switches] == [f"{title} page" for title in titles]
     for at, s in enumerate(switches):
         _send(k, s.key, "OFF")
         assert _shown(k, views) == [*titles[:at], *titles[at + 1 :], "Security", "Capture"], s.name
@@ -431,7 +431,7 @@ async def test_home_assistant_has_the_switches_and_the_list(
     await _deliver(hass, k)
     garden, start = _entity(hass, "switch", "garden_page"), _entity(hass, "select", "nav_start")
     assert hass.states.get(garden).state == "on"
-    assert hass.states.get(garden).attributes["friendly_name"].endswith("Garden tab")
+    assert hass.states.get(garden).attributes["friendly_name"].endswith("Garden page")
     assert hass.states.get(_entity(hass, "switch", KITCHEN)).state == "on"
     await hass.services.async_call("switch", "turn_off", {"entity_id": garden}, blocking=True)
     assert await _to_panel(hass, mqtt_mock, k) == [f"{k.base}/garden_page/set"]
@@ -460,7 +460,7 @@ async def test_home_assistant_has_the_switches_and_the_list(
     k.resend_at = 1.0  # RESEND_SECS later
     k._poll_settings()
     await _deliver(hass, k)
-    assert hass.states.get(garden).attributes["friendly_name"].endswith("Yard tab")
+    assert hass.states.get(garden).attributes["friendly_name"].endswith("Yard page")
     assert hass.states.get(garden).state == "off"
     assert hass.states.get(start).state == "Yard"
     registry = er.async_get(hass)

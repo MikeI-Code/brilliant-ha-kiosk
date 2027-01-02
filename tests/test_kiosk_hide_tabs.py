@@ -442,6 +442,6 @@ def test_recordings_are_refused_when_the_capture_tab_is_hidden(
     monkeypatch.setenv("CAPTURE_APP", shown)
     capture = _load(monkeypatch, "ha-kiosk-capture")
     monkeypatch.setattr(capture.Recorder, "_run", lambda self, target: None)
-    refused = (False, "the Capture tab is off (CAPTURE_APP=0)")
+    refused = (False, "the Capture app is off (CAPTURE_APP=0)")
     answer = capture.Recorder(None, None).start("audio", source)
     assert answer == (refused if shown == "0" else (True, ""))

@@ -263,7 +263,7 @@ SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
 # Name and title of the tabs that are not dashboard pages (OWN_TABS in LovelaceLayout.js).
 OWN_TABS = {"security": "Security", "capture": "Capture"}
-FIRST_TAB = "first_tab"                 # the "Start tab" option for an empty NAV_START. tab_name never returns it: it has a _
+FIRST_TAB = "first_tab"                 # the "Nav start" option for an empty NAV_START. tab_name never returns it: it has a _
 PAGES = common.LAYOUT_CACHE
 PAGE_SETTING = re.compile(r"[A-Z][A-Z0-9_]*_PAGE")      # made by pageSetting in LovelaceLayout.js
 PAGE_KEY = re.compile(r".+_page")       # the entity keys of the page switches
@@ -276,7 +276,7 @@ def tab_name(text):
 
 def _page(title, setting):
     """The switch for one dashboard page. ``setting`` is its name in kiosk.env, such as GARDEN_PAGE."""
-    return _switch(setting.lower(), setting, f"{title} tab", "mdi:tab", (), default="1", reader="unless_off",
+    return _switch(setting.lower(), setting, f"{title} page", "mdi:tab", (), default="1", reader="unless_off",
                    says=f"Shows the dashboard page {title} on the panel.")
 
 
@@ -384,20 +384,20 @@ SETTINGS = (
     _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
             says=("Shows the Security tab on the panel, if an alarm, locks, or doorbells are connected to Brilliant. "
                   "When off, the security status on Home and the doorbell pop-up still work.")),
-    # The capture service also reads this, and refuses all recordings when the tab is hidden.
-    _switch("capture_app", "CAPTURE_APP", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
-            says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
+    # The capture service also reads this, and refuses all recordings when the app is hidden.
+    _switch("capture_app", "CAPTURE_APP", "Capture app", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
+            says=("Shows the Capture app on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
     # tabsOf in LovelaceLayout.js ignores names that don't match a tab.
-    _text("nav_order", "NAV_ORDER", "Tab order", "mdi:tab",
+    _text("nav_order", "NAV_ORDER", "Nav order", "mdi:tab",
           r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
-          says=("The tab order on this panel: tab names with commas between them, such as home, music, security. "
-                "Tabs that are not listed are shown last. Empty = the dashboard's order.")),
+          says=("The order of pages and apps on this panel: names with commas between them, such as home, music, "
+                "security. Those not listed are shown last. Empty = the dashboard's order.")),
     # KioskMqtt.offered adds the dashboard pages to these options.
-    _select("nav_start", "NAV_START", "Start tab", "mdi:tab-search",
+    _select("nav_start", "NAV_START", "Nav start", "mdi:tab-search",
             (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
-            says=("The tab that opens when the panel wakes, and after two minutes without a touch. If that tab "
-                  "is hidden or deleted, the first tab opens.")),
+            says=("The page or app that opens when the panel wakes, and after two minutes without a touch. If it "
+                  "is hidden or deleted, the first one opens.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "
@@ -528,7 +528,7 @@ SETTINGS = (
     # it starts, so Capture restarts it as well, and so does the camera where the service comes
     # or goes with it (_set_setting).
     _switch("kiosk_capture", "KIOSK_CAPTURE", "Capture", "mdi:record-rec", (CAPTURE_UNIT, UI_UNIT),
-            says=("Allows basic recording functionality on the panel. Adds the Capture tab to the panel "
+            says=("Allows basic recording functionality on the panel. Adds the Capture app to the panel "
                   "interface. Capture camera needs it.")),
     _switch("capture_video", "CAPTURE_VIDEO", "Capture camera", "mdi:camera", (CAPTURE_UNIT,),
             lock="ALLOW_CAMERA",
@@ -623,7 +623,7 @@ CHANGE_FRESH = 300                      # seconds such a result is still taken o
 CAPPED_BY_DAY = ("MIN_LEVEL", "DIM_LEVEL")
 # An empty state (a text that is not set) cannot be kept on the broker: an empty retained message
 # removes the one that is there. Home Assistant may not listen yet when it is published right after
-# a discovery, so such states are said once more this many seconds later. The state of Start tab is
+# a discovery, so such states are said once more this many seconds later. The state of Nav start is
 # also sent again, because Home Assistant may have matched the first one against the old options.
 RESEND_SECS = 15
 # What Home Assistant's forms take for the texts (the panel checks again, more narrowly).
@@ -1146,7 +1146,7 @@ class KioskMqtt:
     @property
     def offered(self):
         """The lines of SETTINGS this panel has, by key, with this panel's defaults. Also a switch for
-        each dashboard page, and those pages as options of Start tab."""
+        each dashboard page, and those pages as options of Nav start."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
         imx6 = common.is_imx6(BL)
         without += I350_ONLY if imx6 else IMX6_ONLY
@@ -1189,7 +1189,7 @@ class KioskMqtt:
         return list(self.pages.items()) != list((was or {}).items())
 
     def _publish_pages(self):
-        """Publish a switch for each page and the options of Start tab. Remove the switches of deleted pages."""
+        """Publish a switch for each page and the options of Nav start. Remove the switches of deleted pages."""
         offered = self.offered
         for s in offered.values():
             if s.reader == "tab" or PAGE_KEY.fullmatch(s.key):

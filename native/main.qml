@@ -379,11 +379,11 @@ Window {
         visible: (win.layout.pages || []).length === 0 || win.allHidden
         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 48; name: "view-dashboard-outline"; color: Theme.textDim }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 18; font.weight: Font.DemiBold
-                text: win.allHidden ? "All tabs are hidden"
+                text: win.allHidden ? "All pages and apps are hidden"
                     : win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
                                           : "No dashboard set up" }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; size: 13; color: Theme.textDim
-                text: win.allHidden ? "To show a tab, turn on its switch on this panel's device in Home Assistant, or change this panel's kiosk.env."
+                text: win.allHidden ? "To show one, turn on its switch on this panel's device in Home Assistant, or change this panel's kiosk.env."
                     : win.layoutDashboard
                       ? (Ha.connected ? "Add cards to it in Home Assistant; this panel updates when you save."
                                       : "Waiting for Home Assistant at " + (Ha.baseUrl || "(no HA_URL)") + ".")

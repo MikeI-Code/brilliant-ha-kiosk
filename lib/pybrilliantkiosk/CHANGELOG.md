@@ -13,9 +13,9 @@
 - `SCREENSAVER_SHADE_GRADIENT_LEVEL`, `SCREENSAVER_SHADE_SHADOW_LEVEL`, `SCREENSAVER_TINT`, and `SCREENSAVER_TINT_COLOR` are accepted: how dark the gradient and the shadow are, and the level and color of a tint over the whole background.
 - `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_DATE_FORM`, `SCREENSAVER_WEATHER_POSITION`, and `SCREENSAVER_WEATHER_FORM` are accepted: where each widget of the screensaver stands, and how it looks.
 - `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
-- `CAPTURE_APP` and every `<NAME>_PAGE` are known settings: `0` hides the Capture tab or that dashboard page on a panel, as `SECURITY_TAB=0` does for the Security tab.
-- `NAV_ORDER` is a known setting: the tab order on a panel.
-- `NAV_START` is a known setting: the tab that opens when a panel wakes.
+- `CAPTURE_APP` and every `<NAME>_PAGE` are known settings: `0` hides the Capture app or that dashboard page on a panel, as `SECURITY_TAB=0` does for the Security tab.
+- `NAV_ORDER` is a known setting: the order of pages and apps on a panel.
+- `NAV_START` is a known setting: the page or app that opens when a panel wakes.
 
 ## 0.1.12
 
