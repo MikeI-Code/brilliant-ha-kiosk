@@ -30,6 +30,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
 - **Create default dashboard can no longer be pressed by mistake.** The button is unavailable while the
   panels' dashboard has cards on it. It never changed such a dashboard, but its message suggested deleting
   it. In integration 0.5.13.
+- **Bug report files hide more names**: those of your dashboard pages, in the settings and in the logs, and those of the entities, locks, and loads in settings such as gestures and sliders. For the file that you download in Home Assistant, this needs integration 0.5.15 or later.
 
 ### Fixed
 - **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now

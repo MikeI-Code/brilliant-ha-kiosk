@@ -435,6 +435,77 @@ async def test_diagnostics_scrub_whole_tokens_only(
     )
 
 
+async def test_diagnostics_do_not_name_the_dashboards_pages(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    """Pages are often named after a person, and the name is in the setting's name too."""
+    panel.get_settings.return_value = {
+        "HOME_PAGE": "1",
+        "EMMAS_ROOM_PAGE": "0",
+        "NAV_ORDER": "emmas-room,home",
+        "NAV_START": "emmas-room",
+        "GESTURE_2_TAP": "page:2",
+        "GESTURE_3_TAP": "page:emmas-room",
+        "SECURITY_TAB": "0",
+    }
+    panel.env_drift.return_value = ("EMMAS_ROOM_PAGE", "EMMAS_BATH_PAGE", "DIM_LEVEL")
+    panel.unsafe = ("EMMAS_ROOM_PAGE",)
+    log = ["mqtt: EMMAS_ROOM_PAGE=0", "gesture: page:emmas-room", "the home page: 5 pages"]
+    panel.setup_diagnostics.return_value = {"logs": log}  # as an older ha-kiosk-setup leaves them
+    entry = await loaded(hass, panel, releases)
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert "emma" not in json.dumps(diag).lower()
+    assert diag["settings"] == {
+        "PAGE_1": "1",
+        "PAGE_2": "0",
+        "NAV_ORDER": "**REDACTED**",
+        "NAV_START": "**REDACTED**",
+        "GESTURE_2_TAP": "page:2",
+        "GESTURE_3_TAP": "page:**REDACTED**",
+        "SECURITY_TAB": "0",
+    }
+    assert diag["env_drift"] == ["PAGE_2", "**REDACTED**_PAGE", "DIM_LEVEL"]
+    assert diag["env_unsafe"] == ["PAGE_2"]
+    assert diag["panel"]["logs"] == [
+        "mqtt: **REDACTED**_PAGE=0",
+        "gesture: page:**REDACTED**",
+        "the home page: 5 pages",
+    ]
+
+
+async def test_diagnostics_do_not_name_entities_locks_or_loads(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    shown = {
+        "GESTURE_2_TAP": ("load.toggle", "load.toggle"),
+        "GESTURE_3_TAP": ("light.toggle:light.emmas_lamp", "light.toggle:**REDACTED**"),
+        "GESTURE_3_SWIPE_UP": ("valve.toggle:valve.emmas_bath", "valve.toggle:**REDACTED**"),
+        "GESTURE_3_SWIPE_DOWN": ("script.emmas_bedtime", "script.**REDACTED**"),
+        "GESTURE_2_SWIPE_LEFT": ("light.turn_off:all", "light.turn_off:**REDACTED**"),
+        "CLIMATE_CONTROLLER": ("climate.emmas_house", "climate.**REDACTED**"),
+        "CAMERA_LOCKS": (
+            "camera.emmas_gate=lock.emma+lock.box",
+            "camera.**REDACTED**=lock.**REDACTED**+lock.**REDACTED**",
+        ),
+        "DOORBELL_LOCKS": ("Front Door=Emma's lock", "**REDACTED**"),
+        "SLIDER_TARGET_1": ("Emma's Lamp", "**REDACTED**"),
+        "SLIDER_TARGET_2": ("light.emmas_lamp", "**REDACTED**"),
+        "SLIDER_FEED_2": ("Emma's Lamp", "**REDACTED**"),
+        # Nothing to hide.
+        "SLIDER_TARGET_3": ("", ""),
+        "SLIDER_GANG_2": ("1", "1"),
+        "VOICE_TTS_ENGINE": ("tts.google_translate_en_com", "tts.google_translate_en_com"),
+        "SCREENSAVER_COLOR": ("#102030, #405060", "#102030, #405060"),
+        "SLEEP_START": ("21:00", "21:00"),
+        "TZ": ("America/New_York", "America/New_York"),
+        "TEXT_SCALE": ("1.25", "1.25"),
+    }
+    panel.get_settings.return_value = {key: value for key, (value, _) in shown.items()}
+    entry = await loaded(hass, panel, releases)
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert diag["settings"] == {key: after for key, (_, after) in shown.items()}
+
+
 # -- a first install happens only in the config flow ---------------------------------------------
 
 
