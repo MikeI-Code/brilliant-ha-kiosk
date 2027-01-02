@@ -21,7 +21,7 @@ from .const import (
     CONF_TOKEN,
 )
 from .coordinator import BrilliantKioskCoordinator
-from .redact import REDACTED, scrub, scrub_panel_report
+from .redact import REDACTED, hide_entities, scrub, scrub_panel_report
 
 #: Keys of the config entry, options and ``ha-kiosk-setup status`` that identify the panel or
 #: carry a secret. ``message`` is the free text of the last setup run, which names hosts and paths.
@@ -41,7 +41,8 @@ TO_REDACT = {
 }
 
 #: A kiosk.env setting is redacted when its name contains one of these: addresses, logins,
-#: allow-lists of clients, entity and device names, directories, the names of dashboard pages.
+#: allow-lists of clients, entity and device names, directories, the names of dashboard pages,
+#: locks and loads. Entity ids in any other setting are hidden too (``hide_entities``).
 _SENSITIVE_PARTS = (
     "HOST",
     "USER",
@@ -63,6 +64,9 @@ _SENSITIVE_PARTS = (
     "DIRS",
     "DIR",
     "NAV_",
+    "DOORBELL_LOCKS",
+    "SLIDER_TARGET",
+    "SLIDER_FEED",
     "ACCESS",
     "PASSWORD",
     "TOKEN",
@@ -80,12 +84,12 @@ def _page_numbers(settings: Mapping[str, str]) -> dict[str, str]:
 
 
 def _redact_settings(settings: Mapping[str, str]) -> dict[str, str]:
-    """Settings without anything that names the panel, its network, a login or a dashboard page."""
+    """Settings without anything that names the panel, its network, a login, a page or an entity."""
     pages = _page_numbers(settings)
     return {
         pages.get(key, key): REDACTED
         if value and (is_secret(key) or any(part in key.upper() for part in _SENSITIVE_PARTS))
-        else value
+        else hide_entities(value)
         for key, value in settings.items()
     }
 

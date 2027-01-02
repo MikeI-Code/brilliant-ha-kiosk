@@ -129,6 +129,15 @@ _ENTITY_RE = re.compile(
     r"|event|fan|input_\w+|light|lock|media_player|number|person|scene|script|sensor|switch"
     r"|vacuum|weather)\.(?!turn_o|toggle|set_|service)[a-z0-9_]+"
 )
+#: The entity of a gesture, whatever its domain: ``valve.toggle:valve.emmas_bath``.
+_ACTION_TARGET_RE = re.compile(r"^(\w+\.\w+:).+")
+
+
+def hide_entities(value: str) -> str:
+    """A kiosk.env value without entity ids. The domain and the action stay: they help support."""
+    return _ENTITY_RE.sub(rf"\1.{REDACTED}", _ACTION_TARGET_RE.sub(rf"\1{REDACTED}", value))
+
+
 #: Bridge log lines about locks, the alarm and the doorbell: when a home is locked or has visitors.
 _SECURITY_EVENT_RE = re.compile(
     r"\b(lock: |alarm: |ring: (?:alarm|doorbell pressed)|security: disarm accepted).*"

@@ -420,7 +420,7 @@ their next setup unless you named the entry or device yourself; entity ids do no
 
 Diagnostics (**Download diagnostics** on the device) contain the panel's health, settings and
 setup status with the address, ids, host key, logins, secrets, MQTT broker details, allow-lists,
-the names of dashboard pages and every IP address removed. Under `panel` they also have what `ha-kiosk-setup diagnostics` reads at
+the names of dashboard pages, entities, locks and loads, and every IP address removed. Under `panel` they also have what `ha-kiosk-setup diagnostics` reads at
 that moment: recent logs, the wired loads and what the last failed install saw (kiosk releases after
 v1.7.3; older ones give logs only). Nothing is sent anywhere. To report a problem, check the file and
 attach it to a [bug report](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/new?template=bug_report.yml).
