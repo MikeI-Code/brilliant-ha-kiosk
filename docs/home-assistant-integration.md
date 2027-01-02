@@ -454,7 +454,8 @@ The integration answers two questions for the panels, for every user of Home Ass
   integration has the speaker play it at the same time. It needs the camera's speaker entity (`media_player`), and
   the user of the panel's token must be allowed to control it. Nothing is stored.
 
-See [Cameras](MANUAL.md#3-using-the-panel) in the manual.
+This needs version 0.5.14 of the integration, and a kiosk newer than v1.8.0 on the panel: for now, one from the nightly
+channel. See [Cameras](https://github.com/MikeI-Code/brilliant-ha-kiosk/blob/nightly/docs/MANUAL.md#3-using-the-panel) in the manual.
 
 ## Ring cameras: live video and fresh stills
 
