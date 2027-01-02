@@ -731,6 +731,11 @@ PATTERNS = (
     (re.compile(r"(?<![\w:.])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]*:){7})[0-9A-Fa-f:]{3,}(?![\w:.])"), HIDDEN),  # IPv6
     (re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b"), HIDDEN),                      # MAC
     (re.compile(r"\bbrilliant_[0-9a-f]{8,}"), "brilliant_" + HIDDEN),
+    # Dashboard pages are often named after a person: EMMAS_ROOM_PAGE, emmas_room_page/set, NAV_ORDER, page:emmas-room.
+    # Not hidden as words like PRIVATE_KEYS: "home" and "music" are pages too. The number in page:<n> stays.
+    (re.compile(r"(?i)\b\w+(_page)\b"), HIDDEN + r"\1"),
+    (re.compile(r"(?i)\b(nav_(?:order|start)[ \t]*[=:][ \t]*)\S.*"), r"\1" + HIDDEN),
+    (re.compile(r"(?m)\b(page:)(?=\S)(?!\d+[ \t]*(?:$|[\"',;)])).*"), r"\1" + HIDDEN),
     (re.compile(r"\b(alarm_control_panel|automation|binary_sensor|button|camera|climate|cover|device_tracker|event|"
                 r"fan|input_\w+|light|lock|media_player|number|person|scene|script|sensor|switch|vacuum|weather)\.(?!turn_o|toggle|set_|service)[a-z0-9_]+"), r"\1." + HIDDEN),
 )

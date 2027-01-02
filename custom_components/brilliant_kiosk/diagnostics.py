@@ -41,7 +41,7 @@ TO_REDACT = {
 }
 
 #: A kiosk.env setting is redacted when its name contains one of these: addresses, logins,
-#: allow-lists of clients, entity and device names, directories.
+#: allow-lists of clients, entity and device names, directories, the names of dashboard pages.
 _SENSITIVE_PARTS = (
     "HOST",
     "USER",
@@ -62,6 +62,7 @@ _SENSITIVE_PARTS = (
     "FOLDER",
     "DIRS",
     "DIR",
+    "NAV_",
     "ACCESS",
     "PASSWORD",
     "TOKEN",
@@ -69,10 +70,20 @@ _SENSITIVE_PARTS = (
 )
 
 
+def _page_numbers(settings: Mapping[str, str]) -> dict[str, str]:
+    """``EMMAS_ROOM_PAGE`` -> ``PAGE_1``: the setting that hides a dashboard page is named after it.
+
+    The numbers still show how many there are, and which ones are off.
+    """
+    pages = (key for key in settings if key.upper().endswith("_PAGE"))
+    return {key: f"PAGE_{number}" for number, key in enumerate(pages, 1)}
+
+
 def _redact_settings(settings: Mapping[str, str]) -> dict[str, str]:
-    """Settings without anything that names the panel, its network or a login."""
+    """Settings without anything that names the panel, its network, a login or a dashboard page."""
+    pages = _page_numbers(settings)
     return {
-        key: REDACTED
+        pages.get(key, key): REDACTED
         if value and (is_secret(key) or any(part in key.upper() for part in _SENSITIVE_PARTS))
         else value
         for key, value in settings.items()
@@ -103,14 +114,15 @@ async def async_get_config_entry_diagnostics(
     """Return diagnostics for a panel, with its address, ids and logins removed."""
     coordinator = entry.runtime_data
     data = coordinator.data
+    pages = _page_numbers(data.env)
     report = {
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": async_redact_data(dict(entry.options), TO_REDACT),
         "health": asdict(data.health),
         "settings": _redact_settings(data.env),
         "setup": async_redact_data(asdict(data.setup), TO_REDACT),
-        "env_drift": list(data.drift),
-        "env_unsafe": list(data.unsafe),
+        "env_drift": [pages.get(key, key) for key in data.drift],
+        "env_unsafe": [pages.get(key, key) for key in data.unsafe],
         "releases": [r.tag for r in coordinator.releases.data or ()],
         "last_update_success": coordinator.last_update_success,
     }

@@ -47,6 +47,15 @@ _MIN_IDENTIFIER_LENGTH = 4
 _IPV4_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _IPV6_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:.])")
 
+#: The names of dashboard pages, which are often named after a person, wherever the kiosk writes
+#: them: ``EMMAS_ROOM_PAGE=0``, ``emmas_room_page/set``, ``NAV_ORDER=...`` and ``page:emmas-room``.
+#: They are not scrubbed by value: pages are called "home" and "music" too. ``page:2`` stays.
+_PAGE_NAME_RES = (
+    (re.compile(r"(?i)\b\w+(_page)\b"), rf"{REDACTED}\1"),
+    (re.compile(r"(?i)\b(nav_(?:order|start)[ \t]*[=:][ \t]*)\S.*"), rf"\1{REDACTED}"),
+    (re.compile(r"(?m)\b(page:)(?=\S)(?!\d+[ \t]*(?:$|[\"',;)])).*"), rf"\1{REDACTED}"),
+)
+
 
 def _ipv6_or_same(match: re.Match[str]) -> str:
     """Redact an IPv6 address; a time of day such as 12:30:45 has neither ``::`` nor 7 colons."""
@@ -65,7 +74,7 @@ def _is_identifier(value: object) -> bool:
 
 
 def _scrub(value: Any, secrets: tuple[str, ...]) -> Any:
-    """Replace every known identifier and every IP address in all strings of ``value``.
+    """Replace every known identifier, page name and IP address in all strings of ``value``.
 
     An identifier is replaced as a whole token only: ``10.0.0.5`` inside ``10.0.0.55`` or a host
     name inside a longer word is not an occurrence of it.
@@ -73,6 +82,8 @@ def _scrub(value: Any, secrets: tuple[str, ...]) -> Any:
     if isinstance(value, str):
         for secret in secrets:
             value = re.sub(rf"(?<![A-Za-z0-9]){re.escape(secret)}(?![A-Za-z0-9])", REDACTED, value)
+        for pattern, replacement in _PAGE_NAME_RES:
+            value = pattern.sub(replacement, value)
         return _IPV6_RE.sub(_ipv6_or_same, _IPV4_RE.sub(REDACTED, value))
     if isinstance(value, Mapping):
         return {key: _scrub(item, secrets) for key, item in value.items()}

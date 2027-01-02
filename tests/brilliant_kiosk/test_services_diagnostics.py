@@ -435,6 +435,44 @@ async def test_diagnostics_scrub_whole_tokens_only(
     )
 
 
+async def test_diagnostics_do_not_name_the_dashboards_pages(
+    hass: HomeAssistant, panel: MagicMock, releases: MagicMock, hass_client
+) -> None:
+    """Pages are often named after a person, and the name is in the setting's name too."""
+    panel.get_settings.return_value = {
+        "HOME_PAGE": "1",
+        "EMMAS_ROOM_PAGE": "0",
+        "NAV_ORDER": "emmas-room,home",
+        "NAV_START": "emmas-room",
+        "GESTURE_2_TAP": "page:2",
+        "GESTURE_3_TAP": "page:emmas-room",
+        "SECURITY_TAB": "0",
+    }
+    panel.env_drift.return_value = ("EMMAS_ROOM_PAGE", "EMMAS_BATH_PAGE", "DIM_LEVEL")
+    panel.unsafe = ("EMMAS_ROOM_PAGE",)
+    log = ["mqtt: EMMAS_ROOM_PAGE=0", "gesture: page:emmas-room", "the home page: 5 pages"]
+    panel.setup_diagnostics.return_value = {"logs": log}  # as an older ha-kiosk-setup leaves them
+    entry = await loaded(hass, panel, releases)
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert "emma" not in json.dumps(diag).lower()
+    assert diag["settings"] == {
+        "PAGE_1": "1",
+        "PAGE_2": "0",
+        "NAV_ORDER": "**REDACTED**",
+        "NAV_START": "**REDACTED**",
+        "GESTURE_2_TAP": "page:2",
+        "GESTURE_3_TAP": "page:**REDACTED**",
+        "SECURITY_TAB": "0",
+    }
+    assert diag["env_drift"] == ["PAGE_2", "**REDACTED**_PAGE", "DIM_LEVEL"]
+    assert diag["env_unsafe"] == ["PAGE_2"]
+    assert diag["panel"]["logs"] == [
+        "mqtt: **REDACTED**_PAGE=0",
+        "gesture: page:**REDACTED**",
+        "the home page: 5 pages",
+    ]
+
+
 # -- a first install happens only in the config flow ---------------------------------------------
 
 

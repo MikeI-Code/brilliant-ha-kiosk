@@ -217,3 +217,38 @@ def test_a_report_that_cannot_be_saved_does_not_stop_the_rollback(
         tool.switch_to("v9", False)
     assert failed.value.code == 5  # rolled back, as without a report
     assert "disk full" in Path(tool.LOG).read_text()
+
+
+PAGE_LINES = {
+    # what the kiosk logs -> what a bug report shows
+    "mqtt: EMMAS_ROOM_PAGE=0": "mqtt: **redacted**_PAGE=0",
+    "mqtt: brilliant_kiosk/den/emmas_room_page/set: refused (not_an_option)": (
+        "mqtt: brilliant_kiosk/den/**redacted**_page/set: refused (not_an_option)"
+    ),
+    "mqtt: EMMAS_ROOM_PAGE, K_UFC_CHE_PAGE: not allowed": (
+        "mqtt: **redacted**_PAGE, **redacted**_PAGE: not allowed"
+    ),
+    "mqtt: NAV_ORDER=emmas-room,home": "mqtt: NAV_ORDER=**redacted**",
+    "mqtt: NAV_START='emmas-room'": "mqtt: NAV_START=**redacted**",
+    "gesture: page:emmas-room": "gesture: page:**redacted**",
+    "gesture: page:Emma's room": "gesture: page:**redacted**",
+    "gesture: page:2nd-floor": "gesture: page:**redacted**",
+    # Nothing to hide.
+    "gesture: page:2": "gesture: page:2",
+    "GESTURE_3_TAP='page:2', now": "GESTURE_3_TAP='page:2', now",
+    "NAV_ORDER=\nhome and music": "NAV_ORDER=\nhome and music",
+    "native: layout from HA, 5 pages": "native: layout from HA, 5 pages",
+    "MusicPage.qml:150: the home page: loaded": "MusicPage.qml:150: the home page: loaded",
+}
+
+
+def test_the_report_does_not_name_the_dashboards_pages(
+    tool: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redact = tool.redactor()
+    assert {line: redact(line) for line in PAGE_LINES} == PAGE_LINES
+    assert [redact(redact(line)) for line in PAGE_LINES] == list(PAGE_LINES.values())
+    monkeypatch.setitem(JOURNAL, "ha-kiosk-bridge", "\n".join(PAGE_LINES))
+    text = json.dumps(tool.diagnostics()).lower()
+    assert "emma" not in text
+    assert "k_ufc_che" not in text

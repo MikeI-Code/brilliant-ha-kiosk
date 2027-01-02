@@ -308,8 +308,8 @@ response_variable: bus
 
 Returns `{"logs": "<text>"}`, the last journal lines of one kiosk service, **redacted** before they
 leave Home Assistant: the panel's address, node and device ids and logins (and the values of
-settings that name them) are replaced by `**REDACTED**` exactly as in the diagnostics, and so is
-anything that looks like a secret: values assigned to `password`, `token`, `secret`, `api_key` or
+settings that name them) are replaced by `**REDACTED**` exactly as in the diagnostics, and so are
+the names of dashboard pages and anything that looks like a secret: values assigned to `password`, `token`, `secret`, `api_key` or
 `Authorization`, `Bearer` tokens, JSON web tokens (a Home Assistant long-lived access token is
 one) and any 32+ character run of key-like characters. This is a best-effort scrub of free text,
 not a guarantee: read a log before you share it.
@@ -419,8 +419,8 @@ Entries created by earlier versions as *Brilliant panel \<host\>* are renamed to
 their next setup unless you named the entry or device yourself; entity ids do not change.
 
 Diagnostics (**Download diagnostics** on the device) contain the panel's health, settings and
-setup status with the address, ids, host key, logins, secrets, MQTT broker details, allow-lists
-and every IP address removed. Under `panel` they also have what `ha-kiosk-setup diagnostics` reads at
+setup status with the address, ids, host key, logins, secrets, MQTT broker details, allow-lists,
+the names of dashboard pages and every IP address removed. Under `panel` they also have what `ha-kiosk-setup diagnostics` reads at
 that moment: recent logs, the wired loads and what the last failed install saw (kiosk releases after
 v1.7.3; older ones give logs only). Nothing is sent anywhere. To report a problem, check the file and
 attach it to a [bug report](https://github.com/MikeI-Code/brilliant-ha-kiosk/issues/new?template=bug_report.yml).

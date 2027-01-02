@@ -797,8 +797,8 @@ copy when it is newer than `/var/lib/ha-kiosk/ha-kiosk-setup` or the only one, a
 `Panel.setup_diagnostics` and `scripts/report.sh` do. `uninstall` removes the directory.
 
 The output is meant for a public bug report. The MQTT password, tokens and keys, lock, alarm and doorbell events, IP and MAC addresses,
-entity ids, the hosts and logins in the settings, and Brilliant's names for the room and the loads
-are replaced by `**redacted**`. Free text can still hold other names. The integration applies its own
+entity ids, the hosts and logins in the settings, the names of dashboard pages (they are often named after
+a person), and Brilliant's names for the room and the loads are replaced by `**redacted**`. Free text can still hold other names. The integration applies its own
 redaction on top (`custom_components/brilliant_kiosk/redact.py`).
 
 ### 0.14 How the Home Assistant integration uses this
