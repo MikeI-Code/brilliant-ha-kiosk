@@ -1,7 +1,7 @@
 """The switch for each dashboard page in Home Assistant, and the options of Nav start.
 
 The screen writes the dashboard to layout-cache.json whenever it reads a new one, with the name and the
-setting of each page (nameTabs in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
+setting of each page (nameNavItems in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 from tests.test_kiosk_discovery_withdraw import NODE
 from tests.test_kiosk_ha_settings import OFFICE, _change, _overrides, _panel, _send, _state
 from tests.test_kiosk_hardening import _node
-from tests.test_kiosk_hide_tabs import LAYOUT_JS, _screen, needs_node
+from tests.test_kiosk_navigation import LAYOUT_JS, _screen, needs_node
 from tests.test_kiosk_overrides import _setup_tool, mqtt_mod  # noqa: F401  (fixture)
 from tests.test_kiosk_settings_in_home_assistant import (
     _deliver,
@@ -40,7 +40,7 @@ PAGES = {
     "küche": "Küche",
 }
 KITCHEN = "k_ufc_che_page"  # küche: MQTT discovery topics must be ASCII
-BAD_SETTING = '{"pages": [{"tab": "x", "title": "X", "setting": "HA_URL"}]}'  # not a page setting
+BAD_SETTING = '{"pages": [{"name": "x", "title": "X", "setting": "HA_URL"}]}'  # not a page setting
 SWITCHES = {"home_page", "music_page", "cameras_page", "garden_page", KITCHEN}
 
 
@@ -53,11 +53,11 @@ class Dashboard:
     def write(self, pages: dict[str, str]) -> None:
         made = [
             {
-                "tab": tab,
+                "name": name,
                 "title": title,
-                "setting": tab.upper().replace("Ü", "_UFC_").replace("-", "_") + "_PAGE",
+                "setting": name.upper().replace("Ü", "_UFC_").replace("-", "_") + "_PAGE",
             }
-            for tab, title in pages.items()
+            for name, title in pages.items()
         ]
         self.text(json.dumps({"pages": made}))
 
@@ -89,7 +89,7 @@ def _switches(k: Any) -> set[str]:
 
 
 def _shown(k: Any, views: list[dict[str, Any]]) -> Any:
-    """The titles of the tabs on the screen, with the settings that the service saved."""
+    """The titles of the nav items on the screen, with the settings that the service saved."""
     over = json.dumps(Path(k.mod.OVERRIDES).read_text(encoding="utf-8"))
     return _screen(f'files["overrides.env"] = {over}; readHere(); out = titles();', views)
 
@@ -176,7 +176,8 @@ def test_switches_are_added_and_removed_with_the_pages(panel: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "trouble", ["", '{"pages": [{"tab"', '{"pages": [{"title": "Old"}]}', BAD_SETTING, "[]", "gone"]
+    "trouble",
+    ["", '{"pages": [{"name"', '{"pages": [{"title": "Old"}]}', BAD_SETTING, "[]", "gone"],
 )
 def test_switches_are_kept_when_the_page_file_cannot_be_read(panel: Any, trouble: str) -> None:
     before = _switches(panel)
@@ -241,7 +242,13 @@ def test_pages_written_during_discovery_get_their_switches(
     del k._cfg
     k._poll_settings()
     start = [p for topic, p, _ in k.c.published if topic.endswith("/nav_start/config")][-1]
-    assert json.loads(start)["options"] == ["First tab", "Home", "Garden", "Security", "Capture"]
+    assert json.loads(start)["options"] == [
+        "First nav item",
+        "Home",
+        "Garden",
+        "Security",
+        "Capture",
+    ]
     said = _published(k)
     assert said.pop("pool_page", {}) == {}
     assert set(said) == {"home_page", "garden_page"}
@@ -255,22 +262,24 @@ def test_a_panel_without_a_dashboard_has_no_page_switches(panel: Any) -> None:
     panel._poll_settings()
     assert _switches(panel) == set()
     assert set(map(str, _published(panel).values())) == {"{}"}
-    assert panel.offered["nav_start"].options == ("first_tab", "security", "capture")
+    assert panel.offered["nav_start"].options == ("first_nav_item", "security", "capture")
 
 
-def test_start_tab_lists_every_tab_once(panel: Any) -> None:
+def test_nav_start_lists_every_destination_once(panel: Any) -> None:
     start = panel.offered["nav_start"]
-    assert start.options == ("first_tab", *PAGES, "security", "capture")
-    assert start.names == ("First tab", *PAGES.values(), "Security", "Capture")
-    panel.dashboard.write({"security-2": "Security", "a": "Room", "b": "Room", "c": "First tab"})
+    assert start.options == ("first_nav_item", *PAGES, "security", "capture")
+    assert start.names == ("First nav item", *PAGES.values(), "Security", "Capture")
+    panel.dashboard.write(
+        {"security-2": "Security", "a": "Room", "b": "Room", "c": "First nav item"}
+    )
     panel._poll_settings()
     names = panel.offered["nav_start"].names
     assert names == (
-        "First tab",
+        "First nav item",
         "Security",
         "Room",
         "Room (b)",
-        "First tab (c)",
+        "First nav item (c)",
         "Security (security)",
         "Capture",
     )
@@ -282,18 +291,20 @@ def test_start_tab_lists_every_tab_once(panel: Any) -> None:
         ("garden", "garden"),
         (" Küche ", "küche"),
         ("Capture", "capture"),
-        ("attic", "first_tab"),  # this tab does not exist, so the first tab opens
-        ("", "first_tab"),
-        ("first_tab", "first_tab"),
+        ("attic", "first_nav_item"),  # this name does not exist, so the first nav item opens
+        ("", "first_nav_item"),
+        ("first_nav_item", "first_nav_item"),
     ],
 )
-def test_the_state_of_start_tab_is_the_tab_that_opens(panel: Any, written: str, shown: str) -> None:
+def test_the_state_of_nav_start_is_the_destination_that_opens(
+    panel: Any, written: str, shown: str
+) -> None:
     panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nNAV_START='{written}'\n")
     assert _state(panel, "nav_start") == shown
 
 
-def test_start_tab_accepts_only_existing_tabs(panel: Any) -> None:
-    for payload, value in (("garden", "garden"), ("küche", "küche"), ("first_tab", "")):
+def test_nav_start_accepts_only_existing_destinations(panel: Any) -> None:
+    for payload, value in (("garden", "garden"), ("küche", "küche"), ("first_nav_item", "")):
         _send(panel, "nav_start", payload)
         assert _overrides(panel) == {"NAV_START": value}
         assert panel.last["nav_start"] == payload
@@ -301,7 +312,7 @@ def test_start_tab_accepts_only_existing_tabs(panel: Any) -> None:
     assert _change(panel) == ("refused", "nav_start", "not_an_option")
 
 
-def test_the_state_of_start_tab_is_sent_again_when_a_title_changes(
+def test_the_state_of_nav_start_is_sent_again_when_a_title_changes(
     panel: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The state is the same, but Home Assistant has to show the new title. It is sent immediately, and
@@ -335,7 +346,7 @@ ODD = [
     "a\tb",
     "--",
     "",
-    "First_Tab",
+    "First_Nav_Item",
     "1",
     "☀ Sun",
     "x.y/z",
@@ -345,12 +356,12 @@ ODD = [
 @needs_node
 def test_the_screen_and_the_service_convert_names_the_same_way(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
     script = LAYOUT_JS.replace(".pragma library", "") + (
-        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS]));"
+        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(navName), APPS]));"
     )
     names, own = _node(script)
-    assert [mqtt_mod.tab_name(text) for text in ODD] == names
-    assert mqtt_mod.FIRST_TAB not in names
-    assert [(tab, app["title"]) for tab, app in own.items()] == list(mqtt_mod.OWN_TABS.items())
+    assert [mqtt_mod.nav_name(text) for text in ODD] == names
+    assert mqtt_mod.FIRST_NAV_ITEM not in names
+    assert [(name, app["title"]) for name, app in own.items()] == list(mqtt_mod.APPS.items())
     switches = {s.var for s in mqtt_mod.SETTINGS if s.kind == "switch"}
     assert {app["setting"] for app in own.values()} <= switches
 
@@ -393,12 +404,12 @@ def test_each_switch_hides_the_page_in_its_name(
 @needs_node
 def test_the_order_from_home_assistant_is_the_order_on_the_screen(panel: Any) -> None:
     """The service saves the order, and the screen reads it. An empty text means the dashboard's order."""
-    views = [{"title": title, "path": tab, "cards": []} for tab, title in PAGES.items()]
+    views = [{"title": title, "path": name, "cards": []} for name, title in PAGES.items()]
     order = ["capture", "küche", "music", "security", "home", "garden", "cameras"]
     for payload, expected in (
         (
             ",".join(order),
-            [{**PAGES, **panel.mod.OWN_TABS}[t] for t in order],
+            [{**PAGES, **panel.mod.APPS}[t] for t in order],
         ),
         ("", [*PAGES.values(), "Security", "Capture"]),
     ):
@@ -409,7 +420,7 @@ def test_the_order_from_home_assistant_is_the_order_on_the_screen(panel: Any) ->
     assert panel.mod.restarts == []
     for payload in ('home"', "home;music", "$(home)", "a" * 256):
         _send(panel, "nav_order", payload)
-        assert _change(panel) == ("refused", "nav_order", "not_tab_names")
+        assert _change(panel) == ("refused", "nav_order", "not_nav_names")
     assert _overrides(panel) == {"NAV_ORDER": ""}
 
 
@@ -438,9 +449,9 @@ async def test_home_assistant_has_the_switches_and_the_list(
     assert hass.states.get(garden).state == "off"
     assert _overrides(k) == {"GARDEN_PAGE": "0"}
 
-    assert hass.states.get(start).state == "First tab"
+    assert hass.states.get(start).state == "First nav item"
     assert hass.states.get(start).attributes["options"] == [
-        "First tab",
+        "First nav item",
         *sun.values(),
         "Security",
         "Capture",

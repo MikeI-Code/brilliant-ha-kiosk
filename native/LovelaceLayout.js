@@ -122,66 +122,66 @@ function itemsOf(card) {
     return [it];
 }
 
-// Converts a URL or title to the tab name used in NAV_ORDER, NAV_START, and "page:" gestures.
+// Converts a URL or title to the name used in NAV_ORDER, NAV_START, and "page:" gestures.
 // "Living room" becomes living-room, and "Garden (back)" becomes garden-back: ASCII characters other than
 // letters and digits are replaced with a hyphen.
-function tabName(text) {
+function navName(text) {
     return String(text || "").toLowerCase().replace(/[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g, "-").replace(/^-|-$/g, "");
 }
-function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
+function navNames(list) { return String(list || "").split(",").map(navName).filter(Boolean); }
 
-// Tabs that are not dashboard pages (apps), in their default order. The key is the page type, and also the tab name.
-// setting shows or hides the tab: new apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
-// To add an app, add a row here. In main.qml, add when it is available (allPages), and its page (sourceComponent).
-// In ha-kiosk-mqtt.py, add its title (OWN_TABS) and its switch.
-var OWN_TABS = {
+// The apps, in their default order. The key is the page type, and also the name.
+// setting shows or hides the app: new apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
+// To add an app, add a row here. In main.qml, add when it is available (allPages), and its component (sourceComponent).
+// In ha-kiosk-mqtt.py, add its title (APPS) and its switch.
+var APPS = {
     security: { title: "Security", icon: "shield-home", setting: "SECURITY_TAB" },
     capture: { title: "Capture", icon: "microphone", setting: "CAPTURE_APP" }
 };
 
-// The pages of the apps that this panel has. available: { security: true, capture: false }
-function appPages(available) {
-    return Object.keys(OWN_TABS).filter(function (type) { return available[type]; }).map(function (type) {
-        return { type: type, title: OWN_TABS[type].title, icon: OWN_TABS[type].icon };
+// The nav items of the apps that this panel has. available: { security: true, capture: false }
+function appNavItems(available) {
+    return Object.keys(APPS).filter(function (type) { return available[type]; }).map(function (type) {
+        return { type: type, title: APPS[type].title, icon: APPS[type].icon };
     });
 }
 
 // The setting that shows or hides a dashboard page: living-room has LIVING_ROOM_PAGE. Setting names can only have A to Z,
 // digits, and underscores, and must start with a letter. Other characters are replaced with their Unicode number,
 // so küche has K_UFC_CHE_PAGE, and a name that starts with a digit gets N_ in front.
-function pageSetting(tab) {
+function pageSetting(name) {
     // The first part of the pattern keeps an emoji as one character. Array.from would split it in two in the panel's Qt.
-    var name = tab.replace(/[\ud800-\udbff][\udc00-\udfff]|[^a-z0-9-]/g, function (c) {
+    var key = name.replace(/[\ud800-\udbff][\udc00-\udfff]|[^a-z0-9-]/g, function (c) {
         return "_u" + c.codePointAt(0).toString(16) + "_";
     }).toUpperCase().replace(/[-_]+/g, "_").replace(/^_|_$/g, "");
-    return (/^[0-9]/.test(name) ? "N_" : "") + name + "_PAGE";
+    return (/^[0-9]/.test(key) ? "N_" : "") + key + "_PAGE";
 }
 
-// Sets page.tab (the tab name, from the view's URL, or from its title if it has no URL) and page.setting (the setting
+// Sets item.name (from the view's URL, or from its title if it has no URL) and item.setting (the setting
 // that shows or hides it). The MQTT service reads both from the layout file that main.qml saves. Both are unique: a
-// second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS. Only the settings are
+// second page named lights becomes lights-2. Dashboard pages can't use the names in APPS. Only the settings are
 // compared, because pages with the same name would also have the same setting.
-function nameTabs(pages) {
-    var taken = Object.keys(OWN_TABS).map(pageSetting);
-    pages.forEach(function (page) {
-        if (OWN_TABS[page.type]) { page.tab = page.type; page.setting = OWN_TABS[page.type].setting; return; }
-        var name = tabName(page.path) || tabName(page.title) || "page", free = name;
+function nameNavItems(items) {
+    var taken = Object.keys(APPS).map(pageSetting);
+    items.forEach(function (item) {
+        if (APPS[item.type]) { item.name = item.type; item.setting = APPS[item.type].setting; return; }
+        var name = navName(item.path) || navName(item.title) || "page", free = name;
         for (var n = 2; taken.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
-        page.tab = free;
-        page.setting = pageSetting(free);
-        taken.push(page.setting);
+        item.name = free;
+        item.setting = pageSetting(free);
+        taken.push(item.setting);
     });
 }
 
-// Returns the tabs to show, in order. settings: { off, order } = the settings that are off (page.setting), and the tab
-// names in the wanted order. Tabs that are not in the order are placed last.
-function tabsOf(pages, settings) {
-    nameTabs(pages);
-    function place(page) { return settings.order.indexOf(page.tab); }
-    var shown = pages.filter(function (page) { return settings.off.indexOf(page.setting) < 0; });
-    return shown.filter(function (page) { return place(page) >= 0; })
+// Returns the nav items to show, in order. settings: { off, order } = the settings that are off (item.setting), and the
+// names in the wanted order. Nav items that are not in the order are placed last.
+function navItems(items, settings) {
+    nameNavItems(items);
+    function place(item) { return settings.order.indexOf(item.name); }
+    var shown = items.filter(function (item) { return settings.off.indexOf(item.setting) < 0; });
+    return shown.filter(function (item) { return place(item) >= 0; })
         .sort(function (a, b) { return place(a) - place(b); })          // names are unique, so no two are equal
-        .concat(shown.filter(function (page) { return place(page) < 0; }));
+        .concat(shown.filter(function (item) { return place(item) < 0; }));
 }
 
 // Lovelace config -> { weather, insideTemp, pages: [...] }. nameOf(entity) gives HA friendly names.
@@ -234,6 +234,6 @@ function convert(config, nameOf) {
         });
         layout.pages.push(page);
     });
-    nameTabs(layout.pages);
+    nameNavItems(layout.pages);
     return layout;
 }

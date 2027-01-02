@@ -103,7 +103,7 @@ def log(msg):
 UPLOAD = ENV.get("CAPTURE_UPLOAD", "0") == "1"
 UPLOAD_DIR = ENV.get("CAPTURE_UPLOAD_DIR", "").strip("/")
 
-TAB_HIDDEN = common.switched_off(ENV.get("CAPTURE_APP"))      # the screen can't show that it is recording
+APP_HIDDEN = common.switched_off(ENV.get("CAPTURE_APP"))      # the screen can't show that it is recording
 
 
 def upload_to_ha(path, kind, ext, clip_id):
@@ -349,7 +349,7 @@ class Recorder:
                 return False, "camera locked"
             return False, ("video capture is off (CAPTURE_VIDEO=0)" if CAM_SUPPORTED
                            else "the camera is not supported on this panel yet")
-        if TAB_HIDDEN:
+        if APP_HIDDEN:
             return False, "the Capture app is off (CAPTURE_APP=0)"
         with self.lock:
             if self.previewing or self.state in ("recording", "processing"):

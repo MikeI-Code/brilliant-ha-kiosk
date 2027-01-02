@@ -226,7 +226,7 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
 #            nearest the number that is set; "stock_art": where it is not set, what the setting's
-#            old name STOCK_ART says (OLD_STOCK_ART); "tab": a select with tab names as options
+#            old name STOCK_ART says (OLD_STOCK_ART); "nav": a select with the names of nav items as options
 #   names    what Home Assistant calls the options of a select, one for each, where the words of the
 #            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
@@ -261,22 +261,22 @@ SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch
 # places in each. SaverForeground.qml reads them.
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
-# Name and title of the tabs that are not dashboard pages (OWN_TABS in LovelaceLayout.js).
-OWN_TABS = {"security": "Security", "capture": "Capture"}
-FIRST_TAB = "first_tab"                 # the "Nav start" option for an empty NAV_START. tab_name never returns it: it has a _
+# Name and title of each app (APPS in LovelaceLayout.js).
+APPS = {"security": "Security", "capture": "Capture"}
+FIRST_NAV_ITEM = "first_nav_item"       # the "Nav start" option for an empty NAV_START. nav_name never returns it: it has a _
 PAGES = common.LAYOUT_CACHE
 PAGE_SETTING = re.compile(r"[A-Z][A-Z0-9_]*_PAGE")      # made by pageSetting in LovelaceLayout.js
 PAGE_KEY = re.compile(r".+_page")       # the entity keys of the page switches
 
 
-def tab_name(text):
-    """The name of a tab in NAV_ORDER and NAV_START. Same as tabName in LovelaceLayout.js."""
+def nav_name(text):
+    """The name of a page or app in NAV_ORDER and NAV_START. Same as navName in LovelaceLayout.js."""
     return re.sub(r"[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+", "-", str(text or "").lower()).strip("-")
 
 
 def _page(title, setting):
     """The switch for one dashboard page. ``setting`` is its name in kiosk.env, such as GARDEN_PAGE."""
-    return _switch(setting.lower(), setting, f"{title} page", "mdi:tab", (), default="1", reader="unless_off",
+    return _switch(setting.lower(), setting, f"{title} page", "mdi:view-dashboard-outline", (), default="1", reader="unless_off",
                    says=f"Shows the dashboard page {title} on the panel.")
 
 
@@ -377,25 +377,25 @@ SETTINGS = (
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
             says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when a name does not fit.")),
-    # Show or hide a tab. No service restart is needed: the UI reads these again when a settings file
-    # changes (readTabs in main.qml). KioskMqtt.offered adds a switch for each dashboard page.
-    # This only shows or hides the tab. SECURITY_ACCESS controls what the panel is allowed to do, and can
+    # Show or hide a page or app. No service restart is needed: the UI reads these again when a settings file
+    # changes (readNav in main.qml). KioskMqtt.offered adds a switch for each dashboard page.
+    # This only shows or hides it. SECURITY_ACCESS controls what the panel is allowed to do, and can
     # only be set in kiosk.env.
-    _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
+    _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:shield-home", (), default="1", reader="unless_off",
             says=("Shows the Security tab on the panel, if an alarm, locks, or doorbells are connected to Brilliant. "
                   "When off, the security status on Home and the doorbell pop-up still work.")),
     # The capture service also reads this, and refuses all recordings when the app is hidden.
-    _switch("capture_app", "CAPTURE_APP", "Capture app", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
+    _switch("capture_app", "CAPTURE_APP", "Capture app", "mdi:microphone", (CAPTURE_UNIT,), default="1", reader="unless_off",
             says=("Shows the Capture app on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
-    # tabsOf in LovelaceLayout.js ignores names that don't match a tab.
-    _text("nav_order", "NAV_ORDER", "Nav order", "mdi:tab",
-          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
+    # navItems in LovelaceLayout.js ignores names that don't match a page or app.
+    _text("nav_order", "NAV_ORDER", "Nav order", "mdi:sort",
+          r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_nav_names", (),
           says=("The order of pages and apps on this panel: names with commas between them, such as home, music, "
                 "security. Those not listed are shown last. Empty = the dashboard's order.")),
     # KioskMqtt.offered adds the dashboard pages to these options.
-    _select("nav_start", "NAV_START", "Nav start", "mdi:tab-search",
-            (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
+    _select("nav_start", "NAV_START", "Nav start", "mdi:home-import-outline",
+            (FIRST_NAV_ITEM, *APPS), FIRST_NAV_ITEM, (), reader="nav", names=("First nav item", *APPS.values()),
             says=("The page or app that opens when the panel wakes, and after two minutes without a touch. If it "
                   "is hidden or deleted, the first one opens.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
@@ -712,8 +712,8 @@ def setting_state(s, cfg, base=None):
             return min(s.options, key=lambda option: abs(float(option) - number))
         if s.reader == "stock_art" and not raw:
             raw = OLD_STOCK_ART.get(cfg.get("STOCK_ART"))
-        if s.reader == "tab":           # as readTabs in main.qml. If no tab has this name, the first tab opens
-            raw = tab_name(raw)
+        if s.reader == "nav":           # as readNav in main.qml. If this name does not exist, the first nav item opens
+            raw = nav_name(raw)
         return raw if raw in s.options else s.default
     if s.kind == "text":
         value = s.default if raw is None else raw
@@ -734,7 +734,7 @@ def setting_value(s, payload, cfg):
     if s.kind == "number":
         return str(max(s.low, min(s.high, int(float(payload)))))
     if s.kind == "select":
-        if s.reader == "tab" and payload == FIRST_TAB:
+        if s.reader == "nav" and payload == FIRST_NAV_ITEM:
             return ""
         return payload if payload in s.options else None
     if s.kind == "text":
@@ -1157,10 +1157,10 @@ class KioskMqtt:
                    for key, s in SETTING_BY_KEY.items() if key not in without}
         pages = self.pages or {}
         titles = {name: title for name, (title, _setting) in pages.items()}
-        tabs = {FIRST_TAB: offered["nav_start"].names[0]}
-        for name, title in {**titles, **OWN_TABS}.items():
-            tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # for example, a page with the title Security
-        offered["nav_start"] = offered["nav_start"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
+        choices = {FIRST_NAV_ITEM: offered["nav_start"].names[0]}
+        for name, title in {**titles, **APPS}.items():
+            choices[name] = title if title not in choices.values() else f"{title} ({name})"   # for example, a page with the title Security
+        offered["nav_start"] = offered["nav_start"]._replace(options=tuple(choices), names=tuple(choices.values()))
         offered.update({s.key: s for s in [_page(*page) for page in pages.values()]})
         return offered
 
@@ -1179,7 +1179,7 @@ class KioskMqtt:
                 if seen == self.pages_seen:
                     return False
                 with open(PAGES, encoding="utf-8") as f:
-                    pages = {page["tab"]: (" ".join(page["title"].split()), page["setting"])
+                    pages = {page["name"]: (" ".join(page["title"].split()), page["setting"])
                              for page in json.load(f)["pages"]}
                 if not all(PAGE_SETTING.fullmatch(setting) for _title, setting in pages.values()):
                     return False
@@ -1192,9 +1192,9 @@ class KioskMqtt:
         """Publish a switch for each page and the options of Nav start. Remove the switches of deleted pages."""
         offered = self.offered
         for s in offered.values():
-            if s.reader == "tab" or PAGE_KEY.fullmatch(s.key):
+            if s.reader == "nav" or PAGE_KEY.fullmatch(s.key):
                 self._cfg(s.kind, s.key, setting_config(s, self.base))
-                self.last.pop(s.key, None)      # send the state again: the title of the selected tab may have changed
+                self.last.pop(s.key, None)      # send the state again: the title of the selected nav item may have changed
         self._withdraw_recorded("switch", PAGE_KEY, offered)
         self.said = None
         self.resend_at = time.time() + RESEND_SECS

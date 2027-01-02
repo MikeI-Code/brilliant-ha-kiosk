@@ -18,63 +18,66 @@ Window {
     property string displayState: "awake"
 
     // Opt-in Capture screen (KIOSK_CAPTURE=1, ha-kiosk-capture on 127.0.0.1:10721). Added as a
-    // synthetic tab; win.layout.pages itself is left untouched for other code.
+    // synthetic nav item; win.layout.pages itself is left untouched for other code.
     property bool captureEnabled: false
     readonly property string captureApi: "http://127.0.0.1:10721"
     // Security tab: appears by itself when Brilliant reports Ring/Schlage devices (SECURITY_TAB=0 hides it).
     // Latched once shown so the tab bar doesn't rebuild if a poll misses.
     property bool securityEnabled: false
-    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && !win.securityEnabled) win.changeTabs(function () { win.securityEnabled = true; }); } }
-    readonly property int securityIndex: tabAt("security")
-    readonly property var allPages: LovelaceLayout.tabsOf((layout.pages || [])
-        .concat(LovelaceLayout.appPages({ security: securityEnabled, capture: captureEnabled })), tabSettings)
-    readonly property int captureIndex: tabAt("capture")
-    function tabAt(name) {
-        return (allPages || []).findIndex(function (p) { return p.tab === name; });
+    Connections { target: Panel; function onHasSecurityChanged() { if (Panel.hasSecurity && !win.securityEnabled) win.changeNavItems(function () { win.securityEnabled = true; }); } }
+    readonly property int securityIndex: navIndex("security")
+    readonly property var allPages: LovelaceLayout.navItems((layout.pages || [])
+        .concat(LovelaceLayout.appNavItems({ security: securityEnabled, capture: captureEnabled })), navSettings)
+    readonly property int captureIndex: navIndex("capture")
+    function navIndex(name) {
+        return (allPages || []).findIndex(function (p) { return p.name === name; });
     }
 
-    // The start tab: NAV_START, or the first tab if that is empty or not shown.
-    // This is not part of tabSettings, because changing tabSettings creates all pages again.
-    property string startTab: ""
-    readonly property int startIndex: Math.max(0, tabAt(startTab))
-    // Opens the start tab. Does nothing while a camera is open, so that the previous tab is still there when
+    // A nav item is an entry in the tab bar. Its destination is what it opens: a dashboard page or an app.
+    // allPages has one object for both.
+
+    // The start destination: NAV_START, or the first nav item if that is empty or not shown.
+    // This is not part of navSettings, because changing navSettings creates all destinations again.
+    property string startDestination: ""
+    readonly property int startIndex: Math.max(0, navIndex(startDestination))
+    // Opens the start destination. Does nothing while a camera is open, so that the previous one is still there when
     // the user closes the camera.
-    function openStartTab() {
+    function openStartDestination() {
         if (Panel.cameraOpen) return;
         current = startIndex;
         Panel.goHome();
     }
-    function openStartTabIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartTab(); }
+    function openStartDestinationIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartDestination(); }
 
-    // The tab settings: NAV_ORDER, and the settings that hide a tab (0 = hidden): <NAME>_PAGE for a dashboard
-    // page, <NAME>_APP for an app, and SECURITY_TAB. The page of a hidden tab is not created. readSettings below
+    // The navigation settings: NAV_ORDER, and the settings that hide a nav item (0 = hidden): <NAME>_PAGE for a dashboard
+    // page, <NAME>_APP for an app, and SECURITY_TAB. The destination of a hidden nav item is not created. readSettings below
     // reads them again when a settings file changes, so no restart is needed.
-    property var tabSettings: ({ off: [], order: [] })
+    property var navSettings: ({ off: [], order: [] })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
-    function readTabs(set) {             // set: the result of Ha.settings()
+    function readNav(set) {              // set: the result of Ha.settings()
         var wanted = {
             off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(set.off),
-            order: LovelaceLayout.tabNames(set.get("NAV_ORDER"))
+            order: LovelaceLayout.navNames(set.get("NAV_ORDER"))
         };
-        if (JSON.stringify(wanted) !== JSON.stringify(tabSettings)) changeTabs(function () { tabSettings = wanted; });
-        var start = LovelaceLayout.tabName(set.get("NAV_START")), onStartTab = current === startIndex;
-        if (start !== startTab) {
-            startTab = start;
-            if (onStartTab) current = startIndex;    // switch to the new start tab
+        if (JSON.stringify(wanted) !== JSON.stringify(navSettings)) changeNavItems(function () { navSettings = wanted; });
+        var start = LovelaceLayout.navName(set.get("NAV_START")), atStart = current === startIndex;
+        if (start !== startDestination) {
+            startDestination = start;
+            if (atStart) current = startIndex;    // switch to the new start destination
         }
     }
-    // Runs change(), which changes the list of tabs, and keeps the current tab open even if its position changes.
-    // If the current tab was removed, or was the start tab, the start tab opens. Tabs are compared by name,
-    // because reading the dashboard again creates new page objects.
-    function changeTabs(change) {
-        var open = current === startIndex ? "" : allPages[current].tab;
-        change();                        // creates allPages again, which resets the page list to the first page
-        var at = tabAt(open);
+    // Runs change(), which changes the nav items, and keeps the current destination open even if its position changes.
+    // If it was removed, or was the start destination, the start destination opens. They are compared by name,
+    // because reading the dashboard again creates new objects.
+    function changeNavItems(change) {
+        var open = current === startIndex ? "" : allPages[current].name;
+        change();                        // creates allPages again, which resets the list to the first one
+        var at = navIndex(open);
         current = at >= 0 ? at : startIndex;
     }
-    // Opens a tab by name, or by its number among the tabs that are shown. If it does not exist, opens the first tab.
-    function openTab(which) {
-        var at = /^\s*\d+\s*$/.test(which) ? parseInt(which) : tabAt(LovelaceLayout.tabName(which));
+    // Opens a destination by name, or by the number of its nav item. If it does not exist, opens the first one.
+    function openDestination(which) {
+        var at = /^\s*\d+\s*$/.test(which) ? parseInt(which) : navIndex(LovelaceLayout.navName(which));
         current = allPages[at] ? at : 0;
     }
     Connections { target: Panel; function onShowSecurity() { if (win.securityIndex >= 0) win.current = win.securityIndex; } }
@@ -98,7 +101,7 @@ Window {
             win.captureStatus(function (s) {
                 if (!s) return;
                 captureProbe.stop();
-                if (s.enabled) { win.changeTabs(function () { win.captureEnabled = true; }); console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
+                if (s.enabled) { win.changeNavItems(function () { win.captureEnabled = true; }); console.log("native: capture enabled" + (s.video ? " (video)" : "")); }
             });
         }
     }
@@ -125,7 +128,7 @@ Window {
         if (!l.pages || l.pages.length === 0) return false;
         Ha.want(txt);                    // before what shows them is made
         layoutJson = txt;
-        changeTabs(function () { layout = l; });
+        changeNavItems(function () { layout = l; });
         console.log("native: layout from " + from + ", " + l.pages.length + " pages");
         return true;
     }
@@ -287,13 +290,13 @@ Window {
     }
     // TAB_LABELS: auto (names hidden, icons only, at TEXT_SCALE 1.25 and up or when a name does not fit), on, off.
     property string tabLabelsMode: "auto"
-    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)
-    FontMetrics { id: tabFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
-    readonly property real tabWidth: tabs.width / Math.max(1, allPages.length)
-    readonly property real tabNameWidth: tabWidth - 4 * Theme.u
-    readonly property bool tabNamesFit: {
-        var font = tabFont.font;         // evaluate this again when the font changes
-        return allPages.every(function (p) { return tabFont.advanceWidth(p.title) <= tabNameWidth; });
+    readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && navNamesFit)
+    FontMetrics { id: navFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
+    readonly property real navItemWidth: tabs.width / Math.max(1, allPages.length)
+    readonly property real navNameWidth: navItemWidth - 4 * Theme.u
+    readonly property bool navNamesFit: {
+        var font = navFont.font;         // evaluate this again when the font changes
+        return allPages.every(function (p) { return navFont.advanceWidth(p.title) <= navNameWidth; });
     }
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
     // Re-read so a change from HA applies without restarting the UI.
@@ -310,7 +313,7 @@ Window {
     }
     function readSettings() {
         var over = Ha.readFile("/var/lib/ha-kiosk/overrides.env"), env = Ha.readFile("/etc/ha-kiosk/kiosk.env");
-        win.readTabs(Ha.settings(over, env));
+        win.readNav(Ha.settings(over, env));
         function setting(re) { return re.exec(over) || re.exec(env); }
         var m = setting(/^\s*TEXT_SCALE\s*=\s*"?([0-9.]+)/m), v = 1;
         if (m && !isNaN(parseFloat(m[1]))) v = Math.max(0.8, Math.min(1.6, parseFloat(m[1])));
@@ -413,14 +416,14 @@ Window {
             Repeater {
                 model: win.allPages
                 Item {
-                    width: win.tabWidth; height: tabs.height
+                    width: win.navItemWidth; height: tabs.height
                     readonly property bool sel: index === win.current
                     Column {
                         anchors.centerIn: parent; spacing: 2 * Theme.u
                         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 26; name: modelData.icon
                                color: parent.parent.sel ? Theme.amber : Theme.textDim }
                         Label { anchors.horizontalCenter: parent.horizontalCenter; size: 11; text: modelData.title; visible: win.tabLabels
-                                width: Math.min(implicitWidth, win.tabNameWidth)
+                                width: Math.min(implicitWidth, win.navNameWidth)
                                 color: parent.parent.sel ? Theme.amber : Theme.textDim }
                     }
                     MouseArea { anchors.fill: parent; onClicked: win.tapTab(index) }
@@ -440,11 +443,11 @@ Window {
             if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
             win.displayState = s;
         }
-        // Remote tab switch for testing/automation: echo N (or a tab name) > /run/ha-kiosk-display/page (only acted on
+        // Remote navigation for testing/automation: echo N (or a name) > /run/ha-kiosk-display/page (only acted on
         // when it changes, so it can't keep pulling a swipe back).
         if (!page) return;
         var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
-        if (p !== lastPage) { lastPage = p; if (p !== "") win.openTab(p); }
+        if (p !== lastPage) { lastPage = p; if (p !== "") win.openDestination(p); }
     }
     // A touch on a dark screen wakes it. In case the notification of the new state is missed, the
     // state is also polled for the next three seconds (wakeLook), so the UI never stays blocked behind
@@ -583,7 +586,7 @@ Window {
     }
 
     // Doorbell / camera pop-up: above everything, including the screensaver and the touch shield.
-    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.openStartTabIfAsleep() }
+    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.openStartDestinationIfAsleep() }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
     // The PIN for unlocking, over the camera pop-up too.
@@ -610,7 +613,7 @@ Window {
     onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
-        openStartTabIfAsleep();          // so that the start tab is open when the panel wakes
+        openStartDestinationIfAsleep();  // so that the start destination is open when the panel wakes
         if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
         _prevDisplay = displayState;
     }
@@ -629,8 +632,8 @@ Window {
             function onGoHome() { weatherPage.active = false; } }
     }
 
-    // Idle: after 2 minutes without a touch, go back to the start tab and scroll pages to the top.
+    // Idle: after 2 minutes without a touch, go back to the start destination and scroll pages to the top.
     // The 2 minutes start again when a camera is closed.
-    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.openStartTab() }
+    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.openStartDestination() }
     Connections { target: Panel; function onCameraOpenChanged() { if (!Panel.cameraOpen) idleHome.restart(); } }
 }

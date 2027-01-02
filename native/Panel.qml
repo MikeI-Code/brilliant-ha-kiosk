@@ -185,7 +185,7 @@ Item {
         if (action === "load.toggle") toggle();
         else if (action === "load.on") setLoad({ on: true });
         else if (action === "load.off") setLoad({ on: false });
-        else if (action.indexOf("page:") === 0) win.openTab(action.substr(5));
+        else if (action.indexOf("page:") === 0) win.openDestination(action.substr(5));
         else {
             var m = /^([a-z_]+)\.([a-z_]+)(?::(.+))?$/.exec(action);
             if (!m) { console.log("gesture: bad action " + action); return false; }
