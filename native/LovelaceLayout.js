@@ -138,10 +138,10 @@ var OWN_TABS = { security: "SECURITY_TAB", capture: "CAPTURE_APP" };
 // digits, and underscores, and must start with a letter. Other characters are replaced with their Unicode number,
 // so küche has K_UFC_CHE_PAGE, and a name that starts with a digit gets N_ in front.
 function pageSetting(tab) {
-    var name = Array.from(tab).map(function (c) {
-        if (/[a-z0-9]/.test(c)) return c.toUpperCase();
-        return c === "-" ? "_" : "_U" + c.codePointAt(0).toString(16).toUpperCase() + "_";
-    }).join("").replace(/_+/g, "_").replace(/^_/, "").replace(/_$/, "");
+    // The first part of the pattern keeps an emoji as one character. Array.from would split it in two in the panel's Qt.
+    var name = tab.replace(/[\ud800-\udbff][\udc00-\udfff]|[^a-z0-9-]/g, function (c) {
+        return "_u" + c.codePointAt(0).toString(16) + "_";
+    }).toUpperCase().replace(/[-_]+/g, "_").replace(/^_|_$/g, "");
     return (/^[0-9]/.test(name) ? "N_" : "") + name + "_PAGE";
 }
 
