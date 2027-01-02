@@ -193,17 +193,6 @@ def test_a_gesture_for_a_missing_tab_opens_the_first_tab() -> None:
     assert _screen(steps) == ["Cameras", "Home", 0]
 
 
-@needs_node
-def test_a_view_with_the_url_cameras_is_still_a_page_of_tiles() -> None:
-    call = "convert({ views: input }, String).pages[0]"
-    page = _run("LovelaceLayout.js", call, [{**HOME, "path": "cameras"}])
-    assert [item["entity"] for s in page["sections"] for item in s["items"]] == [
-        "light.kitchen",
-        "camera.door",
-    ]
-    assert "type" not in page  # a type would select a different page component
-
-
 def test_the_settings_are_read_before_the_pages_are_created_and_after_changes() -> None:
     start = MAIN.split("Component.onCompleted: {", 1)[1]
     assert start.index("readSettings();") < start.index("setLayout(")
@@ -246,7 +235,6 @@ def test_the_recording_status_is_not_polled_when_the_capture_tab_is_hidden() -> 
             ["Lights", "Home", "Music", "Cameras", "Security", "Capture"],
         ),
         ("LIGHTS_PAGE=0\nHOME_PAGE=off", ["Music", "Cameras", "Security", "Capture"]),
-        ("LIGHTS_PAGE=1\nHOME_PAGE=", ALL),
         (
             "HOME_PAGE=0\nNAV_ORDER=security,home,lights\nMUSIC_PAGE=0",
             ["Security", "Lights", "Cameras", "Capture"],

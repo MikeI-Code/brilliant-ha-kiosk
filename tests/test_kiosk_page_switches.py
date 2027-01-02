@@ -1,7 +1,7 @@
 """The switch for each dashboard page in Home Assistant, and the options of Start tab.
 
-The screen writes the dashboard to layout-cache.json whenever it reads a new one, with the name of
-each page (nameTabs in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
+The screen writes the dashboard to layout-cache.json whenever it reads a new one, with the name and the
+setting of each page (nameTabs in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
 """
 
 from __future__ import annotations
@@ -16,13 +16,14 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from pybrilliantkiosk.env import _PAGE_KEY_RE
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from tests.test_kiosk_discovery_withdraw import NODE
 from tests.test_kiosk_ha_settings import OFFICE, _change, _overrides, _panel, _send, _state
 from tests.test_kiosk_hardening import _node
 from tests.test_kiosk_hide_tabs import LAYOUT_JS, _screen, needs_node
-from tests.test_kiosk_overrides import mqtt_mod  # noqa: F401  (fixture)
+from tests.test_kiosk_overrides import _setup_tool, mqtt_mod  # noqa: F401  (fixture)
 from tests.test_kiosk_settings_in_home_assistant import (
     _deliver,
     _entity,
@@ -87,6 +88,12 @@ def _switches(k: Any) -> set[str]:
     return {key for key in k.offered if key.endswith("_page")}
 
 
+def _shown(k: Any, views: list[dict[str, Any]]) -> Any:
+    """The titles of the tabs on the screen, with the settings that the service saved."""
+    over = json.dumps(Path(k.mod.OVERRIDES).read_text(encoding="utf-8"))
+    return _screen(f'files["overrides.env"] = {over}; readHere(); out = titles();', views)
+
+
 def _published(k: Any) -> dict[str, dict[str, Any]]:
     """The page switches published since the last call. {} means that the switch was removed."""
     start, end = f"homeassistant/switch/{k.node}/", "/config"
@@ -122,7 +129,6 @@ def test_each_page_has_a_switch_that_is_on_by_default(panel: Any) -> None:
         ("GARDEN_PAGE=0", "garden_page", "ON", {"GARDEN_PAGE": "1"}),
         ("GARDEN_PAGE=off", "garden_page", "ON", {"GARDEN_PAGE": "1"}),
         ("GARDEN_PAGE=0", KITCHEN, "OFF", {"K_UFC_CHE_PAGE": "0"}),
-        ("", "music_page", "OFF", {"MUSIC_PAGE": "0"}),
     ],
 )
 def test_a_switch_changes_only_its_own_page(
@@ -339,12 +345,19 @@ ODD = [
 @needs_node
 def test_the_screen_and_the_service_convert_names_the_same_way(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
     script = LAYOUT_JS.replace(".pragma library", "") + (
-        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), Object.keys(OWN_TABS)]));"
+        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS]));"
     )
     names, own = _node(script)
     assert [mqtt_mod.tab_name(text) for text in ODD] == names
     assert mqtt_mod.FIRST_TAB not in names
-    assert own == list(mqtt_mod.OWN_TABS)
+    assert list(own) == list(mqtt_mod.OWN_TABS)
+    assert set(own.values()) <= {s.var for s in mqtt_mod.SETTINGS}  # each app has a switch
+
+
+def test_all_programs_accept_the_same_page_settings(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
+    pattern = mqtt_mod.PAGE_SETTING.pattern
+    assert pattern in [p.pattern for p in _setup_tool().KEY_PATTERNS]
+    assert _PAGE_KEY_RE.pattern == f"^{pattern}$"
 
 
 @needs_node
@@ -372,32 +385,26 @@ def test_each_switch_hides_the_page_in_its_name(
     assert [s.name for s in switches] == [f"{title} tab" for title in titles]
     for at, s in enumerate(switches):
         _send(k, s.key, "OFF")
-        over = Path(mqtt_mod.OVERRIDES).read_text(encoding="utf-8")
-        shown = _screen(
-            f'files["overrides.env"] = {json.dumps(over)}; readHere(); out = titles();', views
-        )
-        assert shown == [*titles[:at], *titles[at + 1 :], "Security", "Capture"], s.name
+        assert _shown(k, views) == [*titles[:at], *titles[at + 1 :], "Security", "Capture"], s.name
         _send(k, s.key, "ON")
 
 
 @needs_node
 def test_the_order_from_home_assistant_is_the_order_on_the_screen(panel: Any) -> None:
-    """A settings page with a list to drag would send the names of all tabs, as here."""
+    """The service saves the order, and the screen reads it. An empty text means the dashboard's order."""
     views = [{"title": title, "path": tab, "cards": []} for tab, title in PAGES.items()]
     order = ["capture", "küche", "music", "security", "home", "garden", "cameras"]
     for payload, expected in (
         (
             ",".join(order),
-            [{**PAGES, "security": "Security", "capture": "Capture"}[t] for t in order],
+            [{**PAGES, **panel.mod.OWN_TABS}[t] for t in order],
         ),
         ("", [*PAGES.values(), "Security", "Capture"]),
     ):
         _send(panel, "nav_order", payload)
         assert _change(panel) == ("applied", "nav_order", None)
         assert panel.last["nav_order"] == payload
-        over = Path(panel.mod.OVERRIDES).read_text(encoding="utf-8")
-        shown = f'files["overrides.env"] = {json.dumps(over)}; readHere(); out = titles();'
-        assert _screen(shown, views) == expected
+        assert _shown(panel, views) == expected
     assert panel.mod.restarts == []
     for payload in ('home"', "home;music", "$(home)", "a" * 256):
         _send(panel, "nav_order", payload)

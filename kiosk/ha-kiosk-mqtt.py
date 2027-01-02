@@ -378,7 +378,7 @@ SETTINGS = (
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
             says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when a name does not fit.")),
     # Show or hide a tab. No service restart is needed: the UI reads these again when a settings file
-    # changes (readTabs in main.qml). The dashboard pages have switches too (_page).
+    # changes (readTabs in main.qml). KioskMqtt.offered adds a switch for each dashboard page.
     # This only shows or hides the tab. SECURITY_ACCESS controls what the panel is allowed to do, and can
     # only be set in kiosk.env.
     _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
@@ -388,12 +388,12 @@ SETTINGS = (
     _switch("capture_app", "CAPTURE_APP", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
             says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
-    # A settings page can save the order here. tabsOf in LovelaceLayout.js ignores names that don't match a tab.
+    # tabsOf in LovelaceLayout.js ignores names that don't match a tab.
     _text("nav_order", "NAV_ORDER", "Tab order", "mdi:tab",
           r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
           says=("The tab order on this panel: tab names with commas between them, such as home, music, security. "
                 "Tabs that are not listed are shown last. Empty = the dashboard's order.")),
-    # KioskMqtt.offered adds the dashboard pages to these options, and adds a switch for each page.
+    # KioskMqtt.offered adds the dashboard pages to these options.
     _select("nav_start", "NAV_START", "Start tab", "mdi:tab-search",
             (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
             says=("The tab that opens when the panel wakes, and after two minutes without a touch. If that tab "
@@ -1156,11 +1156,12 @@ class KioskMqtt:
         offered = {key: s._replace(default=I350_RATE) if key in faster else s
                    for key, s in SETTING_BY_KEY.items() if key not in without}
         pages = self.pages or {}
+        titles = {name: title for name, (title, _setting) in pages.items()}
         tabs = {FIRST_TAB: offered["nav_start"].names[0]}
-        for name, title in {**{name: title for name, (title, _setting) in pages.items()}, **OWN_TABS}.items():
+        for name, title in {**titles, **OWN_TABS}.items():
             tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # for example, a page with the title Security
         offered["nav_start"] = offered["nav_start"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
-        offered.update({setting.lower(): _page(title, setting) for title, setting in pages.values()})
+        offered.update({s.key: s for s in [_page(*page) for page in pages.values()]})
         return offered
 
     def _look_for_pages(self, base):

@@ -389,6 +389,9 @@ def test_the_table_is_complete_and_names_each_entity_once() -> None:
             assert re.fullmatch(s.pattern, s.default)
             assert s.refusal
         assert re.fullmatch(r"[a-z][a-z0-9_]*", s.key)
+        assert not s.key.endswith(
+            "_page"
+        )  # only the switches of dashboard pages end like this (PAGE_KEY)
         if s.kind == "number":
             assert s.low < s.high
             assert s.low <= int(s.default) <= s.high

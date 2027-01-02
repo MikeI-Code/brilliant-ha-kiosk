@@ -147,17 +147,17 @@ function pageSetting(tab) {
 
 // Sets page.tab (the tab name, from the view's URL, or from its title if it has no URL) and page.setting (the setting
 // that shows or hides it). The MQTT service reads both from the layout file that main.qml saves. Both are unique: a
-// second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS.
+// second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS. Only the settings are
+// compared, because pages with the same name would also have the same setting.
 function nameTabs(pages) {
-    var names = Object.keys(OWN_TABS), settings = [];
+    var taken = Object.keys(OWN_TABS).map(pageSetting);
     pages.forEach(function (page) {
         if (OWN_TABS[page.type]) { page.tab = page.type; page.setting = OWN_TABS[page.type]; return; }
         var name = tabName(page.path) || tabName(page.title) || "page", free = name;
-        for (var n = 2; names.indexOf(free) >= 0 || settings.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
+        for (var n = 2; taken.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
         page.tab = free;
         page.setting = pageSetting(free);
-        names.push(free);
-        settings.push(page.setting);
+        taken.push(page.setting);
     });
 }
 

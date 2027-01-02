@@ -56,8 +56,7 @@ Window {
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
     function readTabs(set) {             // set: the result of Ha.settings()
         var wanted = {
-            off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(function (key) {
-                return /^(0|off|false|no)\b/i.test(set.get(key)); }),
+            off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(set.off),
             order: LovelaceLayout.tabNames(set.get("NAV_ORDER"))
         };
         if (JSON.stringify(wanted) !== JSON.stringify(tabSettings)) changeTabs(function () { tabSettings = wanted; });

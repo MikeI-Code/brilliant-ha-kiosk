@@ -8,6 +8,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests.test_kiosk_overrides import _setup_tool
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -39,19 +41,10 @@ def _qml_file_keys() -> set[str]:
     return keys
 
 
-def _allowed(key: str, keys: set[str]) -> bool:
-    """KEYS, or one of ha-kiosk-setup's KEY_PATTERNS (gestures, touch sliders, and dashboard pages)."""
-    return (
-        key in keys
-        or re.fullmatch(r"GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))", key) is not None
-        or re.fullmatch(r"SLIDER_(TARGET|GANG|FEED)_[1-9]", key) is not None
-        or re.fullmatch(r"[A-Z][A-Z0-9_]*_PAGE", key) is not None
-    )
-
-
 def test_documented_settings_are_allowed() -> None:
-    keys = _setup_keys()
-    assert {k for k in _documented_keys() if not _allowed(k, keys)} == set()
+    tool = _setup_tool()
+    unknown = _documented_keys() - tool.KEYS
+    assert {k for k in unknown if not any(p.fullmatch(k) for p in tool.KEY_PATTERNS)} == set()
 
 
 def test_settings_read_by_the_ui_are_allowed() -> None:
