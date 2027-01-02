@@ -231,24 +231,24 @@ def test_the_recording_status_is_not_polled_when_the_capture_tab_is_hidden() -> 
     ("settings", "expected"),
     [
         ("", ALL),
-        ('TAB_ORDER=""', ALL),
+        ('NAV_ORDER=""', ALL),
         (
-            "TAB_ORDER=home,music,security,lights",  # the other tabs follow in their original order
+            "NAV_ORDER=home,music,security,lights",  # the other tabs follow in their original order
             ["Home", "Music", "Security", "Lights", "Cameras", "Capture"],
         ),
         (
-            "TAB_ORDER=' Capture , LIGHTS,,cameras '",  # spaces, capitals, and an empty entry
+            "NAV_ORDER=' Capture , LIGHTS,,cameras '",  # spaces, capitals, and an empty entry
             ["Capture", "Lights", "Cameras", "Home", "Music", "Security"],
         ),
-        ("TAB_ORDER=attic,lights", ["Lights", "Home", "Music", "Cameras", "Security", "Capture"]),
+        ("NAV_ORDER=attic,lights", ["Lights", "Home", "Music", "Cameras", "Security", "Capture"]),
         (
-            "TAB_ORDER=lights,home,lights",
+            "NAV_ORDER=lights,home,lights",
             ["Lights", "Home", "Music", "Cameras", "Security", "Capture"],
         ),
         ("LIGHTS_PAGE=0\nHOME_PAGE=off", ["Music", "Cameras", "Security", "Capture"]),
         ("LIGHTS_PAGE=1\nHOME_PAGE=", ALL),
         (
-            "HOME_PAGE=0\nTAB_ORDER=security,home,lights\nMUSIC_PAGE=0",
+            "HOME_PAGE=0\nNAV_ORDER=security,home,lights\nMUSIC_PAGE=0",
             ["Security", "Lights", "Cameras", "Capture"],
         ),
     ],
@@ -259,15 +259,15 @@ def test_tab_order_and_hidden_pages(settings: str, expected: list[str]) -> None:
 
 
 def test_overrides_env_has_priority_and_an_empty_order_is_the_default_order() -> None:
-    steps = """files["kiosk.env"] = "TAB_ORDER=lights";
-      files["overrides.env"] = 'TAB_ORDER="music"'; readHere(); out.push(titles()[0]);
-      files["overrides.env"] = 'TAB_ORDER=""'; readHere(); out.push(titles()[0]);
+    steps = """files["kiosk.env"] = "NAV_ORDER=lights";
+      files["overrides.env"] = 'NAV_ORDER="music"'; readHere(); out.push(titles()[0]);
+      files["overrides.env"] = 'NAV_ORDER=""'; readHere(); out.push(titles()[0]);
       files["overrides.env"] = ""; readHere(); out.push(titles()[0]);"""
     assert _screen(steps) == ["Music", "Home", "Lights"]
 
 
 def test_a_page_that_is_not_in_the_order_is_last() -> None:
-    steps = """files["kiosk.env"] = "TAB_ORDER=capture,security,lights,cameras,music,home"; readHere();
+    steps = """files["kiosk.env"] = "NAV_ORDER=capture,security,lights,cameras,music,home"; readHere();
       out = titles();"""
     views = [{"title": "New", "path": "new", "cards": []}, *VIEWS]
     assert _screen(steps, views) == [*reversed(ALL), "New"]
@@ -303,14 +303,14 @@ def test_the_current_tab_stays_open_when_it_moves() -> None:
     """Except when it is the start tab: then the panel switches to the new start tab."""
     steps = f"""{json.dumps(ALL)}.forEach(function (page) {{
         files["kiosk.env"] = ""; readHere(); current = titles().indexOf(page);
-        files["kiosk.env"] = "TAB_ORDER=capture,lights"; readHere();
+        files["kiosk.env"] = "NAV_ORDER=capture,lights"; readHere();
         out.push([open(), pages.currentIndex === current]); }});"""
     assert _screen(steps) == [[page if page != "Home" else "Capture", True] for page in ALL]
 
 
 def test_a_tab_added_later_gets_its_position_and_the_current_tab_stays_open() -> None:
     """Security and Capture are added when their services respond, and can be between other tabs."""
-    steps = """securityEnabled = false; files["kiosk.env"] = "TAB_ORDER=home,security"; readHere();
+    steps = """securityEnabled = false; files["kiosk.env"] = "NAV_ORDER=home,security"; readHere();
       current = titles().indexOf("Lights");
       changeTabs(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
       out = [titles().indexOf("Security"), open()];"""
@@ -320,7 +320,7 @@ def test_a_tab_added_later_gets_its_position_and_the_current_tab_stays_open() ->
 
 
 def test_a_gesture_opens_a_tab_by_name_or_number() -> None:
-    steps = """files["kiosk.env"] = "TAB_ORDER=lights,security"; readHere();
+    steps = """files["kiosk.env"] = "NAV_ORDER=lights,security"; readHere();
       ["music", "Security", "cameras", "3", "0", "99", "attic", "", "-1"].forEach(function (name) {
         current = 2; openTab(name); out.push(open()); });"""
     assert _screen(steps) == [
@@ -360,11 +360,11 @@ def test_only_icons_are_shown_when_a_name_does_not_fit() -> None:
     ("settings", "expected"),
     [
         ("", "Home"),
-        ("START_TAB=security", "Security"),
-        ("START_TAB=' Lights '", "Lights"),
-        ("START_TAB=attic", "Home"),  # this tab does not exist
-        ("START_TAB=security\nSECURITY_TAB=0", "Home"),
-        ("START_TAB=lights\nLIGHTS_PAGE=0\nTAB_ORDER=music", "Music"),
+        ("NAV_START=security", "Security"),
+        ("NAV_START=' Lights '", "Lights"),
+        ("NAV_START=attic", "Home"),  # this tab does not exist
+        ("NAV_START=security\nSECURITY_TAB=0", "Home"),
+        ("NAV_START=lights\nLIGHTS_PAGE=0\nNAV_ORDER=music", "Music"),
     ],
 )
 def test_the_panel_returns_to_its_start_tab(settings: str, expected: str) -> None:
@@ -377,7 +377,7 @@ def test_the_panel_returns_to_its_start_tab(settings: str, expected: str) -> Non
 
 
 def test_a_start_tab_added_later_opens_only_if_the_panel_is_on_its_start_tab() -> None:
-    steps = """files["kiosk.env"] = "START_TAB=security";
+    steps = """files["kiosk.env"] = "NAV_START=security";
       ["home", "lights"].forEach(function (name) {
         securityEnabled = false; readHere(); openTab(name);
         changeTabs(function () { securityEnabled = true; pages.currentIndex = 0; current = 0; });
@@ -390,7 +390,7 @@ def test_changing_the_start_tab_does_not_create_the_pages_again() -> None:
       changeTabs = function (what) { anew++; change(what); };
       ["home", "lights"].forEach(function (name) {
         files["kiosk.env"] = ""; readHere(); openTab(name);
-        files["kiosk.env"] = "START_TAB=security"; readHere(); out.push(open()); });
+        files["kiosk.env"] = "NAV_START=security"; readHere(); out.push(open()); });
       out.push(anew);"""
     assert _screen(steps) == ["Security", "Lights", 0]
 

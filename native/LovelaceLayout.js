@@ -122,7 +122,7 @@ function itemsOf(card) {
     return [it];
 }
 
-// Converts a URL or title to the tab name used in TAB_ORDER, START_TAB, and "page:" gestures.
+// Converts a URL or title to the tab name used in NAV_ORDER, NAV_START, and "page:" gestures.
 // "Living room" becomes living-room, and "Garden (back)" becomes garden-back: ASCII characters other than
 // letters and digits are replaced with a hyphen.
 function tabName(text) {

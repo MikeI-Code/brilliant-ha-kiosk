@@ -14,8 +14,8 @@
 - `SCREENSAVER_CLOCK_POSITION`, `SCREENSAVER_CLOCK_FORM`, `SCREENSAVER_DATE_POSITION`, `SCREENSAVER_DATE_FORM`, `SCREENSAVER_WEATHER_POSITION`, and `SCREENSAVER_WEATHER_FORM` are accepted: where each widget of the screensaver stands, and how it looks.
 - `NIGHT_SOURCE` and `NIGHT_ENTITY` are known settings: a Home Assistant entity says when it is night.
 - `CAPTURE_APP` and every `<NAME>_PAGE` are known settings: `0` hides the Capture tab or that dashboard page on a panel, as `SECURITY_TAB=0` does for the Security tab.
-- `TAB_ORDER` is a known setting: the tab order on a panel.
-- `START_TAB` is a known setting: the tab that opens when a panel wakes.
+- `NAV_ORDER` is a known setting: the tab order on a panel.
+- `NAV_START` is a known setting: the tab that opens when a panel wakes.
 
 ## 0.1.12
 

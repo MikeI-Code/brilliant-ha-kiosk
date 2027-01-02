@@ -36,7 +36,7 @@ Window {
         return (allPages || []).findIndex(function (p) { return p.tab === name; });
     }
 
-    // The start tab: START_TAB, or the first tab if that is empty or not shown.
+    // The start tab: NAV_START, or the first tab if that is empty or not shown.
     // This is not part of tabSettings, because changing tabSettings creates all pages again.
     property string startTab: ""
     readonly property int startIndex: Math.max(0, tabAt(startTab))
@@ -49,7 +49,7 @@ Window {
     }
     function openStartTabIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartTab(); }
 
-    // The tab settings: TAB_ORDER, and the settings that hide a tab (0 = hidden): <NAME>_PAGE for a dashboard
+    // The tab settings: NAV_ORDER, and the settings that hide a tab (0 = hidden): <NAME>_PAGE for a dashboard
     // page, <NAME>_APP for an app, and SECURITY_TAB. The page of a hidden tab is not created. readSettings below
     // reads them again when a settings file changes, so no restart is needed.
     property var tabSettings: ({ off: [], order: [] })
@@ -58,10 +58,10 @@ Window {
         var wanted = {
             off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(function (key) {
                 return /^(0|off|false|no)\b/i.test(set.get(key)); }),
-            order: LovelaceLayout.tabNames(set.get("TAB_ORDER"))
+            order: LovelaceLayout.tabNames(set.get("NAV_ORDER"))
         };
         if (JSON.stringify(wanted) !== JSON.stringify(tabSettings)) changeTabs(function () { tabSettings = wanted; });
-        var start = LovelaceLayout.tabName(set.get("START_TAB")), onStartTab = current === startIndex;
+        var start = LovelaceLayout.tabName(set.get("NAV_START")), onStartTab = current === startIndex;
         if (start !== startTab) {
             startTab = start;
             if (onStartTab) current = startIndex;    // switch to the new start tab

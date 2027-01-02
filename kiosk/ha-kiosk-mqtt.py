@@ -263,14 +263,14 @@ SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
 # Name and title of the tabs that are not dashboard pages (OWN_TABS in LovelaceLayout.js).
 OWN_TABS = {"security": "Security", "capture": "Capture"}
-FIRST_TAB = "first_tab"                 # the "Start tab" option for an empty START_TAB. tab_name never returns it: it has a _
+FIRST_TAB = "first_tab"                 # the "Start tab" option for an empty NAV_START. tab_name never returns it: it has a _
 PAGES = common.LAYOUT_CACHE
 PAGE_SETTING = re.compile(r"[A-Z][A-Z0-9_]*_PAGE")      # made by pageSetting in LovelaceLayout.js
 PAGE_KEY = re.compile(r".+_page")       # the entity keys of the page switches
 
 
 def tab_name(text):
-    """The name of a tab in TAB_ORDER and START_TAB. Same as tabName in LovelaceLayout.js."""
+    """The name of a tab in NAV_ORDER and NAV_START. Same as tabName in LovelaceLayout.js."""
     return re.sub(r"[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+", "-", str(text or "").lower()).strip("-")
 
 
@@ -389,12 +389,12 @@ SETTINGS = (
             says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
     # A settings page can save the order here. tabsOf in LovelaceLayout.js ignores names that don't match a tab.
-    _text("tab_order", "TAB_ORDER", "Tab order", "mdi:tab",
+    _text("nav_order", "NAV_ORDER", "Tab order", "mdi:tab",
           r"""[^"'`$\\;<>\(\)\|]*""", 0, 255, "", "not_tab_names", (),
           says=("The tab order on this panel: tab names with commas between them, such as home, music, security. "
                 "Tabs that are not listed are shown last. Empty = the dashboard's order.")),
     # KioskMqtt.offered adds the dashboard pages to these options, and adds a switch for each page.
-    _select("start_tab", "START_TAB", "Start tab", "mdi:tab-search",
+    _select("nav_start", "NAV_START", "Start tab", "mdi:tab-search",
             (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
             says=("The tab that opens when the panel wakes, and after two minutes without a touch. If that tab "
                   "is hidden or deleted, the first tab opens.")),
@@ -1156,10 +1156,10 @@ class KioskMqtt:
         offered = {key: s._replace(default=I350_RATE) if key in faster else s
                    for key, s in SETTING_BY_KEY.items() if key not in without}
         pages = self.pages or {}
-        tabs = {FIRST_TAB: offered["start_tab"].names[0]}
+        tabs = {FIRST_TAB: offered["nav_start"].names[0]}
         for name, title in {**{name: title for name, (title, _setting) in pages.items()}, **OWN_TABS}.items():
             tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # for example, a page with the title Security
-        offered["start_tab"] = offered["start_tab"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
+        offered["nav_start"] = offered["nav_start"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
         offered.update({setting.lower(): _page(title, setting) for title, setting in pages.values()})
         return offered
 
@@ -1536,7 +1536,7 @@ class KioskMqtt:
         base = read_env(KIOSK_ENV) if base is None else base
         if self.resend_at and time.time() >= self.resend_at:
             self.resend_at = 0.0
-            for key in [key for key, value in self.last.items() if value == "" or key == "start_tab"]:
+            for key in [key for key, value in self.last.items() if value == "" or key == "nav_start"]:
                 del self.last[key]
             self.said = None
         if not self.paging.acquire(blocking=False):     # the other thread is publishing: try again later

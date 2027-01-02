@@ -133,8 +133,8 @@ async def test_a_change_in_home_assistant_reaches_the_panel_and_comes_back(
          "SCREENSAVER_BACKGROUND", "color", "Still Color/Gradient"),
         ("text", "set_value", "sleep_start", {"value": "22:15"}, "SLEEP_START", "22:15", "22:15"),
         ("text", "set_value", "ha_photo_folder", {"value": "Kitchen"}, "HA_PHOTO_FOLDER", "Kitchen", "Kitchen"),
-        ("text", "set_value", "tab_order", {"value": "home, küche"}, "TAB_ORDER", "home, küche", "home, küche"),
-        ("select", "select_option", "start_tab", {"option": "Security"}, "START_TAB", "security", "Security"),
+        ("text", "set_value", "nav_order", {"value": "home, küche"}, "NAV_ORDER", "home, küche", "home, küche"),
+        ("select", "select_option", "nav_start", {"option": "Security"}, "NAV_START", "security", "Security"),
         ("text", "set_value", "slider_target_2", {"value": "Office"}, "SLIDER_TARGET_2", "Office", "Office"),
     ]  # fmt: skip
     for kind, service, key, data, var, written, shown in calls:

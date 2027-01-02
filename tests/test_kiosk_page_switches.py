@@ -234,7 +234,7 @@ def test_pages_written_during_discovery_get_their_switches(
     k.publish_discovery()
     del k._cfg
     k._poll_settings()
-    start = [p for topic, p, _ in k.c.published if topic.endswith("/start_tab/config")][-1]
+    start = [p for topic, p, _ in k.c.published if topic.endswith("/nav_start/config")][-1]
     assert json.loads(start)["options"] == ["First tab", "Home", "Garden", "Security", "Capture"]
     said = _published(k)
     assert said.pop("pool_page", {}) == {}
@@ -249,16 +249,16 @@ def test_a_panel_without_a_dashboard_has_no_page_switches(panel: Any) -> None:
     panel._poll_settings()
     assert _switches(panel) == set()
     assert set(map(str, _published(panel).values())) == {"{}"}
-    assert panel.offered["start_tab"].options == ("first_tab", "security", "capture")
+    assert panel.offered["nav_start"].options == ("first_tab", "security", "capture")
 
 
 def test_start_tab_lists_every_tab_once(panel: Any) -> None:
-    start = panel.offered["start_tab"]
+    start = panel.offered["nav_start"]
     assert start.options == ("first_tab", *PAGES, "security", "capture")
     assert start.names == ("First tab", *PAGES.values(), "Security", "Capture")
     panel.dashboard.write({"security-2": "Security", "a": "Room", "b": "Room", "c": "First tab"})
     panel._poll_settings()
-    names = panel.offered["start_tab"].names
+    names = panel.offered["nav_start"].names
     assert names == (
         "First tab",
         "Security",
@@ -282,17 +282,17 @@ def test_start_tab_lists_every_tab_once(panel: Any) -> None:
     ],
 )
 def test_the_state_of_start_tab_is_the_tab_that_opens(panel: Any, written: str, shown: str) -> None:
-    panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nSTART_TAB='{written}'\n")
-    assert _state(panel, "start_tab") == shown
+    panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nNAV_START='{written}'\n")
+    assert _state(panel, "nav_start") == shown
 
 
 def test_start_tab_accepts_only_existing_tabs(panel: Any) -> None:
     for payload, value in (("garden", "garden"), ("küche", "küche"), ("first_tab", "")):
-        _send(panel, "start_tab", payload)
-        assert _overrides(panel) == {"START_TAB": value}
-        assert panel.last["start_tab"] == payload
-    _send(panel, "start_tab", "attic")
-    assert _change(panel) == ("refused", "start_tab", "not_an_option")
+        _send(panel, "nav_start", payload)
+        assert _overrides(panel) == {"NAV_START": value}
+        assert panel.last["nav_start"] == payload
+    _send(panel, "nav_start", "attic")
+    assert _change(panel) == ("refused", "nav_start", "not_an_option")
 
 
 def test_the_state_of_start_tab_is_sent_again_when_a_title_changes(
@@ -302,12 +302,12 @@ def test_the_state_of_start_tab_is_sent_again_when_a_title_changes(
     again after RESEND_SECS, when Home Assistant has processed the new options."""
     now = [1000.0]
     monkeypatch.setattr(panel.mod.time, "time", lambda: now[0])
-    _send(panel, "start_tab", "garden")
+    _send(panel, "nav_start", "garden")
 
     def said() -> list[str]:
         panel.c.published.clear()
         panel._poll_settings()
-        return [p for topic, p, _retain in panel.c.published if topic == f"{panel.base}/start_tab"]
+        return [p for topic, p, _retain in panel.c.published if topic == f"{panel.base}/nav_start"]
 
     panel.resend_at = 0.0
     assert said() == []
@@ -392,17 +392,17 @@ def test_the_order_from_home_assistant_is_the_order_on_the_screen(panel: Any) ->
         ),
         ("", [*PAGES.values(), "Security", "Capture"]),
     ):
-        _send(panel, "tab_order", payload)
-        assert _change(panel) == ("applied", "tab_order", None)
-        assert panel.last["tab_order"] == payload
+        _send(panel, "nav_order", payload)
+        assert _change(panel) == ("applied", "nav_order", None)
+        assert panel.last["nav_order"] == payload
         over = Path(panel.mod.OVERRIDES).read_text(encoding="utf-8")
         shown = f'files["overrides.env"] = {json.dumps(over)}; readHere(); out = titles();'
         assert _screen(shown, views) == expected
     assert panel.mod.restarts == []
     for payload in ('home"', "home;music", "$(home)", "a" * 256):
-        _send(panel, "tab_order", payload)
-        assert _change(panel) == ("refused", "tab_order", "not_tab_names")
-    assert _overrides(panel) == {"TAB_ORDER": ""}
+        _send(panel, "nav_order", payload)
+        assert _change(panel) == ("refused", "nav_order", "not_tab_names")
+    assert _overrides(panel) == {"NAV_ORDER": ""}
 
 
 # ---------------------------------------------------------------- with Home Assistant's MQTT integration
@@ -421,7 +421,7 @@ async def test_home_assistant_has_the_switches_and_the_list(
     k.c.publish(f"{k.base}/availability", "online", retain=True)
     k._poll_settings()
     await _deliver(hass, k)
-    garden, start = _entity(hass, "switch", "garden_page"), _entity(hass, "select", "start_tab")
+    garden, start = _entity(hass, "switch", "garden_page"), _entity(hass, "select", "nav_start")
     assert hass.states.get(garden).state == "on"
     assert hass.states.get(garden).attributes["friendly_name"].endswith("Garden tab")
     assert hass.states.get(_entity(hass, "switch", KITCHEN)).state == "on"
@@ -443,7 +443,7 @@ async def test_home_assistant_has_the_switches_and_the_list(
         )
         await _to_panel(hass, mqtt_mock, k)
         assert hass.states.get(start).state == option
-        assert _overrides(k)["START_TAB"] == written
+        assert _overrides(k)["NAV_START"] == written
 
     # Change the title of one page, and delete another page.
     k.dashboard.write({"home": "Home", "garden": "Yard"})

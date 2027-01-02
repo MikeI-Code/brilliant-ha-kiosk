@@ -413,7 +413,7 @@ KIOSK_MQTT MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD MQTT_BASE MQTT_DISCOVERY_
 MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAKE VOICE_ALLOW VOICE_BIND VOICE_LISTEN_SECS
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
-CAPTURE_APP TAB_ORDER START_TAB
+CAPTURE_APP NAV_ORDER NAV_START
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
 CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
@@ -689,8 +689,8 @@ hand-written until they became its first lines, and these:
 | `security_tab` | switch | `SECURITY_TAB` | `ON`/`OFF`; `OFF` hides the tab. When `SECURITY_ACCESS=off`, the Security tab is always hidden | nothing (`main.qml` reads both files again when a settings file changes) |
 | `capture_app` | switch | `CAPTURE_APP` | `ON`/`OFF`; `OFF` hides the Capture tab, and `record` on `capture/command` is refused with a `capture_error` | `ha-kiosk-capture.service`; `main.qml` reads the setting as above |
 | `<name>_page` | switch | `<NAME>_PAGE` | `ON`/`OFF` (stored as `1`/`0`); `OFF` hides the page. One switch for each dashboard page. The name is the last part of the page's URL, or its title if it has no URL, with `_` in place of spaces and punctuation: `living-room` has `LIVING_ROOM_PAGE`. If two pages have the same name, the second one gets `_2`. Setting names can only have A to Z, digits, and underscores, so other characters are replaced with their Unicode number (`küche` has `K_UFC_CHE_PAGE`), and a name that starts with a digit gets `N_` in front. `main.qml` makes the setting names and saves them in `layout-cache.json` with the dashboard, and the bridge adds and removes the switches when that file changes | nothing (as `security_tab`) |
-| `tab_order` | text | `TAB_ORDER` | Tab names with commas between them, up to 255 characters: `security`, `capture`, and the names of pages. A page's name is the last part of its URL, or its title if it has no URL, in lower case and with `-` in place of spaces and punctuation. Names that don't match a tab are ignored, and tabs that are not listed are shown last. Empty = the dashboard's order. Quotes and the characters `` ` ``, `$`, `\`, `;`, `<`, `>`, `(`, `)`, and `\|` are refused (`not_tab_names`) | nothing (as `security_tab`) |
-| `start_tab` | select | `START_TAB` | The tab that opens when the panel wakes, and after two minutes without a touch: `first_tab` (stored as an empty value), `security`, `capture`, or the name of a page. Home Assistant shows the titles of the tabs. If the stored name does not match a tab, the state is `first_tab` | nothing (as `security_tab`) |
+| `nav_order` | text | `NAV_ORDER` | Tab names with commas between them, up to 255 characters: `security`, `capture`, and the names of pages. A page's name is the last part of its URL, or its title if it has no URL, in lower case and with `-` in place of spaces and punctuation. Names that don't match a tab are ignored, and tabs that are not listed are shown last. Empty = the dashboard's order. Quotes and the characters `` ` ``, `$`, `\`, `;`, `<`, `>`, `(`, `)`, and `\|` are refused (`not_tab_names`) | nothing (as `security_tab`) |
+| `nav_start` | select | `NAV_START` | The tab that opens when the panel wakes, and after two minutes without a touch: `first_tab` (stored as an empty value), `security`, `capture`, or the name of a page. Home Assistant shows the titles of the tabs. If the stored name does not match a tab, the state is `first_tab` | nothing (as `security_tab`) |
 | `kiosk_capture` | switch | `KIOSK_CAPTURE` | `ON`/`OFF`; `ON` refused (`microphone_locked_and_camera_off`) while the capture unit would not be started: `ALLOW_MIC` denied and no unlocked `CAPTURE_VIDEO=1`, and without its permission (below) | `ha-kiosk-capture.service`, then restart `ha-kiosk` (not when the unit ran neither before nor after) |
 | `capture_video` (not on an i350: the capture service has no camera code for it) | switch | `CAPTURE_VIDEO` | `ON`/`OFF`; `ON` refused with `ALLOW_CAMERA` denied, and without its permission (below) | `ha-kiosk-capture.service`, and a restart of `ha-kiosk` where that unit starts or stops with it (microphone locked) |
 | `kiosk_voice` | switch | `KIOSK_VOICE` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-voice.service` |
@@ -759,7 +759,7 @@ hand-written until they became its first lines, and these:
   reads the feature flags and `SLIDER_TARGET_<n>` from `kiosk.env` and then `overrides.env`
   (the locks from `kiosk.env` alone, and a `"1"` there for the camera or a microphone only with
   its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
-  `KIOSK_INTERCOM`, from `overrides.env` first. `main.qml` reads `SECURITY_TAB`, `START_TAB`, `TAB_ORDER`, and the `*_PAGE` and `*_APP` settings the
+  `KIOSK_INTERCOM`, from `overrides.env` first. `main.qml` reads `SECURITY_TAB`, `NAV_START`, `NAV_ORDER`, and the `*_PAGE` and `*_APP` settings the
   same way.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
   in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
