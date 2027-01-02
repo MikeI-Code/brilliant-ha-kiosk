@@ -4,8 +4,9 @@
 // wakes the screen (also at night), shows that door's camera refreshed every few seconds, and closes
 // itself after DOORBELL_SECS. Camera tiles open the same view through Panel.showCamera().
 // Live video: H.264 over RTSP plays on the i.MX6 hardware decoder (the same parts Brilliant's own
-// UI used). The panel cannot decode H.265, so a camera needs an H.264 stream, e.g. CuboAI with its
-// "H.264 transcode" option on (found automatically), or a pair in CAMERA_LIVE. Others show stills.
+// UI used). The panel cannot decode H.265, so a camera needs an H.264 stream: CuboAI with its
+// "H.264 transcode" option on (found automatically), a pair in CAMERA_LIVE, or what Home Assistant itself
+// shows live (CameraLink.qml, which also has the camera's sound and talks back). Others show stills.
 // Pinch or double-tap to zoom, drag to pan, double-tap again to reset.
 //
 // kiosk.env:
@@ -20,6 +21,8 @@
 //   CAMERA_POPUP_PAUSE=120     seconds after a camera's view closed in which its sensors don't open it
 //   CAMERA_LIVE=               camera.x=rtsp://host:port/path,... H.264 RTSP streams for live video
 //   CAMERA_LIVE_ON=1           0 = stills only
+//   CAMERA_TALK=0              1 = a button to hold and talk, for cameras with two-way audio
+//   CAMERA_TALK_CAMERAS=       camera.x,... have two-way audio although Home Assistant does not know it
 // Ring cameras: with the ring-mqtt add-on (the Brilliant Kiosk integration offers to set it up), stills
 // come from its fresh "<Name> Snapshot" camera and live video from its RTSP stream. Without it, HA's
 // Ring still is a frame of the last event, so its age is shown ("From yesterday 4:31 PM").
@@ -61,7 +64,8 @@ Rectangle {
     function startVideo() {
         idle = 0; lastPosition = -1;
         videoLoader.active = true;
-        video.play(pipeline(live, live === Ha.ring(camera).stream));
+        video.play(live === link.source ? linkPipeline(live, link.st.width, link.st.height)
+                                        : pipeline(live, live === Ha.ring(camera).stream));
     }
     function stopVideo() {
         videoStart.stop(); videoRetry.stop();
@@ -114,6 +118,7 @@ Rectangle {
         idle++;
         if (idle < (settled ? 10 : 30)) return;
         console.log("doorbell: live video stalled, opening it again");
+        if (live === link.source) { idle = 0; link.again(); return; }
         stopVideo(); videoStart.start();
     }
     Timer { interval: 1000; repeat: true; running: db.active && db.live !== "" && db.video !== null; onTriggered: db.watch() }
@@ -136,6 +141,7 @@ Rectangle {
         return m ? m[1].trim() : dflt;
     }
     Component.onCompleted: {
+        Panel.liveUrl = liveUrl;
         enabled_ = env("DOORBELL", "1") !== "0";
         motion = env("DOORBELL_MOTION", "0") === "1";
         secs = Math.max(10, parseInt(env("DOORBELL_SECS", "45")) || 45);
@@ -245,6 +251,21 @@ Rectangle {
              + "! " + decoders[decoder][scale ? 1 : 0]
              + "qtvideosink sync=false";
     }
+    // The same for video that comes through Home Assistant (CameraLink.qml), which has no time stamps: without
+    // them position, and so watch(), stands still. A width the video sink cannot take is scaled, as Ring's is.
+    function linkPipeline(url, w, h) {
+        var chain = decoders[decoder][w % 16 ? 1 : 0], to = Math.min(w, 720) & ~15;
+        if (w % 16) chain = chain.replace("width=720,height=720", "width=" + to + ",height=" + Math.round(h * to / w / 2) * 2);
+        return "gst-pipeline: tcpclientsrc host=127.0.0.1 port=" + url.split(":")[2] + " do-timestamp=true ! h264parse ! "
+             + chain + "qtvideosink sync=false";
+    }
+    CameraLink { id: link; onSourceChanged: db.linked() }
+    function linked() {
+        if (!active || !link.video) return;
+        stopVideo();
+        live = link.tooLarge() ? "" : link.source;
+        if (live) { console.log("doorbell: live from Home Assistant, " + link.st.width + "x" + link.st.height); videoStart.start(); }
+    }
     function masked(url) { return url.replace(/\/\/([^:@\/]*):[^@\/]*@/, "//$1:***@"); }
 
     // Which camera belongs to an event entity: explicit pair, else the same name prefix
@@ -296,6 +317,7 @@ Rectangle {
         stopVideo();
         if (live) { console.log("doorbell: live " + masked(live)); videoStart.start(); }
         active = true;
+        link.start(camera, liveOn && !live);
         load();
         closeTimer.interval = secs * 1000; closeTimer.restart();
         if (wake) {                                  // same as a touch: the display manager wakes up
@@ -307,7 +329,7 @@ Rectangle {
     function close() {
         Panel.cancelPin();
         if (active) closedAt[camera] = Date.now();
-        active = false; closeTimer.stop(); imgA.source = ""; imgB.source = "";
+        active = false; link.stop(); closeTimer.stop(); imgA.source = ""; imgB.source = "";
         stopVideo(); live = "";
     }
     function resetZoom() { stage.scale = 1; stage.x = 0; stage.y = 0; }
@@ -316,6 +338,10 @@ Rectangle {
         stage.x = Math.max(-mx, Math.min(mx, stage.x)); stage.y = Math.max(-my, Math.min(my, stage.y));
     }
 
+    function rang(ev, cam, kind, t) {
+        if (active && camera === cam) return;
+        open(cam, niceName(ev), (kind === "motion" ? "Motion" : "Doorbell") + " · " + Qt.formatTime(new Date(t), "h:mm AP"), true);
+    }
     Connections {
         target: Ha
         function onEntityUpdated(id) {
@@ -327,10 +353,13 @@ Rectangle {
             var t = Date.parse(s.state);                       // event entities: state = time of the event
             if (isNaN(t) || Date.now() - t > 60000 || db.lastSeen[id] === s.state) return;
             db.lastSeen[id] = s.state;
-            var cam = db.cameraFor(id); if (!cam) { console.log("doorbell: no camera for " + id); return; }
-            if (db.active && db.camera === cam) return;
-            db.open(cam, db.niceName(id), (kind === "motion" ? "Motion" : "Doorbell") + " · "
-                    + Qt.formatTime(new Date(t), "h:mm AP"), true);
+            var cam = db.cameraFor(id);
+            if (cam) { db.rang(id, cam, kind, t); return; }
+            // No camera of that name: the Brilliant Kiosk integration knows which one is on the same device.
+            Ha.send({ type: "brilliant_kiosk/camera", entity_id: id }, function (r) {
+                if (r.success && r.result.camera) db.rang(id, r.result.camera, kind, t);
+                else console.log("doorbell: no camera for " + id);
+            });
         }
         function onStatesLoaded() { db.rememberSensors(); }
     }
@@ -372,7 +401,7 @@ Rectangle {
         function onShowCamera(entity, t) { db.open(entity, t || db.niceName(entity), "Camera", false); }
     }
 
-    Timer { id: closeTimer; onTriggered: db.close() }
+    Timer { id: closeTimer; onTriggered: if (link.held) restart(); else db.close() }
     // Stills keep coming until live video is actually on screen (and again if it stops).
     Timer { interval: 3000; repeat: true; running: db.active && !db.playing; onTriggered: db.load() }
 
@@ -465,7 +494,7 @@ Rectangle {
     // Age of an old still (solid)
     Rectangle {
         readonly property string age: db.holding ? "Reconnecting… last picture " + db.heldSecs + " s ago"
-                                      : db.active && !db.playing ? Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
+                                      : db.active && !db.playing ? link.notice || Ha.stillAge(db.camera, db.tick >= 0 ? Date.now() : 0) : ""
         visible: age !== ""
         anchors { left: parent.left; bottom: parent.bottom; margins: 14 * Theme.u }
         width: ageLbl.width + 20 * Theme.u; height: 30 * Theme.u; radius: height / 2; color: Theme.card
@@ -503,6 +532,16 @@ Rectangle {
     Column {
         anchors { right: parent.right; bottom: parent.bottom; margins: 14 * Theme.u }
         spacing: 12 * Theme.u
+        Bar {                                        // how loud the camera is
+            visible: link.wantSound && link.st.volume !== undefined
+            anchors.right: parent.right
+            width: Math.min(280 * Theme.u, db.width - 28 * Theme.u)
+            fill: Theme.blue
+            value: (link.st.volume || 0) / 100
+            onDraggingChanged: closeTimer.restart()
+            onCommitted: function (v) { link.setVolume(v); }
+        }
+        CameraButtons { anchors.right: parent.right; camera: link; onUsed: closeTimer.restart() }
         Repeater {
             id: lockButtons
             model: db.active ? db.locks[db.camera] || [] : []

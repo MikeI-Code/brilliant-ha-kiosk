@@ -278,6 +278,8 @@ UNSET = {
     "kiosk_voice": "OFF",
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
+    "camera_talk": "OFF",
+    "camera_volume": "50",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
     "brilliant_locks": "ON",
@@ -349,6 +351,8 @@ RUNS = {
     "kiosk_voice": on("voice"),
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
+    "camera_talk": [],  # ha-kiosk-camera.py reads it when a camera is opened
+    "camera_volume": [],  # the bridge passes it on to an open camera
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
     "brilliant_locks": [],  # the bridge reads it when the settings file is written
@@ -360,6 +364,7 @@ NEEDS = {
     "kiosk_capture": 'ALLOW_MIC="1"\n',
     "kiosk_voice": 'ALLOW_MIC="1"\n',
     "intercom_mic": 'ALLOW_MIC="1"\n',
+    "camera_talk": 'ALLOW_MIC="1"\n',
 }
 
 
@@ -957,6 +962,7 @@ def test_the_motion_wake_switch_writes_off_and_day(panel: Any) -> None:
     [
         ("ALLOW_MIC=0", "kiosk_voice"),
         ("ALLOW_MIC=off", "intercom_mic"),
+        ("ALLOW_MIC=0", "camera_talk"),
         ("ALLOW_MIC=locked", "kiosk_voice"),
         ("ALLOW_CAMERA=0", "capture_video"),
         ("ALLOW_CAMERA= No ", "capture_video"),
@@ -982,6 +988,7 @@ def test_every_switch_of_a_microphone_or_camera_has_its_lock(mqtt_mod: types.Mod
     assert {s.key: s.lock for s in mqtt_mod.SETTINGS if s.lock} == {
         "kiosk_voice": "ALLOW_MIC",
         "intercom_mic": "ALLOW_MIC",
+        "camera_talk": "ALLOW_MIC",
         "capture_video": "ALLOW_CAMERA",
     }
 
@@ -2117,3 +2124,14 @@ def test_every_setting_says_what_it_does(panel: Any) -> None:
     for key, text in said.items():
         assert 20 < len(text) <= 255 and text.endswith("."), key
     assert len(set(said.values())) == len(said)
+
+
+def test_the_volume_set_on_the_screen_is_saved(panel: Any) -> None:
+    """It comes back as a command from the broker, whose thread writes the settings."""
+    for volume in (20, 35, 80):
+        panel.c.published.clear()
+        panel.set_own("camera_volume", volume)
+        sent = [p for p in panel.c.published if p[0].endswith("/set")]
+        assert [p[:2] for p in sent] == [(f"{panel.base}/camera_volume/set", str(volume))]
+        _send(panel, "camera_volume", sent[0][1])
+        assert _overrides(panel)["CAMERA_VOLUME"] == str(volume)

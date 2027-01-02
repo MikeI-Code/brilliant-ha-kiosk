@@ -315,8 +315,9 @@ Item {
         return r.still || r.stream || r.activity ? stillTime(entityId) : Date.now();
     }
     // "From 4:31 PM", "From yesterday 4:31 PM", "From Mon 4:31 PM"; "" when fresh (under 5 minutes) or unknown.
-    function stillAge(entityId, now) {
-        var t = stillTime(entityId);
+    // `taken`: of a still that is not Home Assistant's.
+    function stillAge(entityId, now, taken) {
+        var t = taken || stillTime(entityId);
         if (!t || now - t < 300000) return "";
         var d = new Date(t), today = new Date(now); today.setHours(0, 0, 0, 0);
         var time = Qt.formatTime(d, "h:mm AP");

@@ -13,6 +13,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 from pybrilliantkiosk import parse_version
 
+from .cameras import async_setup_cameras
 from .const import (
     CHANNEL_NIGHTLY,
     CHANNEL_STABLE,
@@ -47,8 +48,9 @@ PLATFORMS: list[Platform] = [
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the integration's actions."""
+    """Register the integration's actions, and what the panels ask about cameras."""
     async_setup_services(hass)
+    async_setup_cameras(hass)
     return True
 
 

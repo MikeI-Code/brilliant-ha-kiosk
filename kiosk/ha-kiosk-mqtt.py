@@ -505,6 +505,14 @@ SETTINGS = (
     _switch("intercom_mic", "INTERCOM_MIC", "Intercom microphone", "mdi:microphone-message",
             (INTERCOM_UNIT,), lock="ALLOW_MIC",
             says="Allow this panel to send spoken announcements to other panels."),
+    # Nothing to restart: ha-kiosk-camera.py reads it when a camera is opened.
+    _switch("camera_talk", "CAMERA_TALK", "Talk through cameras", "mdi:account-voice", (), lock="ALLOW_MIC",
+            says=("Shows a button to hold and talk on the full-screen view of a camera or doorbell that has "
+                  "two-way audio. The microphone is on only while the button is held.")),
+    # Nothing to restart: the bridge passes it on to an open camera.
+    _number("camera_volume", "CAMERA_VOLUME", "Camera volume", "mdi:volume-high", 0, 100, 50, "%", (),
+            says=("How loud this panel plays the sound of a camera you open. 50 % is as loud as the camera sends "
+                  "it. You can also set it on the camera's full-screen view while its sound is on.")),
     _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
             default="1",
             says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
@@ -543,7 +551,7 @@ CAMERA_HERE = os.uname().machine != "aarch64"
 NEEDS_CAMERA = ("capture_video",)
 # A command the broker kept (retained) comes again at every reconnect, and would turn back on what
 # was turned off since. For what turns the microphone or the camera on, only a fresh one counts.
-FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video")
+FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "camera_talk", "kiosk_capture", "capture_video")
 # After a restart from here a unit is left alone for this many seconds: the changes that come
 # sooner are collected, and it restarts once for all of them (Service._hold).
 RESTART_GAP = 3.0
@@ -1184,6 +1192,11 @@ class KioskMqtt:
             if label and ("on" in variables or not switchable):
                 names[int(m.group(1)) + 1] = label
         return names
+
+    def set_own(self, key, value):
+        """A setting changed on the panel's screen. It takes the way of a command from Home Assistant: only the
+        broker's thread writes settings."""
+        self.c.publish(f"{self.base}/{key}/set", str(value))
 
     def _write(self, values, restart):
         """Write settings that passed their checks, unless that is what the panel has already."""

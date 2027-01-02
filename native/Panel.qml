@@ -47,6 +47,7 @@ Item {
     signal goHome()                      // idle: pages scroll back to the top
     signal showCamera(string entity, string title)   // camera tile tapped: full-screen view
     property bool cameraOpen: false      // that view covers the screen: the tiles load nothing meanwhile
+    property var liveUrl: function (entity) { return ""; }     // the address of its H.264 stream (Doorbell.qml)
     property bool sliding: false         // the pages are being swiped (main.qml): no picture begins to load (Picture.qml)
     property var locks: []               // [{name, state}] from Brilliant's Schlage integration
     property var ringAlarm: null
