@@ -21,6 +21,7 @@ HA_QML = (NATIVE / "Ha.qml").read_text(encoding="utf-8")
 
 FUNCTIONS = (
     "get",
+    "mayAsk",
     "want",
     "send",
     "_first",
@@ -206,6 +207,32 @@ def test_after_a_lost_connection_old_states_stay_until_home_assistant_has_said_o
         return [...soon, "todo.list" in states, told.includes("todo.list"), loaded];"""
     )
     assert got == [None, True, False, False, True, True]
+
+
+def test_a_picture_is_asked_for_only_once_home_assistant_has_its_camera_again() -> None:
+    """It counts one of a camera it does not have as a failed sign-in, and can block the panel."""
+    got = _panel(
+        """const door = "http://ha/api/camera_proxy/camera.door?token=1&_=2", seen = [];
+        const look = () => seen.push(mayAsk(door));
+        look();
+        connect(); look();                                   // it has named the camera
+        _connectionLost(); look();
+        const whole = house["camera.door"]; delete house["camera.door"];
+        connect(); rest(); look();                           // back, but still without the camera
+        change({ a: { "camera.door": { s: "unavailable", a: { restored: true } } } }); look();
+        change({ a: { "camera.door": whole } }); look();
+        change({ r: ["camera.door"] }); look();
+        return seen;"""
+    )
+    assert got == [False, True, False, False, False, True, False]
+
+
+def test_an_address_that_names_no_entity_may_always_be_asked_for() -> None:
+    urls = ["", "http://ha/local/a.png", "https://x.example/cover.jpg", "qrc:/a.png"]
+    asked = f"return {json.dumps(urls)}.map(mayAsk);"
+    assert _panel(asked) == [True] * 4
+    player = "http://ha/api/media_player_proxy/media_player.den/browse_media/x?token=1"
+    assert _panel(f"return mayAsk({player!r});") is False
 
 
 def test_a_dashboard_changed_meanwhile_does_not_wait_for_the_groups() -> None:

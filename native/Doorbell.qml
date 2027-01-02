@@ -297,8 +297,8 @@ Rectangle {
         if (tick % 3 === 0) Ha.keepWarm(camera);    // every ~9 s while open
         // Ring's still changes only now and then: loading the same one again takes from the video.
         if (stillAt > 0 && Ha.stillTaken(camera) === stillAt) return;
-        var back = frontIsA ? imgB : imgA;
-        back.source = camUrl();
+        var back = frontIsA ? imgB : imgA, url = camUrl();
+        if (Ha.mayAsk(url)) back.source = url;
     }
     function swapIfReady(img) {
         if (img.status === Image.Error) { console.log("doorbell: image failed for " + camera); Ha.stillFailed(camera); }

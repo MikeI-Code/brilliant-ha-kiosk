@@ -117,7 +117,7 @@ def _picture(steps: str, **start: Any) -> Any:
       var did = [], Image = {{ Ready: 1, Error: 3 }}, Panel = {{ sliding: false }}, Window = {{ height: 1280 }};
       var visible = {str(state["visible"]).lower()}, keep = {str(state["keep"]).lower()};
       var go = {str(state["go"]).lower()}, from = {state["from"]!r}, front = {state["front"]};
-      var loading = -1, shown = "", y = 0;
+      var loading = -1, shown = "", y = 0, there = true, Ha = {{ mayAsk: () => there }};
       var turn = {{ running: false, interval: 0, start: function () {{ this.running = true; did.push("wait " + this.interval); }},
                    stop: function () {{ if (this.running) did.push("stop"); this.running = false; }} }};
       function side(name) {{ var v = ""; return {{ get source() {{ return v; }},
@@ -160,6 +160,14 @@ def test_no_picture_begins_to_load_while_the_pages_are_swiped() -> None:
     # one that was waiting for its turn stops waiting, and waits anew when they stand again
     begun = "arm(); Panel.sliding = true; arm(); Panel.sliding = false; arm();"
     assert _picture(begun, **{"from": "x.jpg"})["did"] == ["wait 1", "stop", "wait 1"]
+
+
+def test_a_picture_waits_until_home_assistant_has_its_camera_and_the_old_one_stays() -> None:
+    steps = """go = true; load(); arrived(0, Image.Ready); did = [];
+               there = false; from = "y.jpg"; load(); did.push("front " + front);
+               there = true; load();"""
+    assert _picture(steps, **{"from": "x.jpg"})["did"] == ["front 0", "b loads y.jpg"]
+    assert "function onStatesLoaded() { Qt.callLater(pic.load); }" in _qml("Picture.qml")
 
 
 def test_a_picture_that_is_there_stays_while_its_page_is_swiped_away() -> None:

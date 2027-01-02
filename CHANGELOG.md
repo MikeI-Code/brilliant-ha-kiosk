@@ -32,6 +32,7 @@ All notable changes to brilliant-ha-kiosk. There are two channels (see the READM
   it. In integration 0.5.13.
 
 ### Fixed
+- **A panel could lose Home Assistant for good after Home Assistant restarted.** With the cameras on the screen, the panel asked for their pictures before Home Assistant had its cameras back. Home Assistant counts each of those requests as a failed sign-in, and where it is set to block an address after some of them (`ip_ban_enabled`), it blocked the panel. Now a camera or cover picture is asked for only once Home Assistant has that camera or player again, and a picture that is on the screen stays there while the connection is lost.
 - **The last Smart Dimmer or Smart Plug you removed in the Brilliant app could stay in Home Assistant.** It now
   leaves by itself after about 10 minutes.
 - **A panel could show old states for many minutes after it lost Home Assistant.** If Home Assistant's computer lost power or the network failed, the panel did not detect it: there was no banner, and taps had no effect. The panel now checks the connection when a tap gets no reply, when the screen wakes, and after 1 minute without a message. It first shows **Waiting for Home Assistant to respond**, and if there is still no reply, it shows that it is disconnected and reconnects.

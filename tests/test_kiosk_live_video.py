@@ -104,14 +104,15 @@ def test_the_view_loads_a_still_only_when_there_is_a_new_one() -> None:
     out: Any = _node(f"""
       var tick = 0, camera = "camera.gate", taken = 0, stillAt = 0, loads = 0, seen = [], warm = 0;
       var frontIsA = true, imgA = {{}}, imgB = {{ set source(u) {{ loads++; }} }};
-      var Ha = {{ stillTaken() {{ return taken; }}, keepWarm() {{ warm++; }} }}, camUrl = function () {{ return "u"; }};
+      var there = true, Ha = {{ mayAsk: () => there, stillTaken() {{ return taken; }}, keepWarm() {{ warm++; }} }}, camUrl = function () {{ return "u"; }};
       {_functions("Doorbell.qml", "load")}
       function run(n) {{ for (var i = 0; i < n; i++) load(); seen.push(loads); }}
       run(3);                                  // when it was taken is not known: load it every time
       taken = 1000; run(1); stillAt = 1000; run(5);
       taken = 31000; run(1); stillAt = 31000; run(5);
+      taken = 61000; there = false; run(5); there = true; run(1);      // Home Assistant was without the camera
       process.stdout.write(JSON.stringify([seen, tick, warm]));""")
-    assert out == [[3, 4, 4, 5, 5], 15, 5]
+    assert out == [[3, 4, 4, 5, 5, 5, 6], 21, 7]
 
 
 def test_a_stream_that_stops_sending_is_opened_again() -> None:
