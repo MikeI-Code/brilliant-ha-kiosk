@@ -42,7 +42,8 @@ Item {
     }
     function readFile(path) { return readUrl("file://" + path); }
     // The settings of the panel as they are now: get(KEY) is null where it is not set, on(KEY) is for a switch that
-    // is on unless a file says otherwise. From overrides.env (Home Assistant) before kiosk.env, the last line of
+    // is on unless a file says otherwise. keys(re) lists the names of the settings in both files that match re.
+    // From overrides.env (Home Assistant) before kiosk.env, the last line of
     // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for.
     // If the caller has already read both files, it can pass their contents.
     function settings(overText, envText) {
@@ -59,6 +60,10 @@ Item {
             env = parse(envText === undefined ? readFile("/etc/ha-kiosk/kiosk.env") : envText, off);
         return {
             get: function (key) { return over[key] !== undefined ? over[key] : env[key] !== undefined ? env[key] : null; },
+            keys: function (re) {
+                return Object.keys(env).concat(Object.keys(over))
+                    .filter(function (key, at, all) { return re.test(key) && all.indexOf(key) === at; }).sort();
+            },
             on: function (key) { return over[key] !== undefined ? !/^(0|off|false|no)\b/i.test(over[key]) : !off[key]; }
         };
     }

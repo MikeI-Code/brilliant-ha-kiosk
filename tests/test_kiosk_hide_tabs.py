@@ -17,8 +17,13 @@ from tests.test_kiosk_privacy_locks import _load
 
 MAIN = (ROOT / "native" / "main.qml").read_text(encoding="utf-8")
 LAYOUT_JS = (ROOT / "native" / "LovelaceLayout.js").read_text(encoding="utf-8")
-# Kind of tab -> title. The setting is <KIND>_TAB.
-TABS = {"music": "Music", "camera": "Cameras", "security": "Security", "capture": "Capture"}
+# Setting -> title of the tab that it hides.
+TABS = {
+    "MUSIC_PAGE": "Music",
+    "CAMERAS_PAGE": "Cameras",
+    "SECURITY_TAB": "Security",
+    "CAPTURE_APP": "Capture",
+}
 
 
 def _tile(entity: str) -> dict[str, Any]:
@@ -34,8 +39,8 @@ CAMERAS = {
 }
 LIGHTS = {"title": "Lights", "path": "lights", "cards": [_tile("light.hall")]}
 VIEWS = [HOME, MUSIC, CAMERAS, LIGHTS]
-HIDE_TABS = """function hideTabs(kinds) {
-    changeTabs(function () { tabSettings = { kinds: kinds, pages: [], order: [] }; });
+HIDE_TABS = """function hideTabs(off) {
+    changeTabs(function () { tabSettings = { off: off, order: [] }; });
 }"""
 ALL = ["Home", "Music", "Cameras", "Lights", "Security", "Capture"]
 
@@ -55,7 +60,7 @@ def _screen(steps: str, views: list[dict[str, Any]] = VIEWS) -> Any:
       var LovelaceLayout = (function () {{ {LAYOUT_JS.replace(".pragma library", "")}
           return {{ convert: convert, tabsOf: tabsOf, tabName: tabName, tabNames: tabNames }}; }})();
       var securityTab = {_property("securityTab")}, captureTab = {_property("captureTab")};
-      var win = globalThis, files = {{}}, said = {{ kinds: [], pages: [], order: [] }}, startTab = "", out = [];
+      var win = globalThis, files = {{}}, said = {{ off: [], order: [] }}, startTab = "", out = [];
       console.log = function () {{}};
       var Ha = {{ readFile: function (path) {{ return files[path.split("/").pop()] || ""; }},
         want: function () {{}} }};
@@ -96,18 +101,19 @@ def _line(name: str, start: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("kinds", "left"),
+    ("off", "left"),
     [
         ([], ALL),
-        (["music"], ["Home", "Cameras", "Lights", "Security", "Capture"]),
-        (["camera"], ["Home", "Music", "Lights", "Security", "Capture"]),
-        (["security"], ["Home", "Music", "Cameras", "Lights", "Capture"]),
-        (["capture"], ["Home", "Music", "Cameras", "Lights", "Security"]),
-        (["music", "camera", "security", "capture"], ["Home", "Lights"]),
+        (["MUSIC_PAGE"], ["Home", "Cameras", "Lights", "Security", "Capture"]),
+        (["CAMERAS_PAGE"], ["Home", "Music", "Lights", "Security", "Capture"]),
+        (["SECURITY_TAB"], ["Home", "Music", "Cameras", "Lights", "Capture"]),
+        (["CAPTURE_APP"], ["Home", "Music", "Cameras", "Lights", "Security"]),
+        (list(TABS), ["Home", "Lights"]),
+        (["SECURITY_PAGE", "CAPTURE_TAB", "MUSIC_TAB", "ATTIC_PAGE"], ALL),
     ],
 )
-def test_each_setting_hides_its_own_tab(kinds: list[str], left: list[str]) -> None:
-    text = "".join(f'{kind.upper()}_TAB="0"\n' for kind in kinds)
+def test_each_setting_hides_its_own_tab(off: list[str], left: list[str]) -> None:
+    text = "".join(f'{setting}="0"\n' for setting in off)
     steps = f"""files["overrides.env"] = {json.dumps(text)}; readHere();
       out = [titles(), securityIndex, captureIndex];"""
     titles, security, capture = _screen(steps)
@@ -120,49 +126,49 @@ def test_each_setting_hides_its_own_tab(kinds: list[str], left: list[str]) -> No
 def test_the_screen_reads_the_setting_as_the_mqtt_service_does() -> None:
     cases = {
         ("", ""): False,
-        ("", "MUSIC_TAB=0"): True,
-        ("", "MUSIC_TAB='0'"): True,
-        ("", "MUSIC_TAB=Off"): True,
-        ("", "MUSIC_TAB=false"): True,
-        ("", "MUSIC_TAB=no"): True,
-        ("", "MUSIC_TAB=1"): False,
-        ("", "MUSIC_TAB="): False,
-        ("", "MUSIC_TAB=none"): False,
-        ("", "#MUSIC_TAB=0"): False,
-        ('MUSIC_TAB="1"', "MUSIC_TAB=0"): False,  # the setting from Home Assistant has priority
-        ('MUSIC_TAB="0"', "MUSIC_TAB=1"): True,
-        ('DAY_LEVEL="9"', "MUSIC_TAB=0"): True,
-        ("", "MUSIC_TAB=0\nMUSIC_TAB=1"): False,  # the last line has priority
-        ("", "MUSIC_TAB=1\nMUSIC_TAB=0\n"): True,
+        ("", "MUSIC_PAGE=0"): True,
+        ("", "MUSIC_PAGE='0'"): True,
+        ("", "MUSIC_PAGE=Off"): True,
+        ("", "MUSIC_PAGE=false"): True,
+        ("", "MUSIC_PAGE=no"): True,
+        ("", "MUSIC_PAGE=1"): False,
+        ("", "MUSIC_PAGE="): False,
+        ("", "MUSIC_PAGE=none"): False,
+        ("", "#MUSIC_PAGE=0"): False,
+        ('MUSIC_PAGE="1"', "MUSIC_PAGE=0"): False,  # the setting from Home Assistant has priority
+        ('MUSIC_PAGE="0"', "MUSIC_PAGE=1"): True,
+        ('DAY_LEVEL="9"', "MUSIC_PAGE=0"): True,
+        ("", "MUSIC_PAGE=0\nMUSIC_PAGE=1"): False,  # the last line has priority
+        ("", "MUSIC_PAGE=1\nMUSIC_PAGE=0\n"): True,
     }
     script = (
         "var current = 0, startIndex = 0, startTab = '', tabSettings = {}, LovelaceLayout = { tabNames: String, tabName: String };\n"
         "function changeTabs(change) { change(); }\n"
         f"{UI_SETTINGS}\n"
         f"{_functions('main.qml', 'readTabs')}\n"
-        "readTabs(settings()); return tabSettings.kinds.indexOf('music') >= 0;"
+        "readTabs(settings()); return tabSettings.off.indexOf('MUSIC_PAGE') >= 0;"
     )
     assert _ui(script, list(cases)) == list(cases.values())
 
 
 def test_the_current_tab_stays_open_unless_it_is_hidden() -> None:
     """Hide and show each tab, with each page as the current one."""
-    steps = f"""{json.dumps(list(TABS))}.forEach(function (kind) {{ {json.dumps(ALL)}.forEach(function (page) {{
-        current = titles().indexOf(page); hideTabs([kind]);
-        var then = [kind, page, open(), pages.currentIndex === current];
+    steps = f"""{json.dumps(list(TABS))}.forEach(function (setting) {{ {json.dumps(ALL)}.forEach(function (page) {{
+        current = titles().indexOf(page); hideTabs([setting]);
+        var then = [setting, page, open(), pages.currentIndex === current];
         hideTabs([]); out.push(then.concat(open(), pages.currentIndex === current, titles().length));
       }}); }});"""
     expected = []
-    for kind, title in TABS.items():
+    for setting, title in TABS.items():
         for page in ALL:
             now = "Home" if page == title else page
-            expected.append([kind, page, now, True, now, True, len(ALL)])
+            expected.append([setting, page, now, True, now, True, len(ALL)])
     assert _screen(steps) == expected
 
 
 def test_reading_the_same_settings_again_does_not_create_the_pages_again() -> None:
     """All settings are read again when any of them changes, so most of the time the tabs are the same."""
-    steps = """files["kiosk.env"] = "MUSIC_TAB=0"; readHere(); current = 2;
+    steps = """files["kiosk.env"] = "MUSIC_PAGE=0"; readHere(); current = 2;
       var before = tabSettings; readHere(); out = [before === tabSettings, open()];"""
     assert _screen(steps) == [True, "Lights"]
 
@@ -170,7 +176,7 @@ def test_reading_the_same_settings_again_does_not_create_the_pages_again() -> No
 def test_a_message_is_shown_when_all_tabs_are_hidden() -> None:
     every = json.dumps(list(TABS))
     steps = f"""current = 1; hideTabs({every}); out.push(titles(), current, allHidden);
-      hideTabs(["camera", "security", "capture"]); out.push(titles(), current, allHidden);"""
+      hideTabs(["CAMERAS_PAGE", "SECURITY_TAB", "CAPTURE_APP"]); out.push(titles(), current, allHidden);"""
     assert _screen(steps, [MUSIC, CAMERAS]) == [[], 0, True, ["Music"], 0, False]
     assert "|| win.allHidden" in MAIN  # the condition for showing the message
     assert MAIN.count('win.allHidden ? "') == 2  # the message has two lines
@@ -182,30 +188,9 @@ def test_the_message_is_not_shown_on_a_panel_without_a_dashboard() -> None:
 
 
 def test_a_gesture_for_a_missing_tab_opens_the_first_tab() -> None:
-    steps = """hideTabs(["security", "capture"]); current = 2; out.push(open());
+    steps = """hideTabs(["SECURITY_TAB", "CAPTURE_APP"]); current = 2; out.push(open());
       openTab("5"); out.push(open(), pages.currentIndex);"""
     assert _screen(steps) == ["Cameras", "Home", 0]
-
-
-KINDS: list[tuple[dict[str, Any], str]] = [
-    (HOME, ""),
-    (MUSIC, "music"),
-    ({**MUSIC, "path": "sonos"}, "music"),
-    ({**MUSIC, "path": "players"}, ""),  # not the Music tab: the URL is different
-    (CAMERAS, "camera"),
-    ({**HOME, "path": "cameras"}, "camera"),  # identified by its URL, not by its cards
-    ({**HOME, "path": "Camera"}, "camera"),
-    ({"title": "Empty", "cards": []}, ""),
-    ({"title": "Sky", "cards": [{"type": "weather-forecast", "entity": "weather.home"}]}, ""),
-    ({**CAMERAS, "path": "yard"}, ""),  # has only cameras, but the URL is different
-]
-
-
-@needs_node
-def test_the_music_and_cameras_tabs_are_identified_by_url() -> None:
-    call = "input.map(function (v) { return tabKind(convert({ views: [v] }, String).pages[0]); })"
-    found = _run("LovelaceLayout.js", call, [view for view, _ in KINDS])
-    assert found == [kind for _, kind in KINDS]
 
 
 @needs_node
@@ -260,13 +245,10 @@ def test_the_recording_status_is_not_polled_when_the_capture_tab_is_hidden() -> 
             "TAB_ORDER=lights,home,lights",
             ["Lights", "Home", "Music", "Cameras", "Security", "Capture"],
         ),
-        ("HIDDEN_PAGES=lights,home", ["Music", "Cameras", "Security", "Capture"]),
+        ("LIGHTS_PAGE=0\nHOME_PAGE=off", ["Music", "Cameras", "Security", "Capture"]),
+        ("LIGHTS_PAGE=1\nHOME_PAGE=", ALL),
         (
-            "HIDDEN_PAGES=security,capture,attic",
-            ALL,
-        ),  # Security and Capture have their own settings
-        (
-            "HIDDEN_PAGES=home\nTAB_ORDER=security,home,lights\nMUSIC_TAB=0",
+            "HOME_PAGE=0\nTAB_ORDER=security,home,lights\nMUSIC_PAGE=0",
             ["Security", "Lights", "Cameras", "Capture"],
         ),
     ],
@@ -292,27 +274,28 @@ def test_a_page_that_is_not_in_the_order_is_last() -> None:
 
 
 @needs_node
-def test_every_page_has_a_unique_name() -> None:
+def test_every_page_has_a_unique_name_and_setting() -> None:
     views = [
-        {"title": "Downstairs", "path": "Living_Room"},  # the URL is used before the title
-        {"title": "Living  room"},
-        {"title": "Küche, oben (neu)"},
-        {"title": "Alarm", "path": "security"},  # a dashboard page, not the Security tab
-        {"title": ","},
-        {},
+        ({"title": "Downstairs", "path": "Living_Room"}, "living-room", "LIVING_ROOM_PAGE"),
+        ({"title": "Living  room"}, "living-room-2", "LIVING_ROOM_2_PAGE"),
+        ({"title": "Küche, oben (neu)"}, "küche-oben-neu", "K_UFC_CHE_OBEN_NEU_PAGE"),
+        ({"title": "K ufc che oben neu"}, "k-ufc-che-oben-neu-2", "K_UFC_CHE_OBEN_NEU_2_PAGE"),
+        ({"title": "Äö"}, "äö", "UE4_UF6_PAGE"),
+        ({"title": "1st floor"}, "1st-floor", "N_1ST_FLOOR_PAGE"),
+        ({"title": "N 1st floor"}, "n-1st-floor-2", "N_1ST_FLOOR_2_PAGE"),
+        ({"title": "🏠"}, "🏠", "U1F3E0_PAGE"),
+        ({"title": "Alarm", "path": "security"}, "security-2", "SECURITY_2_PAGE"),
+        ({"title": ","}, "page", "PAGE_PAGE"),
+        ({}, "page-2", "PAGE_2_PAGE"),
     ]
     call = (
-        "tabsOf(convert({ views: input }, String).pages.concat({ type: 'security' }),"
-        " { kinds: [], pages: [], order: [] }).map(function (p) { return p.tab; })"
+        "tabsOf(convert({ views: input }, String).pages.concat({ type: 'security' }, { type: 'capture' }),"
+        " { off: [], order: [] }).map(function (p) { return [p.tab, p.setting]; })"
     )
-    assert _run("LovelaceLayout.js", call, views) == [
-        "living-room",
-        "living-room-2",
-        "küche-oben-neu",
-        "security-2",
-        "page",
-        "page-2",
-        "security",
+    assert _run("LovelaceLayout.js", call, [view for view, _, _ in views]) == [
+        *([tab, setting] for _, tab, setting in views),
+        ["security", "SECURITY_TAB"],
+        ["capture", "CAPTURE_APP"],
     ]
 
 
@@ -381,7 +364,7 @@ def test_only_icons_are_shown_when_a_name_does_not_fit() -> None:
         ("START_TAB=' Lights '", "Lights"),
         ("START_TAB=attic", "Home"),  # this tab does not exist
         ("START_TAB=security\nSECURITY_TAB=0", "Home"),
-        ("START_TAB=lights\nHIDDEN_PAGES=lights\nTAB_ORDER=music", "Music"),
+        ("START_TAB=lights\nLIGHTS_PAGE=0\nTAB_ORDER=music", "Music"),
     ],
 )
 def test_the_panel_returns_to_its_start_tab(settings: str, expected: str) -> None:
@@ -458,9 +441,9 @@ def test_recordings_are_refused_when_the_capture_tab_is_hidden(
     for key in ("ALLOW_MIC", "ALLOW_CAMERA"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("KIOSK_CAPTURE", "1")
-    monkeypatch.setenv("CAPTURE_TAB", shown)
+    monkeypatch.setenv("CAPTURE_APP", shown)
     capture = _load(monkeypatch, "ha-kiosk-capture")
     monkeypatch.setattr(capture.Recorder, "_run", lambda self, target: None)
-    refused = (False, "the Capture tab is off (CAPTURE_TAB=0)")
+    refused = (False, "the Capture tab is off (CAPTURE_APP=0)")
     answer = capture.Recorder(None, None).start("audio", source)
     assert answer == (refused if shown == "0" else (True, ""))

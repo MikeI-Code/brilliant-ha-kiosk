@@ -232,10 +232,8 @@ UNSET = {
     "light_sensor": "",
     "text_scale": "1.0",
     "tab_labels": "auto",
-    "music_tab": "ON",
-    "camera_tab": "ON",
     "security_tab": "ON",
-    "capture_tab": "ON",
+    "capture_app": "ON",
     "start_tab": "first_tab",
     "idle_dim_secs": "300",
     "night_wake_secs": "180",
@@ -308,10 +306,8 @@ RUNS = {
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
     "text_scale": DISPLAY,
     "tab_labels": DISPLAY,
-    "music_tab": [],  # the UI reads these again when the file changes
-    "camera_tab": [],
-    "security_tab": [],
-    "capture_tab": off("capture"),  # KIOSK_CAPTURE is not on
+    "security_tab": [],  # the UI reads this again when the file changes
+    "capture_app": off("capture"),  # KIOSK_CAPTURE is not on
     "start_tab": [],
     "idle_dim_secs": DISPLAY,
     "night_wake_secs": DISPLAY,
@@ -1181,7 +1177,7 @@ def test_several_settings_are_written_together_or_not_at_all(
 @pytest.mark.parametrize(
     ("filename", "keys"),
     [
-        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO CAPTURE_TAB"),
+        ("ha-kiosk-capture.py", "KIOSK_CAPTURE CAPTURE_VIDEO CAPTURE_APP"),
         ("ha-kiosk-voice.py", "KIOSK_VOICE"),
         ("ha-kiosk-intercom.py", "KIOSK_INTERCOM INTERCOM_MIC"),
     ],

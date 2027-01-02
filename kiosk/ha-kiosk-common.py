@@ -104,7 +104,7 @@ def denied(value):
 
 
 def switched_off(value):
-    """True if the value is 0/off/false/no. For settings that are on by default (SCREENSAVER_WEATHER, CAPTURE_TAB)."""
+    """True if the value is 0/off/false/no. For settings that are on by default (SCREENSAVER_WEATHER, CAPTURE_APP)."""
     return bool(re.match(r"(0|off|false|no)\b", str(value or ""), re.I))
 
 

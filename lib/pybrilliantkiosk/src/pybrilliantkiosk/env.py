@@ -172,12 +172,9 @@ KNOWN_KEYS = frozenset(
         "SECURITY_TAB",
         "SECURITY_ACCESS",
         "SECURITY_DEVICES",
-        "MUSIC_TAB",
-        "CAMERA_TAB",
-        "CAPTURE_TAB",
+        "CAPTURE_APP",
         "TAB_ORDER",
         "START_TAB",
-        "HIDDEN_PAGES",
         "PANEL_GROUP",
         "ALLOW_MIC",
         "ALLOW_CAMERA",
@@ -195,6 +192,7 @@ KNOWN_KEYS = frozenset(
 )
 _GESTURE_KEY_RE = re.compile(r"^GESTURE_[23]_(TAP|SWIPE_(LEFT|RIGHT|UP|DOWN))$")
 _SLIDER_KEY_RE = re.compile(r"^SLIDER_(TARGET|GANG|FEED)_[1-9]$")
+_PAGE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*_PAGE$")  # one for each dashboard page
 SECRET_MARKERS = ("PASSWORD", "TOKEN", "SECRET")
 MASK = "********"
 
@@ -247,7 +245,8 @@ def validate_setting_key(key: str, allowed: Collection[str] | None = None) -> st
     """
     validate_key(key)
     known = KNOWN_KEYS if allowed is None else allowed
-    if key not in known and not _GESTURE_KEY_RE.match(key) and not _SLIDER_KEY_RE.match(key):
+    patterns = (_GESTURE_KEY_RE, _SLIDER_KEY_RE, _PAGE_KEY_RE)
+    if key not in known and not any(pattern.match(key) for pattern in patterns):
         raise InvalidArgument(f"unknown setting: {key!r}")
     return key
 

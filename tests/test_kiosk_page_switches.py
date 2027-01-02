@@ -38,8 +38,9 @@ PAGES = {
     "garden": "Garden",
     "küche": "Küche",
 }
-KINDS = {"music": "music", "cameras": "camera"}
-KITCHEN = "page_d4b04d033b0e"  # küche, hashed because MQTT discovery topics must be ASCII
+KITCHEN = "k_ufc_che_page"  # küche: MQTT discovery topics must be ASCII
+BAD_SETTING = '{"pages": [{"tab": "x", "title": "X", "setting": "HA_URL"}]}'  # not a page setting
+SWITCHES = {"home_page", "music_page", "cameras_page", "garden_page", KITCHEN}
 
 
 class Dashboard:
@@ -50,7 +51,12 @@ class Dashboard:
 
     def write(self, pages: dict[str, str]) -> None:
         made = [
-            {"tab": tab, "title": title, "kind": KINDS.get(tab, "")} for tab, title in pages.items()
+            {
+                "tab": tab,
+                "title": title,
+                "setting": tab.upper().replace("Ü", "_UFC_").replace("-", "_") + "_PAGE",
+            }
+            for tab, title in pages.items()
         ]
         self.text(json.dumps({"pages": made}))
 
@@ -78,7 +84,7 @@ def panel(mqtt_mod: types.ModuleType, tmp_path: Path) -> Any:  # noqa: F811
 
 
 def _switches(k: Any) -> set[str]:
-    return {key for key in k.offered if key.startswith("page_")}
+    return {key for key in k.offered if key.endswith("_page")}
 
 
 def _published(k: Any) -> dict[str, dict[str, Any]]:
@@ -87,44 +93,45 @@ def _published(k: Any) -> dict[str, dict[str, Any]]:
     found = {
         topic[len(start) : -len(end)]: json.loads(payload) if payload else {}
         for topic, payload, _retain in k.c.published
-        if topic.startswith(f"{start}page_") and topic.endswith(end)
+        if topic.startswith(start) and topic.endswith(f"_page{end}")
     }
     k.c.published.clear()
     return found
 
 
 def test_each_page_has_a_switch_that_is_on_by_default(panel: Any) -> None:
-    assert _switches(panel) == {"page_home", "page_garden", KITCHEN}
+    assert _switches(panel) == SWITCHES
     assert {panel.last[key] for key in _switches(panel)} == {"ON"}
     panel.publish_discovery()
     configs = _published(panel)
-    assert {c["name"] for c in configs.values()} == {"Home tab", "Garden tab", "Küche tab"}
+    assert {c["name"] for c in configs.values()} == {f"{title} tab" for title in PAGES.values()}
     for key, config in configs.items():
         assert config["entity_category"] == "config"
         assert config["command_topic"] == f"{panel.base}/{key}/set"
         assert key.isascii()
     panel._poll_settings()
-    said = json.loads(panel.last["page_garden/attributes"])
+    said = json.loads(panel.last["garden_page/attributes"])
     assert said["explanation"] == "Shows the dashboard page Garden on the panel."
 
 
 @pytest.mark.parametrize(
     ("before", "key", "payload", "after"),
     [
-        ("", "page_garden", "OFF", "garden"),
-        ("office", "page_garden", "off", "office,garden"),
-        ("Office, Garden ,,pool", "page_garden", "ON", "Office,pool"),  # extra spaces and commas
-        ("garden", "page_garden", "ON", ""),
-        ("garden", KITCHEN, "OFF", "garden,küche"),
+        ("", "garden_page", "OFF", {"GARDEN_PAGE": "0"}),
+        ("OFFICE_PAGE=0", "garden_page", "off", {"GARDEN_PAGE": "0"}),
+        ("GARDEN_PAGE=0", "garden_page", "ON", {"GARDEN_PAGE": "1"}),
+        ("GARDEN_PAGE=off", "garden_page", "ON", {"GARDEN_PAGE": "1"}),
+        ("GARDEN_PAGE=0", KITCHEN, "OFF", {"K_UFC_CHE_PAGE": "0"}),
+        ("", "music_page", "OFF", {"MUSIC_PAGE": "0"}),
     ],
 )
 def test_a_switch_changes_only_its_own_page(
-    panel: Any, before: str, key: str, payload: str, after: str
+    panel: Any, before: str, key: str, payload: str, after: dict[str, str]
 ) -> None:
-    panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nHIDDEN_PAGES='{before}'\n")
+    panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\n{before}\n")
     assert _state(panel, key) == ("OFF" if payload == "ON" else "ON")
     _send(panel, key, payload)
-    assert _overrides(panel) == {"HIDDEN_PAGES": after}
+    assert _overrides(panel) == after
     assert panel.last[key] == payload.upper()
     assert _change(panel) == ("applied", key, None)
     assert panel.mod.restarts == []  # the screen reads the file again without a restart
@@ -133,36 +140,37 @@ def test_a_switch_changes_only_its_own_page(
 
 
 def test_invalid_commands_and_unknown_pages_are_ignored(panel: Any) -> None:
-    _send(panel, "page_garden", "garden,home")
-    assert _change(panel) == ("refused", "page_garden", "not_an_option")
-    for key in ("page_attic", "page_music", "hidden_pages", "tab_order"):
+    _send(panel, "garden_page", "garden,home")
+    assert _change(panel) == ("refused", "garden_page", "not_an_option")
+    for key in ("attic_page", "music_tab", "tab_order"):
         _send(panel, key, "OFF")
-    assert _change(panel)[1] == "page_garden"
+    assert _change(panel)[1] == "garden_page"
     assert _overrides(panel) == {}
 
 
 def test_switches_are_added_and_removed_with_the_pages(panel: Any) -> None:
     panel._poll_settings()
     assert _published(panel) == {}  # no change, so nothing is published
-    _send(panel, "page_garden", "OFF")
+    _send(panel, "garden_page", "OFF")
     panel.dashboard.write({"home": "Home", "garden": "Yard", "pool": "Pool"})
     panel._poll_settings()
     said = _published(panel)
-    assert said.pop(KITCHEN) == {}  # the page was deleted
+    for key in ("music_page", "cameras_page", KITCHEN):
+        assert said.pop(key) == {}  # the page was deleted
     assert {key: config["name"] for key, config in said.items()} == {
-        "page_home": "Home tab",
-        "page_garden": "Yard tab",  # the same page with a new title
-        "page_pool": "Pool tab",
+        "home_page": "Home tab",
+        "garden_page": "Yard tab",  # the same page with a new title
+        "pool_page": "Pool tab",
     }
-    assert (panel.last["page_pool"], panel.last["page_garden"]) == ("ON", "OFF")
+    assert (panel.last["pool_page"], panel.last["garden_page"]) == ("ON", "OFF")
     panel.dashboard.write({"home": "Home"})
     panel._poll_settings()
     panel.dashboard.write({"home": "Home", "garden": "Garden"})
-    assert _state(panel, "page_garden") == "OFF"  # the page was added again, and keeps its setting
+    assert _state(panel, "garden_page") == "OFF"  # the page was added again, and keeps its setting
 
 
 @pytest.mark.parametrize(
-    "trouble", ["", '{"pages": [{"tab"', '{"pages": [{"title": "Old"}]}', "[]", "gone"]
+    "trouble", ["", '{"pages": [{"tab"', '{"pages": [{"title": "Old"}]}', BAD_SETTING, "[]", "gone"]
 )
 def test_switches_are_kept_when_the_page_file_cannot_be_read(panel: Any, trouble: str) -> None:
     before = _switches(panel)
@@ -193,13 +201,14 @@ def test_the_switch_of_a_page_deleted_while_the_service_was_stopped_is_removed(p
     panel.dashboard.write({"home": "Home", "garden": "Garden"})
     panel.publish_discovery()
     said = _published(panel)
-    assert said.pop(KITCHEN) == {}
-    assert set(said) == {"page_home", "page_garden"}
+    for key in ("music_page", "cameras_page", KITCHEN):
+        assert said.pop(key) == {}
+    assert set(said) == {"home_page", "garden_page"}
     assert all(said.values())
 
 
 @pytest.mark.parametrize(
-    "during", ["music_tab", "photo_secs"]
+    "during", ["security_tab", "photo_secs"]
 )  # before Start tab is published, and after
 @pytest.mark.parametrize("before", [None, {"home": "Home", "pool": "Pool"}])
 def test_pages_written_during_discovery_get_their_switches(
@@ -228,10 +237,10 @@ def test_pages_written_during_discovery_get_their_switches(
     start = [p for topic, p, _ in k.c.published if topic.endswith("/start_tab/config")][-1]
     assert json.loads(start)["options"] == ["First tab", "Home", "Garden", "Security", "Capture"]
     said = _published(k)
-    assert said.pop("page_pool", {}) == {}
-    assert set(said) == {"page_home", "page_garden"}
+    assert said.pop("pool_page", {}) == {}
+    assert set(said) == {"home_page", "garden_page"}
     assert all(said.values())
-    assert k.last["page_garden"] == "ON"
+    assert k.last["garden_page"] == "ON"
 
 
 def test_a_panel_without_a_dashboard_has_no_page_switches(panel: Any) -> None:
@@ -330,7 +339,7 @@ ODD = [
 @needs_node
 def test_the_screen_and_the_service_convert_names_the_same_way(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
     script = LAYOUT_JS.replace(".pragma library", "") + (
-        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS]));"
+        f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), Object.keys(OWN_TABS)]));"
     )
     names, own = _node(script)
     assert [mqtt_mod.tab_name(text) for text in ODD] == names
@@ -349,18 +358,17 @@ def test_each_switch_hides_the_page_in_its_name(
         {"title": "Lights", "cards": []},
         {"title": "Lights", "cards": []},
         {"title": "Security", "cards": []},
-        {"title": "Music", "cards": []},  # not the Music tab, because it has no URL
+        {"title": "Music", "cards": []},
         {"title": "Küche & Bad", "cards": []},
-    ]
-    own = [  # these use the Music tab and Cameras tab switches
+        {"title": "1st floor", "cards": []},
         {"title": "Songs", "path": "sonos", "cards": []},
         {"title": "Doors", "path": "camera", "cards": []},
     ]
     k = _with_pages(mqtt_mod, tmp_path, None)
-    k.dashboard.text(json.dumps(_screen("out = made;", views + own)))
+    k.dashboard.text(json.dumps(_screen("out = made;", views)))
     k._poll_settings()
     titles = [view["title"] for view in views]
-    switches = [s for s in k.offered.values() if s.reader == "page"]
+    switches = [s for s in k.offered.values() if s.key.endswith("_page")]
     assert [s.name for s in switches] == [f"{title} tab" for title in titles]
     for at, s in enumerate(switches):
         _send(k, s.key, "OFF")
@@ -388,14 +396,14 @@ async def test_home_assistant_has_the_switches_and_the_list(
     k.c.publish(f"{k.base}/availability", "online", retain=True)
     k._poll_settings()
     await _deliver(hass, k)
-    garden, start = _entity(hass, "switch", "page_garden"), _entity(hass, "select", "start_tab")
+    garden, start = _entity(hass, "switch", "garden_page"), _entity(hass, "select", "start_tab")
     assert hass.states.get(garden).state == "on"
     assert hass.states.get(garden).attributes["friendly_name"].endswith("Garden tab")
     assert hass.states.get(_entity(hass, "switch", KITCHEN)).state == "on"
     await hass.services.async_call("switch", "turn_off", {"entity_id": garden}, blocking=True)
-    assert await _to_panel(hass, mqtt_mock, k) == [f"{k.base}/page_garden/set"]
+    assert await _to_panel(hass, mqtt_mock, k) == [f"{k.base}/garden_page/set"]
     assert hass.states.get(garden).state == "off"
-    assert _overrides(k) == {"HIDDEN_PAGES": "garden"}
+    assert _overrides(k) == {"GARDEN_PAGE": "0"}
 
     assert hass.states.get(start).state == "First tab"
     assert hass.states.get(start).attributes["options"] == [
@@ -424,4 +432,4 @@ async def test_home_assistant_has_the_switches_and_the_list(
     assert hass.states.get(start).state == "Yard"
     registry = er.async_get(hass)
     assert registry.async_get_entity_id("switch", "mqtt", f"{NODE}_{KITCHEN}") is None
-    assert registry.async_get_entity_id("switch", "mqtt", f"{NODE}_page_home")
+    assert registry.async_get_entity_id("switch", "mqtt", f"{NODE}_home_page")

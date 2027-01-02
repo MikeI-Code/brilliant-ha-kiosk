@@ -49,16 +49,15 @@ Window {
     }
     function openStartTabIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartTab(); }
 
-    // The tab settings: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = hidden), HIDDEN_PAGES, and
-    // TAB_ORDER. The page of a hidden tab is not created. readSettings below reads them again when a settings
-    // file changes, so no restart is needed.
-    property var tabSettings: ({ kinds: [], pages: [], order: [] })
+    // The tab settings: TAB_ORDER, and the settings that hide a tab (0 = hidden): <NAME>_PAGE for a dashboard
+    // page, <NAME>_APP for an app, and SECURITY_TAB. The page of a hidden tab is not created. readSettings below
+    // reads them again when a settings file changes, so no restart is needed.
+    property var tabSettings: ({ off: [], order: [] })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
     function readTabs(set) {             // set: the result of Ha.settings()
         var wanted = {
-            kinds: ["music", "camera", "security", "capture"].filter(function (kind) {
-                return /^(0|off|false|no)\b/i.test(set.get(kind.toUpperCase() + "_TAB")); }),
-            pages: LovelaceLayout.tabNames(set.get("HIDDEN_PAGES")),
+            off: set.keys(/_(PAGE|APP)$|^SECURITY_TAB$/).filter(function (key) {
+                return /^(0|off|false|no)\b/i.test(set.get(key)); }),
             order: LovelaceLayout.tabNames(set.get("TAB_ORDER"))
         };
         if (JSON.stringify(wanted) !== JSON.stringify(tabSettings)) changeTabs(function () { tabSettings = wanted; });

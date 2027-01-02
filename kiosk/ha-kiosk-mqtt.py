@@ -45,7 +45,6 @@ and Brilliant's own switch for its firmware updates (common.FirmwareUpdates), ev
 reads Brilliant's bus: no calibration, HomeKit or BLE variable is ever written.
 """
 import functools
-import hashlib
 import json
 import math
 import os
@@ -227,8 +226,7 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
 #            nearest the number that is set; "stock_art": where it is not set, what the setting's
-#            old name STOCK_ART says (OLD_STOCK_ART); "page": the switch for one dashboard page, whose name is
-#            in options; "tab": a select with tab names as options
+#            old name STOCK_ART says (OLD_STOCK_ART); "tab": a select with tab names as options
 #   names    what Home Assistant calls the options of a select, one for each, where the words of the
 #            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
@@ -267,23 +265,19 @@ SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
 OWN_TABS = {"security": "Security", "capture": "Capture"}
 FIRST_TAB = "first_tab"                 # the "Start tab" option for an empty START_TAB. tab_name never returns it: it has a _
 PAGES = common.LAYOUT_CACHE
-PAGE_KEY = re.compile(r"page_.+")       # the entity keys made by page_key
+PAGE_SETTING = re.compile(r"[A-Z][A-Z0-9_]*_PAGE")      # made by pageSetting in LovelaceLayout.js
+PAGE_KEY = re.compile(r".+_page")       # the entity keys of the page switches
 
 
 def tab_name(text):
-    """The name of a tab in TAB_ORDER, START_TAB, and HIDDEN_PAGES. Same as tabName in LovelaceLayout.js."""
+    """The name of a tab in TAB_ORDER and START_TAB. Same as tabName in LovelaceLayout.js."""
     return re.sub(r"[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+", "-", str(text or "").lower()).strip("-")
 
 
-def page_key(name):
-    """The entity key of a page's switch. MQTT discovery topics must be ASCII, so other names are hashed."""
-    return "page_" + (name if name.isascii() else hashlib.sha256(name.encode()).hexdigest()[:12])
-
-
-def _page(name, title):
-    """The switch for one dashboard page. It is off when the page's name is in HIDDEN_PAGES."""
-    return Setting(page_key(name), "HIDDEN_PAGES", "switch", f"{title} tab", "mdi:tab", (), reader="page",
-                   options=(name,), says=f"Shows the dashboard page {title} on the panel.")
+def _page(title, setting):
+    """The switch for one dashboard page. ``setting`` is its name in kiosk.env, such as GARDEN_PAGE."""
+    return _switch(setting.lower(), setting, f"{title} tab", "mdi:tab", (), default="1", reader="unless_off",
+                   says=f"Shows the dashboard page {title} on the panel.")
 
 
 def _saver_place(widget, name, icon, default):
@@ -384,19 +378,14 @@ SETTINGS = (
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
             says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when a name does not fit.")),
     # Show or hide a tab. No service restart is needed: the UI reads these again when a settings file
-    # changes (readTabs in main.qml).
-    _switch("music_tab", "MUSIC_TAB", "Music tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Music tab on the panel. When off, media tiles on other tabs still work.")),
-    _switch("camera_tab", "CAMERA_TAB", "Cameras tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Cameras tab on the panel. This is the dashboard view with the URL cameras. "
-                  "When off, doorbell and camera pop-ups still work.")),
+    # changes (readTabs in main.qml). The dashboard pages have switches too (_page).
     # This only shows or hides the tab. SECURITY_ACCESS controls what the panel is allowed to do, and can
     # only be set in kiosk.env.
     _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
             says=("Shows the Security tab on the panel, if an alarm, locks, or doorbells are connected to Brilliant. "
                   "When off, the security status on Home and the doorbell pop-up still work.")),
     # The capture service also reads this, and refuses all recordings when the tab is hidden.
-    _switch("capture_tab", "CAPTURE_TAB", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
+    _switch("capture_app", "CAPTURE_APP", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
             says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
                   "including those started by Home Assistant, because the screen could not show that it is recording.")),
     # KioskMqtt.offered adds the dashboard pages to these options, and adds a switch for each page.
@@ -729,8 +718,6 @@ def setting_state(s, cfg, base=None):
         return "OFF" if raw in ("off", "0") else "ON"
     if s.reader == "unless_off":        # Screensaver.qml: off for a deny word, else on
         return "OFF" if common.switched_off(raw) else "ON"
-    if s.reader == "page":
-        return "OFF" if s.options[0] in map(tab_name, (raw or "").split(",")) else "ON"
     if (s.default if raw is None else raw) != "1":
         return "OFF"
     return "OFF" if base is not None and switch_blocked(s, base, cfg) else "ON"
@@ -751,12 +738,6 @@ def setting_value(s, payload, cfg):
     payload = payload.upper()           # a switch has always taken `on` and `off` as well
     if s.reader == "word" and payload in ("ON", "OFF"):
         return "off" if payload == "OFF" else s.default if setting_state(s, cfg) == "OFF" else cfg.get(s.var, s.default)
-    if s.reader == "page" and payload in ("ON", "OFF"):     # keep the other names, even of deleted pages
-        hidden, (name,) = cfg.get(s.var, ""), s.options
-        if setting_state(s, cfg) == payload:
-            return hidden
-        others = [other.strip() for other in hidden.split(",") if tab_name(other) not in ("", name)]
-        return ",".join(others + [name] * (payload == "OFF"))
     return {"ON": "1", "OFF": "0"}.get(payload)
 
 
@@ -1140,7 +1121,7 @@ class KioskMqtt:
     resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
     on_written = None                   # the bridge's: called with the settings a command wrote
     night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
-    pages = None                        # {name: (title, kind)} of the dashboard's pages; None: not read yet
+    pages = None                        # {name: (title, setting)} of the dashboard's pages; None: not read yet
     paging = threading.Lock()           # held while the pages are read and published: two threads do this
     pages_seen = None                   # modification time and size of the file they were read from (_look_for_pages)
     said = None                         # the settings the states were last worked out from (_poll_settings)
@@ -1172,11 +1153,10 @@ class KioskMqtt:
                    for key, s in SETTING_BY_KEY.items() if key not in without}
         pages = self.pages or {}
         tabs = {FIRST_TAB: offered["start_tab"].names[0]}
-        for name, title in {**{name: title for name, (title, _kind) in pages.items()}, **OWN_TABS}.items():
+        for name, title in {**{name: title for name, (title, _setting) in pages.items()}, **OWN_TABS}.items():
             tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # for example, a page with the title Security
         offered["start_tab"] = offered["start_tab"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
-        # Pages with a kind are the Music and Cameras tabs, which already have a switch.
-        offered.update({page_key(name): _page(name, title) for name, (title, kind) in pages.items() if not kind})
+        offered.update({setting.lower(): _page(title, setting) for title, setting in pages.values()})
         return offered
 
     def _look_for_pages(self, base):
@@ -1194,8 +1174,10 @@ class KioskMqtt:
                 if seen == self.pages_seen:
                     return False
                 with open(PAGES, encoding="utf-8") as f:
-                    pages = {page["tab"]: (" ".join(page["title"].split()), page["kind"])
+                    pages = {page["tab"]: (" ".join(page["title"].split()), page["setting"])
                              for page in json.load(f)["pages"]}
+                if not all(PAGE_SETTING.fullmatch(setting) for _title, setting in pages.values()):
+                    return False
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 return False            # missing, incomplete, or written by an older version
             self.pages, self.pages_seen = pages, seen
@@ -1205,7 +1187,7 @@ class KioskMqtt:
         """Publish a switch for each page and the options of Start tab. Remove the switches of deleted pages."""
         offered = self.offered
         for s in offered.values():
-            if s.reader in ("page", "tab"):
+            if s.reader == "tab" or PAGE_KEY.fullmatch(s.key):
                 self._cfg(s.kind, s.key, setting_config(s, self.base))
                 self.last.pop(s.key, None)      # send the state again: the title of the selected tab may have changed
         self._withdraw_recorded("switch", PAGE_KEY, offered)

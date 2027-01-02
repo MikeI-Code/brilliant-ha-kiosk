@@ -122,15 +122,7 @@ function itemsOf(card) {
     return [it];
 }
 
-// The kind of a page: "music", "camera", "security", or "capture" if it has its own setting (MUSIC_TAB and so on),
-// else "". Music and Cameras are identified only by the view's URL, not by the cards on the page.
-function tabKind(page) {
-    if (page.type === "music" || page.type === "sonos") return "music";
-    if (page.type) return page.type;
-    return page.path === "cameras" || page.path === "camera" ? "camera" : "";
-}
-
-// Converts a URL or title to the tab name used in TAB_ORDER, START_TAB, HIDDEN_PAGES, and "page:" gestures.
+// Converts a URL or title to the tab name used in TAB_ORDER, START_TAB, and "page:" gestures.
 // "Living room" becomes living-room, and "Garden (back)" becomes garden-back: ASCII characters other than
 // letters and digits are replaced with a hyphen.
 function tabName(text) {
@@ -138,34 +130,43 @@ function tabName(text) {
 }
 function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
 
-// Tabs that are not dashboard pages. The type is also the tab name. HIDDEN_PAGES does not apply to them, because
-// they have their own settings (SECURITY_TAB, CAPTURE_TAB).
-var OWN_TABS = ["security", "capture"];
+// Tabs that are not dashboard pages (apps): the type, which is also the tab name, and the setting that shows or
+// hides the tab. New apps use <NAME>_APP. SECURITY_TAB is older and keeps its name.
+var OWN_TABS = { security: "SECURITY_TAB", capture: "CAPTURE_APP" };
 
-// Sets page.tab (the tab name, from the view's URL, or from its title if it has no URL) and page.kind (tabKind).
-// The MQTT service reads both from the layout file that main.qml saves, and adds a switch for each page without a kind.
-// Names are unique: a second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS.
+// The setting that shows or hides a dashboard page: living-room has LIVING_ROOM_PAGE. Setting names can only have A to Z,
+// digits, and underscores, and must start with a letter. Other characters are replaced with their Unicode number,
+// so küche has K_UFC_CHE_PAGE, and a name that starts with a digit gets N_ in front.
+function pageSetting(tab) {
+    var name = Array.from(tab).map(function (c) {
+        if (/[a-z0-9]/.test(c)) return c.toUpperCase();
+        return c === "-" ? "_" : "_U" + c.codePointAt(0).toString(16).toUpperCase() + "_";
+    }).join("").replace(/_+/g, "_").replace(/^_/, "").replace(/_$/, "");
+    return (/^[0-9]/.test(name) ? "N_" : "") + name + "_PAGE";
+}
+
+// Sets page.tab (the tab name, from the view's URL, or from its title if it has no URL) and page.setting (the setting
+// that shows or hides it). The MQTT service reads both from the layout file that main.qml saves. Both are unique: a
+// second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS.
 function nameTabs(pages) {
-    var taken = OWN_TABS.slice();
+    var names = Object.keys(OWN_TABS), settings = [];
     pages.forEach(function (page) {
-        page.kind = tabKind(page);
-        if (OWN_TABS.indexOf(page.type) >= 0) { page.tab = page.type; return; }
+        if (OWN_TABS[page.type]) { page.tab = page.type; page.setting = OWN_TABS[page.type]; return; }
         var name = tabName(page.path) || tabName(page.title) || "page", free = name;
-        for (var n = 2; taken.indexOf(free) >= 0; n++) free = name + "-" + n;
-        taken.push(free);
+        for (var n = 2; names.indexOf(free) >= 0 || settings.indexOf(pageSetting(free)) >= 0; n++) free = name + "-" + n;
         page.tab = free;
+        page.setting = pageSetting(free);
+        names.push(free);
+        settings.push(page.setting);
     });
 }
 
-// Returns the tabs to show, in order. settings: { kinds, pages, order } = the hidden kinds (tabKind), the names of
-// the hidden pages, and the tab names in the wanted order. Tabs that are not in the order are placed last.
+// Returns the tabs to show, in order. settings: { off, order } = the settings that are off (page.setting), and the tab
+// names in the wanted order. Tabs that are not in the order are placed last.
 function tabsOf(pages, settings) {
     nameTabs(pages);
     function place(page) { return settings.order.indexOf(page.tab); }
-    var shown = pages.filter(function (page) {
-        return settings.kinds.indexOf(page.kind) < 0
-            && (OWN_TABS.indexOf(page.type) >= 0 || settings.pages.indexOf(page.tab) < 0);
-    });
+    var shown = pages.filter(function (page) { return settings.off.indexOf(page.setting) < 0; });
     return shown.filter(function (page) { return place(page) >= 0; })
         .sort(function (a, b) { return place(a) - place(b); })          // names are unique, so no two are equal
         .concat(shown.filter(function (page) { return place(page) < 0; }));

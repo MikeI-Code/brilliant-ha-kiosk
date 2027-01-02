@@ -69,7 +69,7 @@ def _topics():
 # overrides.env): for these, and no other key, a value there wins over the unit's environment
 # (kiosk.env). The privacy locks and the connection settings are the unit's alone. With none of
 # them there ENV is os.environ itself, as it always was.
-HA_KEYS = ("KIOSK_CAPTURE", "CAPTURE_VIDEO", "CAPTURE_TAB")
+HA_KEYS = ("KIOSK_CAPTURE", "CAPTURE_VIDEO", "CAPTURE_APP")
 ENV = common.service_env(os.environ, HA_KEYS)
 RATE, CHUNK = 16000, 1024                      # 16 kHz mono S16_LE, 64 ms chunks
 PORT = int(ENV.get("CAPTURE_PORT", "10720"))
@@ -103,7 +103,7 @@ def log(msg):
 UPLOAD = ENV.get("CAPTURE_UPLOAD", "0") == "1"
 UPLOAD_DIR = ENV.get("CAPTURE_UPLOAD_DIR", "").strip("/")
 
-TAB_HIDDEN = common.switched_off(ENV.get("CAPTURE_TAB"))      # the screen can't show that it is recording
+TAB_HIDDEN = common.switched_off(ENV.get("CAPTURE_APP"))      # the screen can't show that it is recording
 
 
 def upload_to_ha(path, kind, ext, clip_id):
@@ -350,7 +350,7 @@ class Recorder:
             return False, ("video capture is off (CAPTURE_VIDEO=0)" if CAM_SUPPORTED
                            else "the camera is not supported on this panel yet")
         if TAB_HIDDEN:
-            return False, "the Capture tab is off (CAPTURE_TAB=0)"
+            return False, "the Capture tab is off (CAPTURE_APP=0)"
         with self.lock:
             if self.previewing or self.state in ("recording", "processing"):
                 return False, "busy"
