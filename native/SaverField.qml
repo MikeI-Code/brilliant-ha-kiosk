@@ -22,6 +22,8 @@ Item {
     property string fly
 
     readonly property bool moving: true
+    property bool bare: false           // nothing behind the lights: something else is there (SaverLizard.qml)
+    property bool driven: false         // step() is called from outside, so that all that moves is drawn together
     property int count: 120
     property int rate: Ha.usualRate     // pictures a second: what this costs the processor grows with it
     property real speed: pace
@@ -55,9 +57,9 @@ Item {
         t = (t + Math.min(250, Math.max(0, now - last)) / 1000 * speed) % 64;
         last = now;
     }
-    Timer { interval: 1000 / field.rate; repeat: true; running: true; onTriggered: field.step() }
+    Timer { interval: 1000 / field.rate; repeat: true; running: !field.driven; onTriggered: field.step() }
 
-    Rectangle { anchors.fill: parent; color: "black" }
+    Rectangle { anchors.fill: parent; color: "black"; visible: !field.bare }
     ShaderEffect {
         id: effect
         anchors.fill: parent

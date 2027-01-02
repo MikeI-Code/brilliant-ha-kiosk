@@ -121,7 +121,7 @@ Bundle layout (`scripts/build-bundle.sh`):
 | `ha-kiosk-setup` | The on-panel tool (also at `ha-kiosk/ha-kiosk-setup`) |
 | `install-local.sh` | The file installer the tool drives |
 | `VERSION`, `MANIFEST.sha256` | Version string; `sha256sum` of every other file |
-| `ha-kiosk/` | `native/` (QML, fonts, `sky/`, `layout.example.json`), `kiosk.qml`, `ha-kiosk-*.py`, `ha-kiosk-*.sh`, `brilliant_bus.py`, `inject_touch.py` |
+| `ha-kiosk/` | `native/` (QML, fonts, `sky/`, `lizard/`, `layout.example.json`), `kiosk.qml`, `ha-kiosk-*.py`, `ha-kiosk-*.sh`, `brilliant_bus.py`, `inject_touch.py` |
 | `systemd/` | Units, `ha-kiosk-tmpfiles.conf`, `message_bus-ha-kiosk.conf` |
 | `kiosk.env.example`, `LICENSE`, `NOTICE` | |
 
@@ -662,7 +662,7 @@ hand-written until they became its first lines, and these:
 | `screensaver_shade_shadow_level` | number | `SCREENSAVER_SHADE_SHADOW_LEVEL` | 0-100, 85 unless set | nothing (as `screensaver_color`) |
 | `screensaver_tint` | number | `SCREENSAVER_TINT` | 0-100, 0 unless set: no tint | nothing (as `screensaver_color`) |
 | `screensaver_tint_color` | text | `SCREENSAVER_TINT_COLOR` | `#` and six hex digits; anything else is refused (`not_a_color`) | nothing (as `screensaver_color`) |
-| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, and `Snow` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
+| `screensaver_background` | select | `SCREENSAVER_BACKGROUND` | `photos`/`color`/`moving_gradient`/`starfield`/`rain`/`snow`/`lizard`/`photos_lizard`/`lizard_in_motion`; anything else in the files shows as `photos`. The topics carry these words. Home Assistant's dropdown says `Still Photos`, `Still Color/Gradient`, `Moving Color/Gradient`, `Starfield`, `Rain`, `Snow`, `Lizard`, `Photos with Lizard`, and `Lizard in Motion` for them (`value_template` and `command_template` of the discovery), so an automation chooses by those names | nothing (as `screensaver_color`) |
 | `screensaver_photos` | select | `SCREENSAVER_PHOTOS` | `fallback`/`only_mine`/`mix`/`only_stock`; anything else in the files shows as `fallback`. While it is not set, its old name `STOCK_ART` counts: `fallback`, `mix`, and `off`, which shows as `only_mine`. A command writes `SCREENSAVER_PHOTOS` and leaves `STOCK_ART` as it is. The display service takes both the same way, and lists the photos whatever `SCREENSAVER_BACKGROUND` is | restart `ha-kiosk-display` |
 | `screensaver_color` | text | `SCREENSAVER_COLOR` | `#rrggbb`, or two to four of them and a direction in degrees as in CSS, with one space between (`#1b2a41 #5b7fa6 180`), or `theme` (the background of the kiosk's screens: `Theme.qml`); anything else is refused (`not_a_color`) | nothing (`Screensaver.qml` reads both files when the screensaver starts, and while it shows when the bridge says that a settings file was written, `GET /changes`; without that every 5 seconds) |
 | `screensaver_gradient_look` | select | `SCREENSAVER_GRADIENT_LOOK` | `bands`/`waves`/`areas`; anything else in the files shows as `waves` | nothing (as `screensaver_color`) |

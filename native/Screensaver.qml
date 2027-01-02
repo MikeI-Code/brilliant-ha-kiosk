@@ -10,6 +10,8 @@
 //                                 what Ha.settings() gives. Called again with nothing new, it must change nothing
 // and, only if it moves all the time:
 //   property bool moving          true: the pages under it are not drawn, or every picture would draw them again
+// and, only if it goes with the weather:
+//   property string weatherEntity the weather entity of the panel, "" if there is none
 // It draws the same picture with and without widgets.
 // To add one: its file, its name in `backgrounds`, and the option in ha-kiosk-mqtt.py.
 //
@@ -23,7 +25,7 @@ Rectangle {
     property bool active: false
     property string weatherEntity: ""
 
-    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml", starfield: "SaverStars.qml", rain: "SaverRain.qml", snow: "SaverSnow.qml" })
+    readonly property var backgrounds: ({ photos: "SaverPhotos.qml", color: "SaverColor.qml", moving_gradient: "SaverDrift.qml", starfield: "SaverStars.qml", rain: "SaverRain.qml", snow: "SaverSnow.qml", lizard: "SaverLizard.qml", photos_lizard: "SaverPhotosLizard.qml", lizard_in_motion: "SaverLizardTrip.qml" })
     property string background: "photos"
     property var unknown: null           // the SCREENSAVER_BACKGROUND that was last reported as none
     property var settings: null          // as last read
@@ -55,7 +57,10 @@ Rectangle {
         anchors.fill: parent
         active: ss.showing
         source: ss.backgrounds[ss.background]
-        onLoaded: item.read(ss.settings)
+        onLoaded: {
+            if (item.weatherEntity !== undefined) item.weatherEntity = Qt.binding(function () { return ss.weatherEntity; });
+            item.read(ss.settings);
+        }
     }
     SaverForeground {
         id: front

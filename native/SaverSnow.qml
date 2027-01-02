@@ -28,8 +28,9 @@ SaverField {
             }"
 
     // The layer is as high as t says: it grows until t is near 64, melts, and starts again. In the normal speed
-    // that takes about 13 minutes.
+    // that takes about 13 minutes. Not where something else is behind the snow: that has its own ground.
     ShaderEffect {
+        visible: !snow.bare
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: parent.height * 0.12
         z: 2

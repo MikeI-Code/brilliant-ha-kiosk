@@ -105,7 +105,8 @@ def test_each_choice_of_home_assistant_does_something_and_the_defaults_agree(kin
 def test_the_pages_under_it_are_not_drawn() -> None:
     text = _native(FIELD)
     assert "readonly property bool moving: true" in text
-    assert 'Rectangle { anchors.fill: parent; color: "black" }' in text
+    assert 'Rectangle { anchors.fill: parent; color: "black"; visible: !field.bare }' in text
+    assert "property bool bare: false" in text and "property bool driven: false" in text
 
 
 @each_kind
