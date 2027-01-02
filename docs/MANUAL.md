@@ -971,6 +971,10 @@ The button appears when one of these is true:
 * It is a **UniFi Protect** camera or doorbell with a speaker, and the Brilliant Kiosk integration is installed
   in Home Assistant. Home Assistant then plays what you say on the camera's speaker. The user of the panel's token
   must be allowed to control that speaker.
+* It is a **CuboAI** camera, and its integration is a version whose own dashboard card has a microphone button. The
+  camera takes some seconds to get ready: keep holding while the button says **Connecting…**, and speak when it says
+  **Talking…**. It cannot play music or a lullaby at the same time; stop that first. The user of the panel's token
+  must be allowed to control the camera's speaker.
 * The camera is listed in `CAMERA_TALK_CAMERAS`. Use this for a camera that can play sound although Home
   Assistant does not know it, such as one with an ONVIF talk channel.
 

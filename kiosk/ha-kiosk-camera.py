@@ -12,7 +12,8 @@ nothing of it runs the rest of the time. It uses Brilliant's Python and the pane
   Talking  Only with CAMERA_TALK=1, and never with ALLOW_MIC=0. The microphone (INTERCOM_MIC_DEVICE) is open
            while the button is held, and no longer than MAX_TALK. Over the same connection, or, for a camera
            whose sound Home Assistant can only play as media (UniFi Protect), posted to the Brilliant Kiosk
-           integration.
+           integration. A CuboAI camera is talked to through its own integration, as by its dashboard card;
+           it takes some seconds to get ready, and the microphone opens only then.
 
 Nothing is recorded. The bridge writes one JSON object a line to stdin: first what to open, then
 {"sound": bool} or {"talk": bool, "press": int}. Every change of the state is one on stdout. The program ends
@@ -35,6 +36,7 @@ FRAME = 320                       # 20 ms
 MAX_TALK = 60.0                   # s, for one press
 TAIL = 0.3                        # s the speaker stays silent after talking: the room still has it
 CONNECT = 30                      # s until a battery camera must have woken up
+CUBO_MAX = 100                    # s of one talk to a CuboAI camera, with the up to 35 s it takes to get ready
 SSRC = 0x6B696F73                 # of the microphone's stream; any number does
 SEND_RECV, SEND_ONLY, RECV_ONLY = 4, 2, 3          # GstWebRTCRTPTransceiverDirection
 AUDIO = (("OPUS", 111, 48000, "opusenc ! rtpopuspay", "rtpopusdepay ! opusdec"),
@@ -401,13 +403,17 @@ class View:
         self.camera, self.video = str(ask["camera"]), ask.get("video") is True
         self.native = ask.get("native") is True
         self.media = ask.get("speaker") is True                        # it talks through the integration
+        self.cubo = str(ask.get("cubo") or "")                         # the device id of a CuboAI camera
+        self.apart = self.media or bool(self.cubo)                     # talking does not need the connection
         two_way = ask.get("two_way") is True or common.talks_anyway(env, self.camera)
-        self.may = common.may_talk_to_cameras(env) and (two_way or self.media)
+        self.may = common.may_talk_to_cameras(env) and (two_way or self.apart)
         self.state = {"state": "connecting", "port": 0, "width": 0, "height": 0, "sound": False, "on": False,
-                      "talk": False, "talking": False, "error": ""}
+                      "talk": False, "opening": False, "talking": False, "error": ""}
         self.connection = None
         self.pressed = self.released = 0                               # the last press that talked; that was let go
         self.waiting = 0                                               # one that waits for the last to be closed
+        self.busy = False                                              # from a press until all of it is closed
+        self.frames = None                                             # what is said, when it goes apart
         self.speaker = Speaker(env.get("INTERCOM_SPEAKER") or "dmix_filtered")
         self.microphone = Microphone(env.get("INTERCOM_MIC_DEVICE") or "default",
                                      lambda: self._later(self._hushed))
@@ -443,26 +449,41 @@ class View:
             self.released = max(press, self.released)
             if press >= self.pressed:
                 self.microphone.stop()
+                if self.state["opening"]:                              # the microphone, which ends it, never opened
+                    self.frames.put_nowait(None)
             return
         if not self.state["talk"] or press <= max(self.pressed, self.released):
             return
-        if self.state["talking"]:
+        if self.busy:
             self.waiting = press
             return
-        self.pressed, self.waiting = press, 0
-        if self.media:
-            frames = asyncio.Queue()
-            self.loop.create_task(self._send(frames))
-            self.microphone.start(lambda pcm: self._later(frames.put_nowait, pcm))
+        self.pressed, self.waiting, self.busy = press, 0, True
+        self._set(error="" if self.state["error"] in ("talk", "busy") else self.state["error"])
+        if not self.apart:
+            self._speak(self.connection.speak)
+            return
+        frames = self.frames = asyncio.Queue()
+        if self.cubo:
+            self._set(opening=True)
+            self.loop.create_task(self._send_cubo(frames))
         else:
-            self.microphone.start(self.connection.speak)
+            self.loop.create_task(self._send(frames))
+            self._speak(lambda pcm: self._later(frames.put_nowait, pcm))
+
+    def _speak(self, take):
         self.speaker.silent_until = float("inf")
-        self._set(talking=True, error="" if self.state["error"] == "talk" else self.state["error"])
+        self.microphone.start(take)
+        self._set(opening=False, talking=True)
 
     def _hushed(self):
         """The microphone was closed."""
         self.speaker.silent_until = time.monotonic() + TAIL
         self._set(talking=False)
+        if not self.cubo:                                              # its talk has an end of its own
+            self._free()
+
+    def _free(self):
+        self.busy = False
         if self.waiting:
             self._talk(True, self.waiting)
 
@@ -481,13 +502,69 @@ class View:
             self.microphone.stop()
             self._set(error="talk")
 
+    async def _send_cubo(self, frames):
+        """One talk: a subscription to cuboai/talk. What is said goes there as binary messages, each with the
+        number that it gave us in front; the number alone is the end."""
+        try:
+            async with self.http.ws_connect(self._socket(), heartbeat=20) as ws:
+                await self._sign_in(ws)
+                await ws.send_json({"id": 1, "type": "cuboai/talk", "device_id": self.cubo, "sample_rate": RATE,
+                                    "max_secs": CUBO_MAX})
+                began = self.loop.create_future()
+                listening = asyncio.ensure_future(self._hear_cubo(ws, frames, began))
+                try:
+                    await asyncio.wait((began, listening), timeout=15, return_when=asyncio.FIRST_COMPLETED)
+                    if listening.done() or not began.done():
+                        raise RuntimeError("the camera's integration did not answer") from (
+                            listening.exception() if listening.done() else None)
+                    number, pcm = bytes([began.result()]), b""
+                    while pcm is not None and not listening.done():
+                        try:
+                            pcm = await asyncio.wait_for(frames.get(), 1)
+                        except asyncio.TimeoutError:                   # not ready yet: silence, or it gives up
+                            pcm = bytes(FRAME * 2)
+                        await ws.send_bytes(number + (pcm or b""))
+                    await asyncio.wait_for(listening, 15)
+                finally:
+                    listening.cancel()
+                    await asyncio.gather(listening, return_exceptions=True)
+        except Exception as e:
+            why = str(e.__cause__ or e) or type(e).__name__
+            log(f"talking: {why}")
+            self.microphone.stop()
+            self._set(error="busy" if why in ("speaker_busy", "busy") else "talk")
+        finally:
+            self._set(opening=False)
+            while self.state["talking"]:                               # the microphone's thread is still closing it
+                await asyncio.sleep(0.01)
+            self._free()
+
+    async def _hear_cubo(self, ws, frames, began):
+        """Until the talk has ended; what went wrong is raised."""
+        async for message in ws:
+            said = json.loads(message.data)
+            if said.get("type") == "result" and not said.get("success"):
+                raise RuntimeError((said.get("error") or {}).get("code"))
+            event = said.get("event") or {}
+            kind = event.get("type")
+            if kind == "started":
+                began.set_result(event["handler_id"])
+            elif kind == "live" and self.pressed > self.released:
+                self._speak(lambda pcm: self._later(frames.put_nowait, pcm))
+            elif kind == "error":
+                raise RuntimeError(event.get("code"))
+            elif kind == "ended":
+                self.microphone.stop()
+                return
+        raise RuntimeError("Home Assistant closed the connection")
+
     # --- the connection
     async def run(self):
         import aiohttp
         self.loop, self.ended = asyncio.get_running_loop(), asyncio.Event()
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=10)) as self.http:
             try:
-                if self.media:
+                if self.apart:
                     self._set(talk=self.may)
                 await self._connect()
             except Exception as e:
@@ -501,10 +578,10 @@ class View:
     def _fail(self, why, error="lost"):
         if self.state["state"] != "failed":
             log(why)
-            self.microphone.stop()
+            if not self.apart:
+                self.microphone.stop()
             self.speaker.on = False
-            # Talking through the integration does not need the connection.
-            self._set(state="failed", port=0, sound=False, on=False, talk=self.media and self.may, error=error)
+            self._set(state="failed", port=0, sound=False, on=False, talk=self.apart and self.may, error=error)
 
     def _said(self, **news):
         self._later(self._heard, news)
@@ -522,6 +599,15 @@ class View:
         elif "port" in news:
             self._set(state="live", **news)
 
+    def _socket(self):
+        return self.base.replace("http", "ws", 1) + "/api/websocket"
+
+    async def _sign_in(self, ws):
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "access_token": self.token})
+        if (await ws.receive_json()).get("type") != "auth_ok":
+            raise RuntimeError("Home Assistant refused the token")
+
     async def _connect(self):
         number = 0
 
@@ -531,11 +617,8 @@ class View:
             await ws.send_json({"id": number, "type": kind, "entity_id": self.camera, **fields})
             return number
 
-        async with self.http.ws_connect(self.base.replace("http", "ws", 1) + "/api/websocket", heartbeat=20) as ws:
-            await ws.receive_json()
-            await ws.send_json({"type": "auth", "access_token": self.token})
-            if (await ws.receive_json()).get("type") != "auth_ok":
-                raise RuntimeError("Home Assistant refused the token")
+        async with self.http.ws_connect(self._socket(), heartbeat=20) as ws:
+            await self._sign_in(ws)
             asked = await send("camera/webrtc/get_client_config")
             while (reply := await ws.receive_json()).get("id") != asked:
                 pass
@@ -544,7 +627,7 @@ class View:
                 return
             self.candidates = asyncio.Queue()
             self.connection = await self.loop.run_in_executor(None, lambda: Connection(
-                self.video, self.may and not self.media, self.native, ice_servers(reply["result"]), self._said,
+                self.video, self.may and not self.apart, self.native, ice_servers(reply["result"]), self._said,
                 self.speaker.play))
             offer = await self.loop.run_in_executor(None, self.connection.offer)
             offered = await send("camera/webrtc/offer", offer=offer)
@@ -590,7 +673,7 @@ class View:
             session.set_result(event["session_id"])
         elif kind == "answer":
             got = await self.loop.run_in_executor(None, self.connection.answer, event["answer"])
-            if not self.media:
+            if not self.apart:
                 self._set(talk=self.may and got["microphone"] is not None)
             if self.video and not got["video"]:
                 log("the camera has no H.264 video")

@@ -283,7 +283,7 @@ class CameraView:
             proc = subprocess.Popen([sys.executable, "-u", self.PROGRAM], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, text=True)
             self.id, self.proc, self.state, self.asked = self.id + 1, proc, {}, time.monotonic()
-            self._write(proc, {k: req.get(k) for k in ("camera", "video", "native", "two_way", "speaker")})
+            self._write(proc, {k: req.get(k) for k in ("camera", "video", "native", "two_way", "speaker", "cubo")})
             threading.Thread(target=self._follow, args=(proc,), daemon=True).start()
             threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
             return self.id

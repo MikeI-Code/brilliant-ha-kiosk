@@ -13,6 +13,7 @@ Item {
     property bool direct: false                        // from its own integration, not from go2rtc
     property bool twoWay: false                        // and can send sound to it
     property bool speaker: false                       // the Brilliant Kiosk integration can, through its speaker
+    property string cubo: ""                           // a CuboAI camera's device id: its own integration can
     property bool mayTalk: false                       // CAMERA_TALK, ALLOW_MIC and SECURITY_ACCESS of this panel
 
     property int opening: 0                            // counts the views: an answer for an older one is dropped
@@ -25,7 +26,7 @@ Item {
 
     readonly property string source: view && st.port ? "tcp://127.0.0.1:" + st.port : ""
     readonly property bool talking: !!st.talking
-    readonly property bool canTalk: mayTalk && (view && st.state === "live" ? !!st.talk : twoWay || speaker)
+    readonly property bool canTalk: mayTalk && (view && st.state === "live" ? !!st.talk : twoWay || speaker || cubo !== "")
     readonly property bool canHear: webrtc && !(view && st.state === "live" && !st.sound && !soundWait.running)
     readonly property string notice: !video ? "" : st.error === "no_h264" ? "No live video: the camera sends no H.264"
                                      : tooLarge() ? "No live video: " + st.width + "×" + st.height + " is too large" : ""
@@ -38,7 +39,8 @@ Item {
         stop();
         camera = cam; video = wantVideo;
         if (!cam) return;
-        var mine = ++opening, left = 3;
+        var a = (Ha.get(cam) || {}).attributes || {}, baby = a.uid && a.device_id && a.rtsp_port ? a.device_id : "";
+        var mine = ++opening, left = baby ? 4 : 3;
         function known(what) {
             if (mine !== opening) return;
             for (var k in what) link[k] = what[k];
@@ -53,6 +55,11 @@ Item {
         Ha.send({ type: "brilliant_kiosk/camera", entity_id: cam }, function (r) {
             known({ speaker: !!(r.success && r.result.speaker) });
         });
+        // Asked about a camera that is not there, an integration that can talk says so; an older one doesn't know
+        // the question. Nothing is opened.
+        if (baby) Ha.send({ type: "cuboai/talk", device_id: "", sample_rate: 16000, dry_run: true }, function (r) {
+            known({ cubo: !r.success && r.error && r.error.code === "not_found" ? baby : "" });
+        });
         call("POST", "/view", { ask: cam }, function (a) {
             known(a ? { mayTalk: a.talk, twoWay: twoWay || a.two_way } : {});
         });
@@ -62,7 +69,7 @@ Item {
         retry.stop();
         if (view) call("POST", "/view", { id: view, open: false });
         view = 0; starting = false; st = {};
-        webrtc = direct = twoWay = speaker = mayTalk = wantSound = held = false;
+        webrtc = direct = twoWay = speaker = mayTalk = wantSound = held = false; cubo = "";
     }
 
     function call(method, path, what, cb) {
@@ -81,7 +88,8 @@ Item {
         if (view || starting) return;
         starting = true;
         var mine = opening;
-        call("POST", "/view", { open: true, camera: camera, video: video, native: direct, two_way: twoWay, speaker: speaker },
+        call("POST", "/view", { open: true, camera: camera, video: video, native: direct, two_way: twoWay,
+                                speaker: speaker, cubo: cubo },
              function (a) {
             if (mine !== opening) {                    // closed meanwhile
                 if (a && a.id) call("POST", "/view", { id: a.id, open: false });

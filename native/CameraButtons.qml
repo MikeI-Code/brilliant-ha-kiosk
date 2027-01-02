@@ -29,7 +29,9 @@ Row {
             Icon { anchors.verticalCenter: parent.verticalCenter; size: 30; name: "microphone"
                    color: cb.camera.talking ? "white" : Theme.blue }
             Label { anchors.verticalCenter: parent.verticalCenter; size: 18; font.weight: Font.DemiBold
-                    text: cb.camera.talking ? "Talking…" : cb.camera.held && !cb.camera.st.talk ? "Connecting…"
+                    text: cb.camera.talking ? "Talking…"
+                          : cb.camera.st.opening || cb.camera.held && !cb.camera.st.talk ? "Connecting…"
+                          : cb.camera.st.error === "busy" ? "Its speaker is in use"
                           : cb.camera.st.error === "talk" ? "Couldn't talk" : "Hold to talk" }
         }
         MouseArea {

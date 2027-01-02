@@ -139,6 +139,59 @@ class Assistant:
         self.event: dict[str, Any] = {}
         self.states: list[dict[str, Any]] = []
         self.view: Any = None
+        self.cubo: dict[str, Any] = {
+            "talks": [],
+            "ready": 0.02,
+            "refuse": "",
+            "fail": "",
+            "open": 0,
+            "most": 0,
+            "late": False,  # it is ready at the moment the button is let go
+        }
+
+    async def baby(self, ws: web.WebSocketResponse, m: dict[str, Any]) -> None:
+        """The CuboAI integration's side of one talk, as its talk.py has it."""
+        cubo, number = self.cubo, 7
+        talk = {"asked": m, "sound": b"", "early": b"", "ended": False}
+        cubo["talks"].append(talk)
+
+        async def event(**fields: Any) -> None:
+            await ws.send_json({"id": m["id"], "type": "event", "event": fields})
+
+        if cubo["refuse"]:
+            error = {"code": cubo["refuse"], "message": "no"}
+            await ws.send_json({"id": 1, "type": "result", "success": False, "error": error})
+            return
+        cubo["open"] += 1
+        cubo["most"] = max(cubo["most"], cubo["open"])
+        await ws.send_json({"id": m["id"], "type": "result", "success": True, "result": None})
+        await event(type="started", handler_id=number)
+        ready = asyncio.get_running_loop().time() + cubo["ready"]
+        live = False
+        while True:
+            left = None if live else max(0.0, ready - asyncio.get_running_loop().time())
+            try:
+                message = await ws.receive(timeout=left)
+            except TimeoutError:
+                live = True
+                await event(type="live")
+                if cubo["fail"]:
+                    await event(type="error", code=cubo["fail"], message="no")
+                    break
+                continue
+            if message.type is not web.WSMsgType.BINARY:
+                break  # the program has gone
+            assert message.data[0] == number
+            if len(message.data) == 1:
+                talk["ended"] = True
+                if cubo["late"]:
+                    await event(type="live")
+                await asyncio.sleep(0.05)  # the camera's speaker is closed
+                break
+            talk["sound" if live else "early"] += message.data[1:]
+        cubo["open"] -= 1
+        if not ws.closed:
+            await event(type="ended", reason="client_end")
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
@@ -149,6 +202,9 @@ class Assistant:
         async for message in ws:
             m = message.json()
             self.asked.append(m)
+            if m["type"] == "cuboai/talk":
+                await self.baby(ws, m)
+                continue
             done = {"id": m["id"], "type": "result", "success": True, "result": None}
             if m["type"] == "camera/webrtc/get_client_config":
                 servers = [{"urls": ["stun:stun.example:3478"]}]
@@ -410,12 +466,161 @@ def test_a_camera_that_does_not_play_it_says_so_until_the_next_try(
         until(lambda: ha.is_(talking=False))
 
 
+def test_a_baby_monitor_is_talked_to_once_it_is_ready(ha: Assistant, alsa: Alsa) -> None:
+    ha.cubo["ready"] = 0.3
+    ha.open(TALK_ON, cubo="device-1")
+    until(lambda: ha.is_(state="live", talk=True, sound=True))
+    assert Link.last.microphone is False
+    for press in (1, 2, 3):
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(opening=True, talking=False))
+        assert alsa.open["microphone"] == 0  # what would be said now is not heard there
+        until(lambda: ha.is_(opening=False, talking=True))
+        until(lambda p=press: len(ha.cubo["talks"][p - 1]["sound"]) > 5 * len(FRAME))  # type: ignore[misc]
+        ha.order(talk=False, press=press)
+        until(lambda: ha.is_(talking=False) and alsa.open["microphone"] == 0)
+        until(lambda: ha.cubo["open"] == 0)
+    assert len(ha.cubo["talks"]) == alsa.opened["microphone"] == 3
+    for talk in ha.cubo["talks"]:
+        assert talk["ended"]
+        assert not talk["sound"].replace(FRAME, b"")  # whole frames, nothing of ours in between
+        asked = {k: talk["asked"][k] for k in ("device_id", "sample_rate", "max_secs")}
+        assert asked == {"device_id": "device-1", "sample_rate": 16000, "max_secs": 100}
+        assert "dry_run" not in talk["asked"]
+
+
+def test_a_baby_monitor_that_takes_long_hears_silence_until_then(ha: Assistant, alsa: Alsa) -> None:
+    """Its integration gives up after 6 seconds without a sound."""
+    ha.cubo["ready"] = 2.5
+    ha.open(TALK_ON, cubo="device-1")
+    until(lambda: ha.is_(talk=True))
+    ha.order(talk=True, press=1)
+    until(lambda: ha.is_(talking=True))
+    early = ha.cubo["talks"][0]["early"]
+    assert len(early) >= 2 * len(FRAME)
+    assert not early.strip(b"\0")
+
+
+def test_letting_go_before_a_baby_monitor_is_ready_opens_no_microphone(
+    ha: Assistant, alsa: Alsa
+) -> None:
+    ha.cubo["ready"] = 0.15
+    ha.open(TALK_ON, cubo="device-1")
+    until(lambda: ha.is_(talk=True))
+    for press in range(1, 13, 2):
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(opening=True))
+        ha.order(talk=False, press=press)
+        ha.order(talk=False, press=press + 1)  # a quick second tap, the wrong way round
+        ha.order(talk=True, press=press + 1)
+        until(lambda: ha.is_(opening=False))
+    time.sleep(0.3)
+    assert alsa.opened["microphone"] == 0
+    assert all(talk["ended"] and not talk["sound"] for talk in ha.cubo["talks"])
+    ha.cubo["late"] = True
+    for press in (13, 15, 17):
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(opening=True))
+        ha.order(talk=False, press=press)
+        until(lambda: ha.is_(opening=False))
+    time.sleep(0.1)
+    assert alsa.opened["microphone"] == 0
+    ha.cubo["late"] = False
+    # Pressed again while the last one is still ending: this one counts.
+    for press in (21, 31, 41):
+        opened = alsa.opened["microphone"]
+        ha.order(talk=True, press=press)
+        ha.order(talk=False, press=press)
+        ha.order(talk=True, press=press + 1)
+        until(lambda n=opened: alsa.opened["microphone"] == n + 1 and ha.is_(talking=True))  # type: ignore[misc]
+        ha.order(talk=False, press=press + 1)
+        until(lambda: ha.is_(talking=False, opening=False) and ha.cubo["open"] == 0)
+    # The same while it is talked to.
+    talks = len(ha.cubo["talks"])
+    for press in (51, 61, 71):
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(talking=True))
+        ha.order(talk=False, press=press)
+        ha.order(talk=True, press=press + 1)
+        until(lambda n=talks: len(ha.cubo["talks"]) == n + 2 and ha.is_(talking=True))  # type: ignore[misc]
+        ha.order(talk=False, press=press + 1)
+        until(lambda: ha.is_(talking=False, opening=False) and ha.cubo["open"] == 0)
+        talks += 2
+    assert alsa.most == ha.cubo["most"] == 1
+    assert not ha.is_(error="talk")
+
+
+def test_a_press_waits_until_a_talk_that_broke_off_is_closed(ha: Assistant, alsa: Alsa) -> None:
+    alsa.close_secs = 0.1
+    ha.open(TALK_ON, cubo="device-1")
+    until(lambda: ha.is_(talk=True))
+    for press in (1, 11, 21):
+        ha.cubo["fail"] = "camera_lost"
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(error="talk"))
+        ha.cubo["fail"] = ""
+        ha.order(talk=False, press=press)
+        ha.order(talk=True, press=press + 1)
+        until(lambda p=press: ha.view.pressed == p + 1 and ha.is_(talking=True))  # type: ignore[misc]
+        time.sleep(0.15)
+        assert ha.is_(talking=True)
+        assert alsa.open["microphone"] == 1
+        ha.order(talk=False, press=press + 1)
+        until(lambda: ha.is_(talking=False, opening=False) and ha.cubo["open"] == 0)
+    assert alsa.most == ha.cubo["most"] == 1
+
+
+@pytest.mark.parametrize(
+    ("how", "code", "error"),
+    [
+        ("refuse", "speaker_busy", "busy"),  # it plays a lullaby
+        ("refuse", "busy", "busy"),
+        ("refuse", "unauthorized", "talk"),
+        ("refuse", "unknown_command", "talk"),
+        ("fail", "camera_lost", "talk"),
+    ],
+)
+def test_a_baby_monitor_that_takes_no_talk(
+    ha: Assistant, alsa: Alsa, how: str, code: str, error: str
+) -> None:
+    ha.open(TALK_ON, cubo="device-1")
+    until(lambda: ha.is_(talk=True))
+    for press in (1, 3, 5):
+        ha.cubo[how] = code
+        ha.order(talk=True, press=press)
+        until(lambda: ha.is_(error=error, opening=False, talking=False))
+        until(lambda: alsa.open["microphone"] == 0)
+        ha.cubo[how], ha.cubo["open"] = "", 0
+        ha.order(talk=False, press=press)
+        ha.order(talk=True, press=press + 1)
+        until(lambda: ha.is_(error="", talking=True))
+        ha.order(talk=False, press=press + 1)
+        until(lambda: ha.is_(talking=False))
+
+
+def test_closing_the_view_ends_the_talk_to_a_baby_monitor(ha: Assistant, alsa: Alsa) -> None:
+    for ready in (5, 0.01, 0.01):
+        ha.cubo["ready"] = ready
+        ha.states.clear()
+        ha.open(TALK_ON, cubo="device-1")
+        until(lambda: ha.is_(talk=True))
+        ha.order(talk=True, press=1)
+        until(lambda r=ready: ha.is_(opening=True) if r == 5 else ha.is_(talking=True))  # type: ignore[misc]
+        until(lambda: ha.cubo["open"] == 1)
+        ha.close()
+        assert ha.cubo["open"] == 0
+        until(lambda: alsa.open["microphone"] == 0)
+
+
 @pytest.mark.parametrize(
     ("env", "ask", "may"),
     [
         ({}, {"two_way": True}, False),
         ({"CAMERA_TALK": "1"}, {"two_way": True}, True),
         ({"CAMERA_TALK": "1"}, {"speaker": True}, True),
+        ({"CAMERA_TALK": "1"}, {"cubo": "device-1"}, True),
+        ({}, {"cubo": "device-1"}, False),
+        ({"CAMERA_TALK": "1", "ALLOW_MIC": "0"}, {"cubo": "device-1"}, False),
         ({"CAMERA_TALK": "1"}, {}, False),
         ({"CAMERA_TALK": "1", "CAMERA_TALK_CAMERAS": "camera.a, camera.door"}, {}, True),
         ({"CAMERA_TALK": "0", "CAMERA_TALK_CAMERAS": "camera.door"}, {}, False),
@@ -541,11 +746,13 @@ def states(view: Any, number: int, wanted: str) -> dict[str, Any]:
 def test_one_program_for_the_view_that_is_open(view: Any) -> None:
     procs = []
     for turn in range(1, 4):
-        opened = view.order({"open": True, "camera": "camera.door", "video": True})
+        asked = {"camera": "camera.door", "video": True, "native": False, "two_way": True}
+        asked |= {"speaker": False, "cubo": "device-1"}
+        opened = view.order({"open": True, **asked})
         assert opened == {"ok": True, "id": turn}
         procs.append(view.proc)
         until(lambda: bool(view.state))
-        assert states(view, turn, "connecting")["ask"]["camera"] == "camera.door"
+        assert states(view, turn, "connecting")["ask"] == asked
         assert view.order({"id": turn, "talk": True, "press": 1, "x": 2}) == {"ok": True}
         assert states(view, turn, "live")["order"] == {"talk": True, "press": 1}
         # Opened anew without closing: the old one ends, and its orders go nowhere.
@@ -630,11 +837,11 @@ def _link(steps: str) -> Any:
     )
     return _node(f"""
       var camera = "", video = false, webrtc = false, direct = false, twoWay = false, speaker = false,
-          mayTalk = false, opening = 0, view = 0, starting = false, st = {{}}, wantSound = false,
+          cubo = "", attributes = {{}}, mayTalk = false, opening = 0, view = 0, starting = false, st = {{}}, wantSound = false,
           held = false, press = 0, link = globalThis, posts = [], asks = [], polls = [];
       var timer = () => ({{ on: false, restart() {{ this.on = true }}, stop() {{ this.on = false }} }});
       var retry = timer(), soundWait = timer();
-      var Ha = {{ send: (m, cb) => asks.push([m.type, cb]) }};
+      var Ha = {{ get: () => ({{ attributes: attributes }}), send: (m, cb) => asks.push([m.type, cb]) }};
       function call(method, path, what, cb) {{
         if (method === "GET") polls.push([path, cb]); else posts.push([JSON.stringify(what), cb]); }}
       {re.sub(r"^    function (\w+)", r"globalThis.\1 = function", code, flags=re.M)}
@@ -657,12 +864,31 @@ def test_video_through_home_assistant_only_where_it_has_webrtc() -> None:
         out.push([posts.map(p => JSON.parse(p[0])), direct]); posts = []; starting = false; stop();
       }}""")
     asked = {"open": True, "camera": "camera.x", "video": True, "two_way": True, "speaker": False}
+    asked["cubo"] = ""
     assert out == [
         [[{**asked, "native": False}], False],
         [[{**asked, "native": True}], True],
         [[], False],
         [[], True],
     ]
+
+
+def test_a_baby_monitor_is_found_where_its_integration_can_talk() -> None:
+    out = _link(f"""
+      for (var code of ["not_found", "unknown_command"]) {{
+        attributes = {{ uid: "U", device_id: "device-1", rtsp_port: 8557 }};
+        start("camera.x", false); out.push(asks[2][0]);
+        asks[2][1]({{ success: false, error: {{ code: code }} }});
+        known(["hls", "web_rtc"], false, {{}}, {MAY}); listen(true);
+        out.push(JSON.parse(posts.pop()[0]).cubo); posts = []; starting = false; stop();
+      }}
+      // Nothing is opened before it has answered, and the next camera is not taken for it.
+      start("camera.x", true); var last = asks[2][1]; known(["web_rtc"], false, {{}}, {MAY}); out.push(posts.length);
+      last({{ success: false, error: {{ code: "not_found" }} }}); out.push(JSON.parse(posts.pop()[0]).cubo);
+      posts = []; starting = false; stop();
+      attributes = {{}}; start("camera.y", true); out.push(asks.length);
+      known(["web_rtc"], false, {{}}, {MAY}); out.push(JSON.parse(posts.pop()[0]).cubo);""")
+    assert out == ["cuboai/talk", "device-1", "cuboai/talk", "", 0, "device-1", 2, ""]
 
 
 def test_an_answer_for_a_view_that_was_closed_opens_nothing() -> None:
