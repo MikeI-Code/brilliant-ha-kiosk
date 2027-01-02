@@ -505,6 +505,10 @@ SETTINGS = (
     _switch("intercom_mic", "INTERCOM_MIC", "Intercom microphone", "mdi:microphone-message",
             (INTERCOM_UNIT,), lock="ALLOW_MIC",
             says="Allow this panel to send spoken announcements to other panels."),
+    # Nothing to restart: ha-kiosk-camera.py reads it when a camera is opened.
+    _switch("camera_talk", "CAMERA_TALK", "Talk through cameras", "mdi:account-voice", (), lock="ALLOW_MIC",
+            says=("Shows a button to hold and talk on the full-screen view of a camera or doorbell that has "
+                  "two-way audio. The microphone is on only while the button is held.")),
     _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
             default="1",
             says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
@@ -543,7 +547,7 @@ CAMERA_HERE = os.uname().machine != "aarch64"
 NEEDS_CAMERA = ("capture_video",)
 # A command the broker kept (retained) comes again at every reconnect, and would turn back on what
 # was turned off since. For what turns the microphone or the camera on, only a fresh one counts.
-FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video")
+FRESH_ONLY = ("kiosk_voice", "kiosk_intercom", "intercom_mic", "camera_talk", "kiosk_capture", "capture_video")
 # After a restart from here a unit is left alone for this many seconds: the changes that come
 # sooner are collected, and it restarts once for all of them (Service._hold).
 RESTART_GAP = 3.0

@@ -443,6 +443,19 @@ another platform (never one of the panels' own update entities) that is called
 A changed SSH host key is not a repair issue but a re-authentication (Devices & services). The
 issues of a panel are removed with its entry.
 
+## Cameras: a doorbell's camera, and talking through UniFi Protect
+
+The integration answers two questions for the panels, for every user of Home Assistant who may see the camera:
+
+- **Which camera belongs to this doorbell?** The one on the same device. Of several streams, it is the largest that
+  every panel can play. UniFi's package camera is left out.
+- **Can the panel talk through it?** UniFi Protect has no two-way audio in Home Assistant, but it can play sound on a
+  camera's speaker. While somebody holds **Hold to talk**, the panel sends what they say to Home Assistant, and the
+  integration has the speaker play it at the same time. It needs the camera's speaker entity (`media_player`), and
+  the user of the panel's token must be allowed to control it. Nothing is stored.
+
+See [Cameras](MANUAL.md#3-using-the-panel) in the manual.
+
 ## Ring cameras: live video and fresh stills
 
 Home Assistant's own Ring integration serves a camera picture from the **last recorded event**,

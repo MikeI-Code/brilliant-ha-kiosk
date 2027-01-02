@@ -18,6 +18,7 @@ GUARDED = [
     ("capture_video", "KIOSK_CAPTURE=1\n", "ON", "ALLOW_CAMERA", "OFF"),
     ("kiosk_voice", "", "ON", "ALLOW_MIC", "OFF"),
     ("intercom_mic", "KIOSK_INTERCOM=1\n", "ON", "ALLOW_MIC", "OFF"),
+    ("camera_talk", "", "ON", "ALLOW_MIC", "OFF"),
     ("kiosk_capture", "", "ON", "ALLOW_MIC", "OFF"),
     ("ha_photo_folder", "HA_PHOTO_FOLDER=Kitchen\n", "Office", "ALLOW_ANY_PHOTO_FOLDER", "Kitchen"),
 ]
@@ -76,6 +77,7 @@ def test_only_a_plain_yes_is_one(panel: Any, word: str) -> None:
         ("CAPTURE_VIDEO", "1", "ALLOW_CAMERA"),
         ("KIOSK_VOICE", "1", "ALLOW_MIC"),
         ("INTERCOM_MIC", "1", "ALLOW_MIC"),
+        ("CAMERA_TALK", "1", "ALLOW_MIC"),
         ("HA_PHOTO_FOLDER", "Office", "ALLOW_ANY_PHOTO_FOLDER"),
     ):
         base = {permission: word, "HA_PHOTO_FOLDER": "Kitchen"}
@@ -186,7 +188,7 @@ def test_a_locked_camera_is_not_one_that_lacks_a_permission(panel: Any) -> None:
     assert _change(panel) == ("refused", "capture_video", "locked_by_allow_camera")
 
 
-@pytest.mark.parametrize("key", ["kiosk_voice", "intercom_mic"])
+@pytest.mark.parametrize("key", ["kiosk_voice", "intercom_mic", "camera_talk"])
 def test_a_locked_microphone_is_not_one_that_lacks_a_permission(panel: Any, key: str) -> None:
     panel.kiosk_env.write_text("KIOSK_INTERCOM=1\nALLOW_MIC=0\n")
     panel._poll_settings()
@@ -311,7 +313,15 @@ def test_a_lock_or_the_panels_own_choice_needs_none(
 
 
 @pytest.mark.parametrize(
-    "key", ["kiosk_voice", "kiosk_intercom", "intercom_mic", "kiosk_capture", "capture_video"]
+    "key",
+    [
+        "kiosk_voice",
+        "kiosk_intercom",
+        "intercom_mic",
+        "camera_talk",
+        "kiosk_capture",
+        "capture_video",
+    ],
 )
 def test_a_command_the_broker_kept_turns_no_microphone_or_camera_on(
     panel: Any, key: str, capsys: pytest.CaptureFixture[str]

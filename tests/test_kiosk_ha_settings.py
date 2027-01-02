@@ -278,6 +278,7 @@ UNSET = {
     "kiosk_voice": "OFF",
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
+    "camera_talk": "OFF",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
     "brilliant_locks": "ON",
@@ -349,6 +350,7 @@ RUNS = {
     "kiosk_voice": on("voice"),
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
+    "camera_talk": [],  # ha-kiosk-camera.py reads it when a camera is opened
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
     "brilliant_locks": [],  # the bridge reads it when the settings file is written
@@ -360,6 +362,7 @@ NEEDS = {
     "kiosk_capture": 'ALLOW_MIC="1"\n',
     "kiosk_voice": 'ALLOW_MIC="1"\n',
     "intercom_mic": 'ALLOW_MIC="1"\n',
+    "camera_talk": 'ALLOW_MIC="1"\n',
 }
 
 
@@ -957,6 +960,7 @@ def test_the_motion_wake_switch_writes_off_and_day(panel: Any) -> None:
     [
         ("ALLOW_MIC=0", "kiosk_voice"),
         ("ALLOW_MIC=off", "intercom_mic"),
+        ("ALLOW_MIC=0", "camera_talk"),
         ("ALLOW_MIC=locked", "kiosk_voice"),
         ("ALLOW_CAMERA=0", "capture_video"),
         ("ALLOW_CAMERA= No ", "capture_video"),
@@ -982,6 +986,7 @@ def test_every_switch_of_a_microphone_or_camera_has_its_lock(mqtt_mod: types.Mod
     assert {s.key: s.lock for s in mqtt_mod.SETTINGS if s.lock} == {
         "kiosk_voice": "ALLOW_MIC",
         "intercom_mic": "ALLOW_MIC",
+        "camera_talk": "ALLOW_MIC",
         "capture_video": "ALLOW_CAMERA",
     }
 

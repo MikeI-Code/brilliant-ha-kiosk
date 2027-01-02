@@ -23,6 +23,7 @@ import re
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -237,6 +238,115 @@ class StripFeed:
         with self.cv:
             self.cv.wait_for(lambda: self.seq != after, self.HOLD_SECS)
             return {"seq": self.seq, "event": self.event}
+
+
+class CameraView:
+    """Runs ha-kiosk-camera.py for the camera view that is open on the screen: its live video and sound
+    through Home Assistant, and talking back.
+
+    The UI (CameraLink.qml) holds GET /view open until the state changes. When it no longer asks, it is
+    gone or hangs: the program ends then, so no camera and no microphone stays open unseen."""
+    HOLD_SECS = 4
+    UNSEEN_SECS = 10
+    PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-camera.py")
+
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.id, self.seq, self.state, self.proc, self.asked = 0, 0, {}, None, 0.0
+
+    def order(self, req):
+        """POST /view: {"open": true, "camera", ...} opens one in place of the last, {"id", "open": false}
+        closes it, {"id", "sound" or "talk"} is for the program, and {"ask": camera} asks whether this panel
+        may talk through it."""
+        if "ask" in req:
+            env = read_kiosk_env()
+            return {"talk": common.may_talk_to_cameras(env), "two_way": common.talks_anyway(env, req["ask"])}
+        if req.get("open") is True:
+            if not re.fullmatch(r"camera\.[a-z0-9_]+", str(req.get("camera"))):
+                raise ValueError("not a camera")
+            return {"ok": True, "id": self._open(req)}
+        if req.get("talk") is True and not common.may_talk_to_cameras(read_kiosk_env()):
+            return {"ok": False}                               # turned off since the view was opened
+        with self.cv:
+            if req.get("id") != self.id or not self.proc:      # of a view that has been closed since
+                return {"ok": False}
+            if req.get("open") is False:
+                self._close()
+            else:
+                self._write(self.proc, {k: req[k] for k in ("sound", "talk", "press") if k in req})
+        return {"ok": True}
+
+    def _open(self, req):
+        with self.cv:
+            self._close()
+            # PyGObject and GStreamer are only ever loaded in that process, and its memory goes with it.
+            proc = subprocess.Popen([sys.executable, "-u", self.PROGRAM], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, text=True)
+            self.id, self.proc, self.state, self.asked = self.id + 1, proc, {}, time.monotonic()
+            self._write(proc, {k: req.get(k) for k in ("camera", "video", "native", "two_way", "speaker")})
+            threading.Thread(target=self._follow, args=(proc,), daemon=True).start()
+            threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
+            return self.id
+
+    @staticmethod
+    def _write(proc, what):
+        try:
+            proc.stdin.write(json.dumps(what) + "\n")
+            proc.stdin.flush()
+        except (OSError, ValueError):                          # it has ended: _follow says so
+            pass
+
+    def _close(self):
+        """Ends the program (with the lock held). It closes the microphone and the camera itself; one that
+        does not answer is killed."""
+        proc, self.proc = self.proc, None
+        self.cv.notify_all()                                  # a request that is held open for it
+        if proc:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            threading.Thread(target=self._reap, args=(proc,), daemon=True).start()
+
+    @staticmethod
+    def _reap(proc):
+        try:
+            proc.wait(3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+    def _follow(self, proc):
+        for line in proc.stdout:
+            try:
+                self._say(proc, json.loads(line))
+            except ValueError:
+                pass
+        self._say(proc, {"state": "ended"})
+
+    def _say(self, proc, state):
+        with self.cv:
+            if proc is self.proc:
+                self.seq, self.state = self.seq + 1, state
+                self.cv.notify_all()
+
+    def _watch(self, proc):
+        with self.cv:
+            while proc is self.proc:
+                left = self.asked + self.UNSEEN_SECS - time.monotonic()
+                if left <= 0:
+                    print("bridge: nobody looks at the camera view any more: closed", flush=True)
+                    self._close()
+                    return
+                self.cv.wait(left)
+
+    def wait(self, view, after):
+        with self.cv:
+            self.asked = time.monotonic()
+            self.cv.wait_for(lambda: view != self.id or not self.proc or self.seq != after, self.HOLD_SECS)
+            self.asked = time.monotonic()
+            here = view == self.id and self.proc is not None
+            return {"seq": self.seq, **(self.state if here else {"state": "ended"})}
 
 
 class Changes:
@@ -728,6 +838,7 @@ changes = Changes()
 bluetooth_scan = BluetoothScan()
 night = Night()
 strip_feed = StripFeed(control.state)
+camera_view = CameraView()
 mqtt_link = None
 
 
@@ -761,6 +872,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/strips\?after=(-?\d{1,12})", self.path)
         if m:                                 # strip overlay: held open until something happens
             return self._held(lambda: strip_feed.wait(int(m.group(1))))
+        m = re.fullmatch(r"/view\?id=(\d{1,9})&after=(-?\d{1,9})", self.path)
+        if m:                                 # the open camera view: held open until its state changes
+            return self._held(lambda: camera_view.wait(int(m.group(1)), int(m.group(2))))
         if self.path.split("?")[0] == "/changes":   # held open until one of the UI's counts has moved
             seen = {k: int(v) for k, v in re.findall(r"[?&]([a-z]+)=(\d{1,12})(?=&|$)", self.path)}
             return self._held(lambda: changes.ui(seen))
@@ -799,6 +913,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {"ok": True})
             except OSError as e:
                 return self._reply(503, {"error": str(e)})
+        if self.path == "/view":             # live video, sound and talking of the open camera view
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                return self._reply(200, camera_view.order(req))
+            except (ValueError, AttributeError, OSError) as e:
+                return self._reply(400, {"error": str(e)[:160]})
         if self.path == "/camera":           # a camera view opened, is still open, or closed
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")

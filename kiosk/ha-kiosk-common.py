@@ -102,6 +102,18 @@ def denied(value):
     return str(value or "").strip().lower() not in ALLOW_WORDS
 
 
+def may_talk_to_cameras(env):
+    """Whether this panel may open its microphone to talk back through a camera (CAMERA_TALK)."""
+    return (env.get("CAMERA_TALK", "0") == "1" and not denied(env.get("ALLOW_MIC"))
+            and (env.get("SECURITY_ACCESS") or "").strip().lower() in ("", "control"))
+
+
+def talks_anyway(env, camera):
+    """Whether CAMERA_TALK_CAMERAS names this camera: one that can play sound although Home Assistant
+    does not know it."""
+    return camera in [c.strip() for c in env.get("CAMERA_TALK_CAMERAS", "").split(",")]
+
+
 # ---------- what Home Assistant may only set with the panel's permission ----------
 # Everyone who can write to the MQTT broker can write overrides.env. Some things take more than that:
 # a plain yes to one of these in the panel's own kiosk.env, which nothing sent over MQTT changes. What
@@ -110,6 +122,7 @@ PERMISSIONS = {
     "CAPTURE_VIDEO": "ALLOW_CAMERA",                    # turning the camera on
     "KIOSK_VOICE": "ALLOW_MIC",                         # turning the microphone on: the voice satellite,
     "INTERCOM_MIC": "ALLOW_MIC",                        # the intercom's microphone,
+    "CAMERA_TALK": "ALLOW_MIC",                         # talking back through a camera,
     "KIOSK_CAPTURE": "ALLOW_MIC",                       # and Capture, which records sound (see permission)
     "HA_PHOTO_FOLDER": "ALLOW_ANY_PHOTO_FOLDER",        # photos from outside kiosk.env's folder
 }

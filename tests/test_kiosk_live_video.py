@@ -61,7 +61,7 @@ def test_a_stream_that_fails_is_tried_again_while_the_view_is_open(
         stop() {{ this.on = false; }}, fire() {{ if (this.on) {{ this.on = false; run(); }} }} }}; }}
       var video = null, videoLoader = {{ set active(on) {{
         if (on && !video) {{ made++; video = {{ play() {{}}, stop() {{}} }}; }} else if (!on) video = null; }} }};
-      var Ha = {{ ring() {{ return {{ stream: "" }}; }} }}, pipeline = () => "";
+      var Ha = {{ ring() {{ return {{ stream: "" }}; }} }}, link = {{ source: "" }}, pipeline = () => "";
       {_functions("Doorbell.qml", "startVideo")}
       {_functions("Doorbell.qml", "stopVideo")}
       var db = {{ get active() {{ return active; }}, get live() {{ return live; }}, startVideo, stopVideo }};
@@ -122,7 +122,7 @@ def test_a_stream_that_stops_sending_is_opened_again() -> None:
       console.log = function () {{}};
       var opened = 0, idle = 0, lastPosition = -1, settled = true, video = {{ position: 0 }};
       var stopVideo = function () {{}}, videoStart = {{ start() {{ opened++; idle = 0; lastPosition = -1; }} }};
-      var playing = false;
+      var playing = false, live = "rtsp://x", link = {{ source: "" }};
       {_functions("Doorbell.qml", "hold")}
       {_functions("Doorbell.qml", "watch")}
       var seen = [];

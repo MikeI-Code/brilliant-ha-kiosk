@@ -414,7 +414,7 @@ MESH_LIGHTS DIAG_SECS LOAD_POLL_SECS KIOSK_VOICE VOICE_PORT VOICE_NAME VOICE_WAK
 VOICE_TTS_ENGINE VOICE_MIC VOICE_SPEAKER VOICE_DEBUG KIOSK_INTERCOM INTERCOM_MIC INTERCOM_PORT
 INTERCOM_MAX_SECS INTERCOM_MIC_DEVICE INTERCOM_SPEAKER INTERCOM_BIND KIOSK_CAPTURE CAPTURE_VIDEO
 CAPTURE_PORT CAPTURE_ALLOW CAPTURE_BIND CAPTURE_MAX_SECS CAPTURE_TTL CAPTURE_MIC CAPTURE_UPLOAD
-CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
+CAPTURE_UPLOAD_DIR BLUETOOTH_SCAN_LESS BRILLIANT_LOCKS CAMERA_LIVE CAMERA_LIVE_ON CAMERA_LOCKS CAMERA_POPUP CAMERA_POPUP_PAUSE CAMERA_TALK CAMERA_TALK_CAMERAS CAMERA_WIFI_FIRST CLIMATE_CONTROLLER CLIMATE_THERMOSTATS DOORBELL
 DOORBELL_CAMERAS DOORBELL_LOCKS DOORBELL_MOTION DOORBELL_SECS SECURITY_TAB SECURITY_ACCESS SECURITY_DEVICES
 PANEL_GROUP ALLOW_MIC ALLOW_CAMERA ALLOW_ANY_PHOTO_FOLDER ALLOW_FIRMWARE_BLOCK WEATHER_FX TEXT_SCALE TAB_LABELS
 SLIDER_OVERLAY CLOCK_WEIGHT UNLOCK_SECRET_PIN
@@ -614,6 +614,7 @@ nothing:
 | `<base>/motion_ends_screensaver/set` | `ON`/`OFF` | `MOTION_ENDS_SCREENSAVER="1"`/`"0"` |
 | `<base>/smart_dim/set` | `ON`/`OFF` | `SMART_DIM="1"`/`"0"` |
 | `<base>/camera_wifi_first/set` | `ON`/`OFF` | `CAMERA_WIFI_FIRST="1"`/`"0"`; nothing is restarted (the bridge reads it while live video is open) |
+| `<base>/camera_talk/set` | `ON`/`OFF` | `CAMERA_TALK="1"`/`"0"`; `ON` needs `ALLOW_MIC=1`; nothing is restarted (`ha-kiosk-camera.py` reads it when a camera is opened) |
 | `<base>/bluetooth_scan_less/set` | `ON`/`OFF` | `BLUETOOTH_SCAN_LESS="1"`/`"0"`; nothing is restarted (the bridge is told when the settings file is written) |
 | `<base>/brilliant_locks/set` | `ON`/`OFF` | `BRILLIANT_LOCKS="1"`/`"0"`; nothing is restarted (the bridge is notified when the settings file is written) |
 | `<base>/day_level/set` | number | `DAY_LEVEL="<1-15>"` |
@@ -691,6 +692,7 @@ hand-written until they became its first lines, and these:
 | `kiosk_intercom` | switch | `KIOSK_INTERCOM` | `ON`/`OFF`; `ON` refused without the microphone's permission where `kiosk.env` has `INTERCOM_MIC=1` (below) | `ha-kiosk-intercom.service` |
 | `intercom_mic` | switch | `INTERCOM_MIC` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | `ha-kiosk-intercom.service` |
 | `slider_overlay` (only on a panel with touch sliders) | switch | `SLIDER_OVERLAY` | `ON`/`OFF` | as `slider_target_<n>`: restart `ha-kiosk-sliders` while a slider is set |
+| `camera_talk` | switch | `CAMERA_TALK` | `ON`/`OFF`; `ON` refused with `ALLOW_MIC` denied, and without its permission (below) | nothing (read when a camera is opened) |
 | `camera_wifi_first` (only on an i350) | switch | `CAMERA_WIFI_FIRST` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it while live video is open) |
 | `bluetooth_scan_less` (only on an i.MX6) | switch | `BLUETOOTH_SCAN_LESS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
 | `brilliant_locks` | switch | `BRILLIANT_LOCKS` | `ON`/`OFF` | nothing (`ha-kiosk-bridge` reads it when the settings file is written) |
@@ -755,8 +757,8 @@ hand-written until they became its first lines, and these:
   its permission as below), so `reapply` and an update keep what was switched from Home Assistant. `Screensaver.qml` reads its two keys, and `Intercom.qml` reads
   `KIOSK_INTERCOM`, from `overrides.env` first.
 * **Permissions** (`PERMISSIONS` and `may_set` in `ha-kiosk-common.py`). Some values need a plain yes
-  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`, and
-  `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
+  in `kiosk.env`: `CAPTURE_VIDEO=1` (`ALLOW_CAMERA`), `KIOSK_VOICE=1`, `INTERCOM_MIC=1`,
+  `CAMERA_TALK=1`, and `KIOSK_CAPTURE=1` (`ALLOW_MIC`), and an `HA_PHOTO_FOLDER` outside the one in `kiosk.env`
   (`ALLOW_ANY_PHOTO_FOLDER`). With `ALLOW_MIC` denied, `KIOSK_CAPTURE=1` takes `ALLOW_CAMERA`
   instead, because the camera is then all it can turn on (`permissions` there). The permission
   counts against what comes of a change (`TURNS_ON_WITH`): `KIOSK_INTERCOM=1` also takes

@@ -294,6 +294,7 @@ so they have no effect with the kiosk installed.
 | **Capture**, **Capture camera** | `KIOSK_CAPTURE` and `CAPTURE_VIDEO` (section 2.11). **Capture** starts or stops the capture service and restarts the UI (the Capture tab appears or goes); **Capture camera** restarts the capture service only. Turning either of them on needs a permission (see *Permissions* below). With the microphone locked (`ALLOW_MIC=0`) **Capture** has nothing to record with until **Capture camera** is on: switch that on first |
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
+| **Talk through cameras** | `CAMERA_TALK` (section 3): the button to hold and talk on a camera's full-screen view. Turning it on needs a permission (see *Permissions* below). Nothing is restarted: it counts from the next time a camera is opened |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
@@ -335,7 +336,7 @@ than that: the panel's own `kiosk.env` has to allow them first.
 
 | In `kiosk.env` | Lets Home Assistant |
 |---|---|
-| `ALLOW_MIC=1` | turn on **Voice satellite**, **Intercom microphone**, and **Capture** |
+| `ALLOW_MIC=1` | turn on **Voice satellite**, **Intercom microphone**, **Talk through cameras**, and **Capture** |
 | `ALLOW_CAMERA=1` | turn on **Capture camera** |
 | `ALLOW_ANY_PHOTO_FOLDER=1` | show photos from outside the `HA_PHOTO_FOLDER` in `kiosk.env` (not needed while that is empty) |
 | `ALLOW_FIRMWARE_BLOCK=1` | block Brilliant's firmware updates |
@@ -350,7 +351,7 @@ The permission counts for what a change turns on, not only for the one switch. I
 with it, so it needs `ALLOW_MIC=1`. In the same way, **Capture** needs `ALLOW_CAMERA=1` as well
 where `kiosk.env` has `CAPTURE_VIDEO=1`. Without the permission, turn **Intercom microphone** or
 **Capture camera** off first: then the intercom only receives, and Capture records sound only.
-These five switches also ignore a command that the broker kept (a retained one), so an old "on"
+These six switches also ignore a command that the broker kept (a retained one), so an old "on"
 cannot come back by itself after you turned something off. An i350 panel has no **Capture camera**
 switch, because Capture cannot use the camera there yet.
 
@@ -941,16 +942,40 @@ A light tile marked **"this switch"** is the panel's own wired load, controlled 
 Tap it for full screen. **Pinch** or **double-tap** to zoom (up to 4×), **drag** to move around,
 double-tap again to reset.
 
-**Live video** plays in the full-screen view when the camera has an **H.264** stream. It is
+**Live video** plays in the full-screen view when the camera has an **H.264** stream. Every camera
+that Home Assistant itself can show live works without any setup: the panel gets the video from Home
+Assistant over an encrypted connection (WebRTC), so no camera address or password is on the panel. It is
 decoded by the panel's video chip, the way Brilliant's own UI played Ring video, and starts in
 about 4 s with a red **LIVE** badge. The panel cannot decode **H.265**, so:
 
 * **CuboAI** cameras: turn on the integration's **H.264 transcode** for the camera (720p is plenty
   for this screen). The panel finds the stream by itself. The transcode runs on the Home Assistant
   machine only while someone is watching (about 60% of a Raspberry Pi 4 for one camera).
-* Any other camera with an H.264 RTSP stream: list it in `CAMERA_LIVE` (`camera.x=rtsp://host:port/path,...`, section 7). `CAMERA_LIVE_ON=0` shows
+* A camera that sends only H.265, or a picture larger than 1920×1456 on an i.MX6 panel, shows stills, and the
+  view says why. Choose H.264 or a smaller stream in the camera's own settings, or the entity of a smaller stream
+  in Home Assistant.
+* To play a camera's RTSP stream directly instead, list it in `CAMERA_LIVE` (`camera.x=rtsp://host:port/path,...`, section 7). `CAMERA_LIVE_ON=0` shows
   stills only.
 * Cameras without one show refreshed stills, which zoom the same way.
+
+**Sound and talking back.** The full-screen view has a speaker button when the camera has sound. It is off each
+time a camera is opened. With `CAMERA_TALK=1`, cameras with two-way audio, such as doorbells, baby monitors, and
+security cameras, also have **Hold to talk**: hold the button and speak. The microphone is on only while you hold
+it, for 60 seconds at most, and the camera's sound is silent meanwhile, so that it does not echo. After you let go,
+the sound comes on for the answer. It needs `SECURITY_ACCESS=control`, and never works with `ALLOW_MIC=0`.
+
+The button appears when one of these is true:
+
+* Home Assistant knows that the camera has two-way audio, as for Reolink, Ring, and Matter cameras. This is a
+  preview feature in Home Assistant 2026.11 and later: turn on **Two-way audio** under **Settings → System → Labs**.
+* It is a **UniFi Protect** camera or doorbell with a speaker, and the Brilliant Kiosk integration is installed
+  in Home Assistant. Home Assistant then plays what you say on the camera's speaker. The user of the panel's token
+  must be allowed to control that speaker.
+* The camera is listed in `CAMERA_TALK_CAMERAS`. Use this for a camera that can play sound although Home
+  Assistant does not know it, such as one with an ONVIF talk channel.
+
+**UniFi doorbells** open their camera when somebody rings, without any setup: with the Brilliant Kiosk integration,
+the panel finds the camera on the same device as the doorbell.
 
 Some cameras (CuboAI again) only give Home Assistant a still while their stream is running. When
 a still fails, the panel keeps that camera's stream awake while its tile is on screen, so the
@@ -1301,6 +1326,8 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `BLUETOOTH_SCAN_LESS` | `0` | i.MX6 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half, always. Brilliant's software has every Bluetooth packet in range reported, and handling them takes a good tenth of one of the panel's two processor cores (measured: 11 to 13 %, and 3.6 % with this on). Every device is still heard, a fifth as often, so Bluetooth switches and sensors can react a little later. Does nothing on an i350 panel |
 | `BRILLIANT_LOCKS` | `1` | `0` = never ask Brilliant's software for its lock integration (Schlage), and show no Brilliant locks on the Security tab. With `1`, a home without that integration is checked for one every 60 seconds. Locks from Home Assistant are not affected |
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
+| `CAMERA_TALK` | `0` | `1` = a button to hold and talk on the full-screen view of cameras with two-way audio (section 3). Needs `SECURITY_ACCESS=control`, and never works with `ALLOW_MIC=0`. It uses `INTERCOM_MIC_DEVICE` and `INTERCOM_SPEAKER` |
+| `CAMERA_TALK_CAMERAS` | — | Cameras that can play sound although Home Assistant does not know it, `camera.x,camera.y` |
 | `CAMERA_WIFI_FIRST` | `0` | i350 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half while live camera video is open. Wi-Fi and Bluetooth share an antenna there, and this leaves the video more speed; Bluetooth switches and sensors can react a little later meanwhile. Does nothing on an i.MX6 panel |
 
 ### Display
