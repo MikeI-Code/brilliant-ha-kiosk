@@ -165,6 +165,7 @@ def _screen(steps: str, pin: str = PIN) -> Any:
       console.log = function () {{}};
       function send(m) {{ sent.push(m.domain + "." + m.service); return ++n; }}
       function callFailed(id, text) {{ said.push(text); }}
+      function _expectReply() {{}} var replyTimer = {{}};
       {call}
       var Ha = {{ callService: callService, unlocks: unlocks, get: function () {{ return null; }},
                  get unlockPin() {{ return unlockPin; }},

@@ -1,5 +1,6 @@
 // Select tile (select.* / input_select.*): name, current option, and either up to 4 option
-// chips in a row (current one amber) or one chip that cycles to the next option on tap.
+// chips in a row (current one amber) or one chip that opens the list of options in the tile itself
+// (no overlay: that keeps the GPU cheap). The list closes with a choice, or 30 s after it was opened.
 // Neither domain has supported_features bits; options come from attributes.options.
 import QtQuick 2.15
 import "."
@@ -12,19 +13,18 @@ Tile {
     property string chosen: ""            // option tapped, shown until HA reports the new state
     readonly property string current: pending && chosen !== "" ? chosen : stateText
     onPendingChanged: if (!pending) chosen = ""
-    height: 136 * Theme.u + Theme.grow(43)
+    onTapped: if (!chips && !unavailable) open = true
+    property bool open: false             // the list of options is shown
+    readonly property bool listed: open && !chips && !unavailable
+    readonly property real rowHeight: 44 * Theme.u + Theme.grow(18)
+    height: 136 * Theme.u + Theme.grow(43) + (listed ? list.rows * (rowHeight + list.spacing) : 0)
 
     function pick(o) {
         if (unavailable || o === stateText) return;
         chosen = o;
         sent(Ha.callService(domain, "select_option", { option: o }, entity));
     }
-    function next() {
-        if (unavailable || options.length === 0) return;
-        var i = options.indexOf(current);
-        chosen = options[(i + 1) % options.length];
-        sent(Ha.callService(domain, "select_next", { cycle: true }, entity));
-    }
+    Timer { interval: 30000; running: t.listed; onTriggered: t.open = false }
 
     Rectangle {
         id: badge
@@ -61,15 +61,38 @@ Tile {
     }
 
     Rectangle {
+        id: opener
         visible: !t.chips
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.pad }
+        anchors { left: parent.left; right: parent.right; margins: Theme.pad }
+        y: 136 * Theme.u + Theme.grow(43) - Theme.pad - height
         height: 44 * Theme.u; radius: 12 * Theme.u
         color: nm.pressed ? Theme.cardPressed : Theme.amberSoft
-        Label { anchors { left: parent.left; right: nextIcon.left; margins: 12 * Theme.u; verticalCenter: parent.verticalCenter }
-                size: 14; font.weight: Font.DemiBold; color: t.unavailable ? Theme.textDim : Theme.amber
+        Label { anchors { left: parent.left; right: openIcon.left; margins: 12 * Theme.u; verticalCenter: parent.verticalCenter }
+                size: 14; font.weight: Font.DemiBold; color: t.unavailable ? Theme.textDim : Theme.amber; elide: Text.ElideRight
                 text: t.unavailable ? "Unavailable" : t.current }
-        Icon { id: nextIcon; anchors { right: parent.right; rightMargin: 12 * Theme.u; verticalCenter: parent.verticalCenter }
-               size: 20; name: "chevron-right"; color: Theme.text }
-        MouseArea { id: nm; anchors.fill: parent; enabled: !t.chips; onClicked: if (!Panel.multi) t.next() }
+        Icon { id: openIcon; anchors { right: parent.right; rightMargin: 12 * Theme.u; verticalCenter: parent.verticalCenter }
+               size: 20; name: t.listed ? "chevron-up" : "chevron-down"; color: Theme.text }
+        MouseArea { id: nm; anchors.fill: parent; enabled: !t.chips && !t.unavailable; onClicked: if (!Panel.multi) t.open = !t.open }
+    }
+    Grid {
+        id: list
+        anchors { left: parent.left; right: parent.right; top: opener.bottom; topMargin: 6 * Theme.u; margins: Theme.pad }
+        columns: t.width > 300 * Theme.u ? 2 : 1
+        rows: Math.ceil(t.options.length / columns)
+        spacing: 6 * Theme.u
+        Repeater {
+            model: t.listed ? t.options : []
+            Rectangle {
+                readonly property bool sel: modelData === t.current
+                width: (list.width - (list.columns - 1) * list.spacing) / list.columns
+                height: t.rowHeight; radius: 12 * Theme.u
+                color: lm.pressed ? Theme.cardPressed : (sel ? Theme.amberSoft : Theme.track)
+                Label { anchors { left: parent.left; right: parent.right; margins: 12 * Theme.u; verticalCenter: parent.verticalCenter }
+                        size: 14; font.weight: sel ? Font.DemiBold : Font.Normal
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 0.9
+                        color: sel ? Theme.amber : Theme.text; text: modelData }
+                MouseArea { id: lm; anchors.fill: parent; onClicked: if (!Panel.multi) { t.pick(modelData); t.open = false; } }
+            }
+        }
     }
 }

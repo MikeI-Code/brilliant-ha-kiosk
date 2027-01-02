@@ -47,6 +47,8 @@ KNOWN_KEYS = frozenset(
         "IDLE_DIM_SECS",
         "NIGHT_WAKE_SECS",
         "NIGHT_MODE",
+        "NIGHT_SOURCE",
+        "NIGHT_ENTITY",
         "SCREENSAVER",
         "SCREENSAVER_WEATHER",
         "SCREENSAVER_WEATHER_POSITION",

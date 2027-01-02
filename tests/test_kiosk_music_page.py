@@ -52,6 +52,7 @@ def _calls(steps: str) -> dict[str, Any]:
       console.log = function (t) {{ log.push(t); }};
       function callDone(id) {{ done.push(id); }}
       function callFailed(id, message) {{ shown.push(message); page.onCallFailed(id); }}
+      function _received() {{}} function _expectReply() {{}} var replyTimer = {{}};
       {_functions("Ha.qml", "send", "callService", "_described", "_handle")}
       var Ha = {{ callService: callService }};
       {_functions("MusicPage.qml", "play")}

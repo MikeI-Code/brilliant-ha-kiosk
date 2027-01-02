@@ -76,11 +76,14 @@ Rectangle {
 
     Connections { target: Ha
         function onEntityUpdated(id) { if (id === wp.weatherEntity) wp.w = Ha.get(id); else if (id === "sun.sun") wp.sun = Ha.get(id); } }
+    // An answer can come when the page was closed meanwhile. `wp` is null then.
     function load() {
-        Ha.getForecast(weatherEntity, "hourly", function (l) { wp.hourly = l.slice(0, 24); });
+        Ha.getForecast(weatherEntity, "hourly", function (l) { if (wp) wp.hourly = l.slice(0, 24); });
         Ha.getForecast(weatherEntity, "twice_daily", function (l) {
+            if (!wp) return;
             if (!l.length) {                         // integrations without twice_daily: use daily
                 Ha.getForecast(weatherEntity, "daily", function (d) {
+                    if (!wp) return;
                     wp.days = d.slice(0, 7).map(function (e) { return { date: e.datetime, day: e,
                         night: e.templow !== undefined ? { temperature: e.templow } : null }; });
                 });

@@ -316,3 +316,34 @@ def test_a_page_shows_as_a_picture_of_itself() -> None:
         "running: slot.onScreen && !pages.moving && loader.status === Loader.Ready && !slot.pictured"
         in took
     )
+
+
+# ---------- what comes when the page is gone ----------
+def test_a_picture_on_a_page_that_is_deleted_out_of_sight_is_left_alone() -> None:
+    """Qt says that it is visible while it takes the page apart. Its id is null then."""
+    found = re.search(r"^    onVisibleChanged: (.*?)\s*(?://.*)?$", _qml("Picture.qml"), re.M)
+    assert found
+    script = "process.stdout.write(JSON.stringify([null, {}].map(function (pic) { var n = 0;"
+    script += f" function arm() {{ n++; }} {found[1]}; return n; }})));"
+    assert _node(script) == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("file", "function", "name"),
+    [("Hero.qml", "loadForecast", "hero"), ("WeatherPage.qml", "load", "wp")],
+)
+@pytest.mark.parametrize("days", [0, 2])
+def test_a_forecast_that_comes_when_the_page_is_gone_is_dropped(
+    file: str, function: str, name: str, days: int
+) -> None:
+    done = _node(f"""
+      var asked = [], weatherEntity = "weather.a", {name} = {{}};
+      var Ha = {{ getForecast: function (e, type, cb) {{ asked.push(cb); }} }};
+      var list = [{{ datetime: "2027-01-01" }}, {{ datetime: "2027-01-02" }}].slice(0, {days});
+      {_functions(file, function)}
+      function answer() {{ while (asked.length) asked.shift()(list); }}
+      {function}(); answer(); var there = Object.keys({name}).length;
+      {function}(); {name} = null; answer();
+      process.stdout.write(JSON.stringify(there));
+    """)
+    assert done == 2

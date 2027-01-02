@@ -138,6 +138,28 @@ def test_mqtt_light_offers_brightness_only_for_a_dimmer(
     assert json.loads(published["load/state"]) == expected
 
 
+@pytest.mark.parametrize("bad", ["x", "", "-1", "1.5"])
+def test_a_wrong_number_in_the_settings_does_not_stop_the_updates(
+    mqtt_mod: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bad: str,
+) -> None:
+    k = _kiosk_mqtt(mqtt_mod, tmp_path, {"DIAG_SECS": bad, "MOTION_CLEAR_SECS": bad})
+    k.control = Control({LOAD: DIMMER, "faceplate_peripheral": {"movement_detected": "1"}})
+    looked: list[str] = []
+    published: dict[str, str] = {}
+    monkeypatch.setattr(k, "_pub", published.__setitem__)
+    monkeypatch.setattr(k, "_poll_display", lambda: looked.append("display"))
+    monkeypatch.setattr(k, "_poll_diagnostics", lambda: looked.append("diagnostics"))
+    monkeypatch.setattr(k.c, "is_connected", lambda: True, raising=False)
+    for _ in range(3):
+        k.next_diag = k.motion_until = 0
+        k._poll()
+        assert published.pop("motion") == "ON"
+    assert looked == ["diagnostics", "display"] * 3
+
+
 @pytest.mark.parametrize(
     ("gang", "brightness", "written"),
     [
