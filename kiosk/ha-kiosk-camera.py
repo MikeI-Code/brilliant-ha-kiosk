@@ -16,8 +16,8 @@ nothing of it runs the rest of the time. It uses Brilliant's Python and the pane
            it takes some seconds to get ready, and the microphone opens only then.
 
 Nothing is recorded. The bridge writes one JSON object a line to stdin: first what to open, then
-{"sound": bool} or {"talk": bool, "press": int}. Every change of the state is one on stdout. The program ends
-with its stdin.
+{"sound": bool}, {"volume": 0-100} or {"talk": bool, "press": int}. Every change of the state is one on stdout.
+The program ends with its stdin.
 """
 import asyncio
 import ctypes
@@ -61,6 +61,11 @@ common = _load_common()
 def log(text):
     """Without addresses: that of a camera's stream can be all it takes to watch it."""
     print("camera: " + re.sub(r"(\w+://)\S+", r"\1...", str(text)), file=sys.stderr, flush=True)
+
+
+def gain(volume):
+    """What the sound is multiplied with. 50 leaves it as the camera sends it, 100 is four times that (12 dB)."""
+    return (volume / 50) ** 2
 
 
 # ---------- session descriptions ----------
@@ -183,7 +188,8 @@ class Connection:
         from gi.repository import Gst
         Gst.init(None)
         self.Gst, self.sdp, self.said, self.speaker, self.video = Gst, Sdp(), said, speaker, video
-        self.microphone = self.mic_pad = None
+        self.microphone = self.mic_pad = self.volume = None
+        self.gain = 1.0
         self.pipe = Gst.Pipeline.new(None)
         self.rtc = Gst.ElementFactory.make("webrtcbin")
         self.rtc.set_property("bundle-policy", 3)                      # max-bundle: one port
@@ -238,6 +244,11 @@ class Connection:
         if self.microphone and pcm:
             self.microphone.emit("push-buffer", self.Gst.Buffer.new_wrapped(pcm))
 
+    def loudness(self, factor):
+        self.gain = factor
+        if self.volume:
+            self.volume.set_property("volume", factor)
+
     def close(self):
         self.pipe.set_state(self.Gst.State.NULL)
 
@@ -265,8 +276,10 @@ class Connection:
         if about.get_string("media") != "audio" or not decode:
             self._attach("fakesink sync=false async=false", pad)
             return
-        part = self._attach(f"{decode} ! audioconvert ! audioresample ! {PCM} ! appsink name=out sync=false "
-                            "async=false emit-signals=true max-buffers=50 drop=true", pad)
+        part = self._attach(f"{decode} ! audioconvert ! audioresample ! {PCM} ! volume name=volume "
+                            "! appsink name=out sync=false async=false emit-signals=true max-buffers=50 drop=true", pad)
+        self.volume = part.get_by_name("volume")
+        self.loudness(self.gain)
         part.get_by_name("out").connect("new-sample", self._sound)
         self.said(heard=True)
 
@@ -408,7 +421,8 @@ class View:
         two_way = ask.get("two_way") is True or common.talks_anyway(env, self.camera)
         self.may = common.may_talk_to_cameras(env) and (two_way or self.apart)
         self.state = {"state": "connecting", "port": 0, "width": 0, "height": 0, "sound": False, "on": False,
-                      "talk": False, "opening": False, "talking": False, "error": ""}
+                      "volume": common.camera_volume(env), "talk": False, "opening": False, "talking": False,
+                      "error": ""}
         self.connection = None
         self.pressed = self.released = 0                               # the last press that talked; that was let go
         self.waiting = 0                                               # one that waits for the last to be closed
@@ -435,6 +449,10 @@ class View:
     def order(self, what):
         if "sound" in what:
             self._sound(what["sound"] is True)
+        if "volume" in what:
+            self._set(volume=max(0, min(100, int(what["volume"]))))
+            if self.connection:
+                self.connection.loudness(gain(self.state["volume"]))
         if "talk" in what:
             self._talk(what["talk"] is True, int(what.get("press") or 0))
 
@@ -629,6 +647,7 @@ class View:
             self.connection = await self.loop.run_in_executor(None, lambda: Connection(
                 self.video, self.may and not self.apart, self.native, ice_servers(reply["result"]), self._said,
                 self.speaker.play))
+            self.connection.loudness(gain(self.state["volume"]))
             offer = await self.loop.run_in_executor(None, self.connection.offer)
             offered = await send("camera/webrtc/offer", offer=offer)
             session = self.loop.create_future()

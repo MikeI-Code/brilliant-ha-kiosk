@@ -232,7 +232,47 @@ def test_a_ring_camera_without_a_still_gets_no_stream_nobody_watches() -> None:
       ["camera.gate", "camera.crib", "camera.crib"].forEach(stillFailed);
       process.stdout.write(JSON.stringify([asked, stillTaken("camera.gate"), stillTaken("camera.crib") > 1e12]));""")
     assert out == [["camera.crib"], 5, True]
-    assert "t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity)" in tile
+    assert "t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity);" in tile
+
+
+def test_a_tile_without_a_still_gets_a_picture_from_the_cameras_stream() -> None:
+    """A CuboAI camera gives Home Assistant a still only while somebody watches it."""
+    out: Any = _node(f"""
+      var tick = 0, warm = false, own = false, shot = "", shotAt = 0, asking = false, notBefore = 0, t = globalThis;
+      var entity = "camera.crib", address = "rtsp://h:1/x", now = 1e12, sent = [], out = [], last;
+      Date.now = () => now;
+      var Panel = {{ liveUrl: () => address }};
+      var Ha = {{ ring: () => ({{ stream: "" }}), answered: () => true, stillFailed: () => out.push("warm") }};
+      function XMLHttpRequest() {{ this.open = this.setRequestHeader = () => 0;
+        this.send = (w) => {{ sent.push(JSON.parse(w)); last = this; }}; }}
+      function answer(status, a) {{ last.status = status; last.responseText = JSON.stringify(a);
+        last.onreadystatechange(); }}
+      {
+        _functions("CameraTile.qml", "still", "warmUp", "failed")
+        .replace("function still", "still = function")
+        .replace("function warmUp", "warmUp = function")
+        .replace("function failed", "failed = function")
+    }
+      for (var k = 1; k < 4; k++) {{          // three minutes
+        failed(); still(); still(); out.push(own, sent.length);
+        answer(200, {{ ok: true, key: "k" + k, age: 7 }}); out.push(shot.slice(-3), now - shotAt); now += 60000;
+      }}
+      failed(); out.push(own);                // a picture that did not load: the next one comes by itself
+      for (k = 0; k < 3; k++) {{               // no answer: Home Assistant's turn for a minute
+        still(); answer(k ? 200 : 503, {{ ok: false }}); out.push(own, shot.slice(-3)); failed(); out.push(own);
+        now += 60000; failed(); out.push(own);
+      }}
+      address = ""; still(); out.push(own, sent.length);      // its stream is gone: Home Assistant's turn
+      failed(); still(); out.push(own, sent.length);
+      process.stdout.write(JSON.stringify([sent[0], out]));""")
+    assert out[0] == {"camera": "camera.crib", "address": "rtsp://h:1/x"}
+    assert out[1] == [
+        *(x for k in (1, 2, 3) for x in (True, k, f"?k{k}", 7000)),
+        True,
+        *([False, "?k3", "warm", False, True] * 3),
+        *(False, 6),
+        *("warm", False, 6),
+    ]
 
 
 def test_the_tiles_load_no_stills_under_the_live_view() -> None:

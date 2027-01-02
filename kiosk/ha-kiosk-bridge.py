@@ -18,8 +18,10 @@ The bus protocol is described in docs/hardware-and-services.md (section 6).
 """
 import hmac
 import json
+import math
 import os
 import re
+import secrets
 import signal
 import socket
 import struct
@@ -253,10 +255,11 @@ class CameraView:
     def __init__(self):
         self.cv = threading.Condition()
         self.id, self.seq, self.state, self.proc, self.asked = 0, 0, {}, None, 0.0
+        self.volume = None                                    # chosen on the screen since the start
 
     def order(self, req):
         """POST /view: {"open": true, "camera", ...} opens one in place of the last, {"id", "open": false}
-        closes it, {"id", "sound" or "talk"} is for the program, and {"ask": camera} asks whether this panel
+        closes it, {"id", "sound", "volume" or "talk"} is for the program, and {"ask": camera} asks whether this panel
         may talk through it."""
         if "ask" in req:
             env = read_kiosk_env()
@@ -274,7 +277,17 @@ class CameraView:
                 self._close()
             else:
                 self._write(self.proc, {k: req[k] for k in ("sound", "talk", "press") if k in req})
+        if "volume" in req:
+            self.loudness(max(0, min(100, int(req["volume"]))))
+            if mqtt_link:                                     # which writes it to the settings
+                mqtt_link.set_own("camera_volume", self.volume)
         return {"ok": True}
+
+    def loudness(self, volume):
+        with self.cv:
+            self.volume = volume
+            if self.proc:
+                self._write(self.proc, {"volume": volume})
 
     def _open(self, req):
         with self.cv:
@@ -284,6 +297,8 @@ class CameraView:
                                     stdout=subprocess.PIPE, text=True)
             self.id, self.proc, self.state, self.asked = self.id + 1, proc, {}, time.monotonic()
             self._write(proc, {k: req.get(k) for k in ("camera", "video", "native", "two_way", "speaker", "cubo")})
+            if self.volume is not None:                       # without MQTT it is in no settings file
+                self._write(proc, {"volume": self.volume})
             threading.Thread(target=self._follow, args=(proc,), daemon=True).start()
             threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
             return self.id
@@ -347,6 +362,47 @@ class CameraView:
             self.asked = time.monotonic()
             here = view == self.id and self.proc is not None
             return {"seq": self.seq, **(self.state if here else {"state": "ended"})}
+
+
+class CameraStills:
+    """Pictures for the tiles of cameras that Home Assistant has no still of, such as a CuboAI camera that nobody
+    watches: one from the camera's own stream. They are only ever in memory."""
+    FRESH_SECS = 45                                           # a newer one is not taken: several tiles can ask
+    TIMEOUT = 40
+    PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha-kiosk-still.py")
+    ADDRESS = re.compile(r"rtsps?://[A-Za-z0-9._~:/?#@$&*+,;=%\[\]-]+")          # as safeUrl in Doorbell.qml
+
+    def __init__(self):
+        self.two = threading.Semaphore(2)                     # at a time: each can take 15 s, most of it waiting
+        self.asked = {}                                       # camera: a lock, for one at a time of each
+        self.taken = {}                                       # camera: (key, time, JPEG)
+
+    def take(self, req):
+        """POST /still {"camera", "address"}: the key of its picture, for GET /still?<key>, and its age."""
+        camera, address = str(req.get("camera")), str(req.get("address"))
+        if not re.fullmatch(r"camera\.[a-z0-9_]+", camera) or not self.ADDRESS.fullmatch(address):
+            raise ValueError("not a camera with a stream")
+        with self.asked.setdefault(camera, threading.Lock()):
+            key, at, _ = self.taken.get(camera, ("", -math.inf, b""))
+            if time.monotonic() - at >= self.FRESH_SECS:
+                with self.two:
+                    picture = self._picture(address)
+                if picture.startswith(b"\xff\xd8"):
+                    key, at = secrets.token_hex(8), time.monotonic()
+                    self.taken[camera] = (key, at, picture)
+                elif not key:
+                    return {"ok": False}
+            return {"ok": True, "key": key, "age": round(time.monotonic() - at)}
+
+    def _picture(self, address):
+        try:
+            return subprocess.run([sys.executable, self.PROGRAM], input=address.encode(),
+                                  stdout=subprocess.PIPE, timeout=self.TIMEOUT).stdout
+        except subprocess.TimeoutExpired:
+            return b""
+
+    def picture(self, key):
+        return next((p for k, _, p in list(self.taken.values()) if k == key), None)
 
 
 class Changes:
@@ -839,14 +895,17 @@ bluetooth_scan = BluetoothScan()
 night = Night()
 strip_feed = StripFeed(control.state)
 camera_view = CameraView()
+camera_stills = CameraStills()
 mqtt_link = None
 
 
 class Handler(BaseHTTPRequestHandler):
     def _reply(self, code, obj):
-        body = json.dumps(obj).encode()
+        self._send(code, json.dumps(obj).encode(), "application/json")
+
+    def _send(self, code, body, kind):
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -875,6 +934,10 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/view\?id=(\d{1,9})&after=(-?\d{1,9})", self.path)
         if m:                                 # the open camera view: held open until its state changes
             return self._held(lambda: camera_view.wait(int(m.group(1)), int(m.group(2))))
+        m = re.fullmatch(r"/still\?([0-9a-f]{16})", self.path)
+        if m:                                 # a picture for a camera's tile, taken by POST /still
+            picture = camera_stills.picture(m.group(1))
+            return self._send(200, picture, "image/jpeg") if picture else self._reply(404, {"error": "not found"})
         if self.path.split("?")[0] == "/changes":   # held open until one of the UI's counts has moved
             seen = {k: int(v) for k, v in re.findall(r"[?&]([a-z]+)=(\d{1,12})(?=&|$)", self.path)}
             return self._held(lambda: changes.ui(seen))
@@ -919,6 +982,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, camera_view.order(req))
             except (ValueError, AttributeError, OSError) as e:
                 return self._reply(400, {"error": str(e)[:160]})
+        if self.path == "/still":            # a tile needs a picture that Home Assistant doesn't have
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                answer = camera_stills.take(req)
+            except (ValueError, AttributeError, OSError) as e:
+                return self._reply(400, {"error": str(e)[:160]})
+            return self._held(lambda: answer)
         if self.path == "/camera":           # a camera view opened, is still open, or closed
             try:
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -1535,6 +1605,8 @@ def settings_written(values):
         photo_sync.look()
     if "NIGHT_SOURCE" in values or "NIGHT_ENTITY" in values:
         night.settings()
+    if "CAMERA_VOLUME" in values:
+        camera_view.loudness(common.camera_volume(values))
 
 
 MOTION_FILE = "/run/ha-kiosk-shadow/motion"

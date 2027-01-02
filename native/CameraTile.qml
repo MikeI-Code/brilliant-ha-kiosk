@@ -10,14 +10,47 @@ Tile {
     property bool warm: false             // still failed once: keep the stream running
     readonly property var stillSt: (t.tick, t.attrs, Ha.rev, Ha.get(Ha.stillEntity(entity)))  // ring-mqtt's fresh snapshot for Ring; re-read each refresh (the picture's token rotates)
     readonly property string pic: (stillSt && stillSt.attributes.entity_picture) || ""   // carries an access token
-    readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0) : ""
+    readonly property string age: t.visible ? Ha.stillAge(entity, t.tick >= 0 ? Date.now() : 0, t.own ? t.shotAt : 0) : ""
+    // Home Assistant has no still of a camera that only gives one while its stream runs. Where the panel has the
+    // address of that stream, the bridge takes a picture from it instead (CameraStills).
+    property bool own: false
+    property string shot: ""              // the address of that picture
+    property double shotAt: 0             // ms: when it was taken
+    property bool asking: false
+    property double notBefore: 0          // ms: after a try that failed it is Home Assistant's turn for a minute
+    function still() {
+        var address = Panel.liveUrl(entity);
+        if (asking) return;
+        if (!address) { own = false; return; }
+        asking = true;
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function () {
+            if (!Ha.answered(x)) return;
+            var a = null;
+            if (x.status === 200) try { a = JSON.parse(x.responseText); } catch (e) {}
+            if (!t) return;               // the page was rebuilt meanwhile
+            asking = false; tick++;
+            if (!a || !a.ok) { notBefore = Date.now() + 60000; own = false; return; }
+            shotAt = Date.now() - a.age * 1000;
+            shot = "http://127.0.0.1:8765/still?" + a.key;
+        };
+        x.open("POST", "http://127.0.0.1:8765/still"); x.setRequestHeader("X-Kiosk", "1");
+        x.send(JSON.stringify({ camera: entity, address: address }));
+    }
+    function warmUp() { t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity); }
+    function failed() {
+        if (Ha.ring(entity).stream || !Panel.liveUrl(entity) || Date.now() < notBefore) warmUp();
+        else own = true;
+    }
+    // At once when it is needed or comes into sight, as soon as the pages stand still.
+    Timer { interval: 1500; running: t.own && t.visible && !Panel.cameraOpen && !Panel.sliding; onTriggered: t.still() }
     onTapped: Panel.showCamera(entity, name)
 
     // Refresh every 20 s, only while this tile is actually on screen. Under the full-screen view the
     // network is for the live video alone: it can be too slow for both.
     // Cameras that need a running stream for stills: keep it warm and refresh faster.
-    Timer { interval: t.warm ? 8000 : 20000; repeat: true; running: t.visible && !Panel.cameraOpen && t.pic !== ""
-            onTriggered: { Ha.keepWarm(t.entity); t.tick++ } }
+    Timer { interval: t.own ? 60000 : t.warm ? 8000 : 20000; repeat: true; running: t.visible && !Panel.cameraOpen && t.pic !== ""
+            onTriggered: { if (t.own) { t.still(); return; } Ha.keepWarm(t.entity); t.tick++ } }
 
     Rectangle {
         id: frame
@@ -30,8 +63,8 @@ Tile {
             anchors.fill: parent
             cache: false
             wanted: Qt.size(width, 0)
-            from: t.pic ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
-            onFailed: { t.warm = !Ha.ring(t.entity).stream; Ha.stillFailed(t.entity) }
+            from: t.own ? t.shot : t.pic ? Ha.baseUrl + t.pic + (t.pic.indexOf("?") >= 0 ? "&" : "?") + "_=" + t.tick : ""
+            onFailed: t.failed()
         }
         Icon { anchors.centerIn: parent; size: 34; name: "cctv"; color: Theme.textDim; visible: !t.pic }
         Rectangle {                     // age of an old still (solid, no translucency)

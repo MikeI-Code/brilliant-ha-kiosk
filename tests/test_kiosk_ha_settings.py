@@ -279,6 +279,7 @@ UNSET = {
     "kiosk_intercom": "OFF",
     "intercom_mic": "OFF",
     "camera_talk": "OFF",
+    "camera_volume": "50",
     "slider_overlay": "ON",
     "camera_wifi_first": "OFF",
     "brilliant_locks": "ON",
@@ -351,6 +352,7 @@ RUNS = {
     "kiosk_intercom": on("intercom"),
     "intercom_mic": off("intercom"),  # KIOSK_INTERCOM is not on
     "camera_talk": [],  # ha-kiosk-camera.py reads it when a camera is opened
+    "camera_volume": [],  # the bridge passes it on to an open camera
     "slider_overlay": off("sliders"),  # no slider is set
     "camera_wifi_first": [],  # the bridge reads it while live video is open
     "brilliant_locks": [],  # the bridge reads it when the settings file is written
@@ -2122,3 +2124,14 @@ def test_every_setting_says_what_it_does(panel: Any) -> None:
     for key, text in said.items():
         assert 20 < len(text) <= 255 and text.endswith("."), key
     assert len(set(said.values())) == len(said)
+
+
+def test_the_volume_set_on_the_screen_is_saved(panel: Any) -> None:
+    """It comes back as a command from the broker, whose thread writes the settings."""
+    for volume in (20, 35, 80):
+        panel.c.published.clear()
+        panel.set_own("camera_volume", volume)
+        sent = [p for p in panel.c.published if p[0].endswith("/set")]
+        assert [p[:2] for p in sent] == [(f"{panel.base}/camera_volume/set", str(volume))]
+        _send(panel, "camera_volume", sent[0][1])
+        assert _overrides(panel)["CAMERA_VOLUME"] == str(volume)

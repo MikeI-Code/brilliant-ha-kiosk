@@ -8,6 +8,7 @@ JavaScript runs in Node. No camera, microphone or speaker is used.
 from __future__ import annotations
 
 import asyncio
+import http.client
 import importlib.util
 import json
 import re
@@ -16,6 +17,7 @@ import threading
 import time
 import types
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +103,7 @@ class Link:
         self.candidates: list[Any] = []
         self.spoken: list[Any] = []
         self.closed = False
+        self.gains: list[float] = []
         Link.last = self
 
     def offer(self) -> str:
@@ -120,6 +123,9 @@ class Link:
 
     def speak(self, pcm: Any) -> None:
         self.spoken.append(pcm)
+
+    def loudness(self, factor: float) -> None:
+        self.gains.append(factor)
 
     def close(self) -> None:
         self.closed = True
@@ -612,6 +618,34 @@ def test_closing_the_view_ends_the_talk_to_a_baby_monitor(ha: Assistant, alsa: A
         until(lambda: alsa.open["microphone"] == 0)
 
 
+def test_how_loud_the_camera_is(ha: Assistant) -> None:
+    ha.open({"CAMERA_VOLUME": "25"})
+    until(lambda: ha.is_(state="live", volume=25))
+    for volume, shown in ((100, 100), (0, 0), (50, 50), (999, 100), (-5, 0)):
+        ha.order(volume=volume)
+        until(lambda s=shown: ha.is_(volume=s))  # type: ignore[misc]
+    until(lambda: len(Link.last.gains) == 6)
+    assert Link.last.gains == [0.25, 4, 0, 1, 4, 0]
+
+
+@pytest.mark.parametrize(
+    ("value", "volume"),
+    [
+        (None, 50),
+        ("", 50),
+        ("70", 70),
+        ("70.6", 70),
+        ("200", 100),
+        ("-1", 0),
+        ("x", 50),
+        ("inf", 50),
+        ("nan", 50),
+    ],
+)
+def test_the_volume_setting(cam: Any, value: str | None, volume: int) -> None:
+    assert cam.common.camera_volume({} if value is None else {"CAMERA_VOLUME": value}) == volume
+
+
 @pytest.mark.parametrize(
     ("env", "ask", "may"),
     [
@@ -763,6 +797,118 @@ def test_one_program_for_the_view_that_is_open(view: Any) -> None:
         view.order({"id": 3, "open": False})
     until(lambda: procs[-1].poll() is not None)
     assert view.wait(3, 99)["state"] == "ended"
+
+
+def test_the_volume_chosen_on_the_screen_is_kept(
+    view: Any,
+    bridge: types.ModuleType,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved: list[Any] = []
+    link = types.SimpleNamespace(set_own=lambda *what: saved.append(what))
+    for turn, mqtt in ((1, None), (2, link), (3, link)):
+        monkeypatch.setattr(bridge, "mqtt_link", mqtt)
+        view.order({"open": True, "camera": "camera.door"})
+        until(lambda: bool(view.state))
+        if turn > 1:  # the next camera starts as loud as the last one was left
+            assert states(view, turn, "live")["order"] == {"volume": 20 + turn - 1}
+        view.order({"id": turn, "volume": 20 + turn})
+        until(lambda t=turn: view.state.get("order") == {"volume": 20 + t})  # type: ignore[misc]
+        view.order({"id": turn, "open": False})
+    assert saved == [("camera_volume", 22), ("camera_volume", 23)]
+    # From Home Assistant, also while a camera is open.
+    monkeypatch.setattr(bridge, "camera_view", view)
+    view.order({"open": True, "camera": "camera.door"})
+    for volume in (1, 2, 3):
+        bridge.settings_written({"CAMERA_VOLUME": str(volume)})
+        until(lambda v=volume: view.state.get("order") == {"volume": v})  # type: ignore[misc]
+    bridge.settings_written({"DAY_LEVEL": "3"})
+    assert view.volume == 3
+
+
+STILL = r"""
+import pathlib, sys, time
+log = pathlib.Path(__file__).with_name("stills.log")
+with log.open("a") as f: f.write("+")
+address = sys.stdin.readline()
+time.sleep(0.1)
+if "none" not in address:
+    sys.stdout.buffer.write(b"\xff\xd8" + address.encode())
+with log.open("a") as f: f.write("-")
+"""
+
+
+def test_pictures_for_the_tiles(
+    bridge: types.ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "still.py").write_text(STILL, encoding="utf-8")
+    stills = bridge.CameraStills()
+    monkeypatch.setattr(stills, "PROGRAM", str(tmp_path / "still.py"))
+
+    def ask(name: str, address: str = "rtsp://u:p@h:1/x") -> dict[str, Any]:
+        answer: dict[str, Any] = stills.take({"camera": f"camera.{name}", "address": address})
+        return answer
+
+    with ThreadPoolExecutor(6) as pool:  # every tile at once, and one camera on two of them
+        got = list(pool.map(ask, ["a", "b", "c", "a", "b", "a"]))
+    log = (tmp_path / "stills.log").read_text()
+    assert sorted(log) == ["+"] * 3 + ["-"] * 3  # each once
+    assert "+++" not in log  # and no more than two at a time
+    assert all(g["ok"] and g["age"] == 0 for g in got)
+    assert got[0] == got[3] == got[5]
+    assert len({g["key"] for g in got}) == 3
+    assert stills.picture(got[0]["key"]) == b"\xff\xd8rtsp://u:p@h:1/x"
+    assert stills.picture("0" * 16) is None
+    monkeypatch.setattr(stills, "FRESH_SECS", 0)
+    key = got[0]["key"]
+    for _ in range(3):
+        new = ask("a")["key"]
+        assert new != key
+        assert stills.picture(key) is None  # only the newest is kept
+        key = new
+        assert ask("a", "rtsp://h/none")["key"] == key  # none came: the old one, with its age
+        assert ask("d", "rtsp://h/none") == {"ok": False}
+    for address in ("http://h/x", 'rtsp://h/x" ! filesink', "rtsp://h/ x", ""):
+        with pytest.raises(ValueError, match="stream"):
+            ask("a", address)
+    monkeypatch.setattr(stills, "TIMEOUT", 0.01)
+    assert ask("e") == {"ok": False}
+
+
+def test_a_tiles_picture_over_http(
+    bridge: types.ModuleType,  # noqa: F811
+    socket_enabled: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stills = bridge.CameraStills()
+    monkeypatch.setattr(stills, "_picture", lambda _address: b"\xff\xd8picture")
+    monkeypatch.setattr(bridge, "camera_stills", stills)
+    httpd = bridge.ThreadingHTTPServer(("127.0.0.1", 0), bridge.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    def call(path: str, what: Any = None, kiosk: str = "1") -> tuple[int, str | None, bytes]:
+        link = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=5)
+        body = None if what is None else json.dumps(what)
+        link.request("POST" if body else "GET", path, body, {"X-Kiosk": kiosk} if body else {})
+        r = link.getresponse()
+        return r.status, r.getheader("Content-Type"), r.read()
+
+    try:
+        asked = {"camera": "camera.crib", "address": "rtsp://h:1/x"}
+        for _ in range(3):
+            status, _kind, body = call("/still", asked)
+            assert status == 200
+            key = json.loads(body)["key"]
+            assert call(f"/still?{key}") == (200, "image/jpeg", b"\xff\xd8picture")
+        assert call("/still", asked, kiosk="")[0] == 403
+        assert call("/still", {"camera": "camera.crib"})[0] == 400
+        assert call("/still?" + "0" * 16)[0] == 404
+        assert call("/still?camera.crib")[0] == 404
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def test_closing_answers_the_request_that_is_held_open(view: Any) -> None:

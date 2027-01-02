@@ -295,6 +295,7 @@ so they have no effect with the kiosk installed.
 | **Voice satellite** | `KIOSK_VOICE` (section 2.9): starts or stops the voice service. Turning it on needs a permission (see *Permissions* below) |
 | **Intercom**, **Intercom microphone** | `KIOSK_INTERCOM` and `INTERCOM_MIC` (section 2.10): start, stop, or restart the intercom service. Turning the microphone on needs a permission (see *Permissions* below); **Intercom** alone only lets the panel play what other panels say |
 | **Talk through cameras** | `CAMERA_TALK` (section 3): the button to hold and talk on a camera's full-screen view. Turning it on needs a permission (see *Permissions* below). Nothing is restarted: it counts from the next time a camera is opened |
+| **Camera volume** | `CAMERA_VOLUME` (section 3): how loud this panel plays the sound of a camera, 0–100 %, 50 % by default. Nothing is restarted |
 | **Slider *n* controls**, **Slider *n* gang**, **Slider *n* feed** | On a panel with physical touch sliders, per slider: `SLIDER_TARGET_<n>` (a light such as `light.living_room`, or the exact name Brilliant shows for one of this panel's wired loads; empty = unused), `SLIDER_GANG_<n>`, and `SLIDER_FEED_<n>` (section 5). Typing a load's name also sets its gang. A load that Brilliant runs always-on (smart bulbs) cannot be named: it has nothing to switch, so give the slider the bulbs' `light.` entity instead. Starts, restarts, or stops the slider service |
 | **Slider pop-up** | On a panel with physical touch sliders, `SLIDER_OVERLAY`: on (the default), the screen shows every slider's name and level while one is touched |
 | **Firmware updates (experimental)** | Select, only on panels whose Brilliant software has its own setting for this (`software_update_enabled`). **allowed** (default): Brilliant's updates install as usual. **lighter block**: turns that setting off, which stops Brilliant's updater. The updater starts again with the panel, so the kiosk turns it off again after each restart, within about two minutes; the updater waits 5 minutes before its first look. While the kiosk is disabled (`ha-kiosk-setup disable`), nothing does. **stronger block**: also disables the update service, so it stays off whether the kiosk runs or not. While either block is on, the panel gets **no updates from Brilliant, security fixes included**. Choosing **allowed** turns the setting and the service on again and never needs a permission; a block needs `ALLOW_FIRMWARE_BLOCK=1` (see *Permissions* below). An update that was already downloaded still installs at the next restart. The kiosk does not keep checking this: a change made outside it, such as over SSH, shows after the next restart of the panel or of Home Assistant. Uninstalling the kiosk asks whether to turn updates on again (section 8) |
@@ -959,7 +960,8 @@ about 4 s with a red **LIVE** badge. The panel cannot decode **H.265**, so:
 * Cameras without one show refreshed stills, which zoom the same way.
 
 **Sound and talking back.** The full-screen view has a speaker button when the camera has sound. It is off each
-time a camera is opened. With `CAMERA_TALK=1`, cameras with two-way audio, such as doorbells, baby monitors, and
+time a camera is opened. While it is on, a slider above it sets how loud the camera is on this panel: 50% is as loud
+as the camera sends it. The panel remembers it for all cameras (`CAMERA_VOLUME`; without MQTT, until it restarts). With `CAMERA_TALK=1`, cameras with two-way audio, such as doorbells, baby monitors, and
 security cameras, also have **Hold to talk**: hold the button and speak. The microphone is on only while you hold
 it, for 60 seconds at most, and the camera's sound is silent meanwhile, so that it does not echo. After you let go,
 the sound comes on for the answer. It needs `SECURITY_ACCESS=control`, and never works with `ALLOW_MIC=0`.
@@ -981,9 +983,11 @@ The button appears when one of these is true:
 **UniFi doorbells** open their camera when somebody rings, without any setup: with the Brilliant Kiosk integration,
 the panel finds the camera on the same device as the doorbell.
 
-Some cameras (CuboAI again) only give Home Assistant a still while their stream is running. When
-a still fails, the panel keeps that camera's stream awake while its tile is on screen, so the
-pictures appear after a few seconds.
+Some cameras (CuboAI again) only give Home Assistant a still while their stream is running. When a still fails and
+the panel has the address of the camera's stream (CuboAI with the transcode on, or `CAMERA_LIVE`), it takes a picture
+from the stream itself, once a minute while the tile is on screen. The first one appears after some seconds. The
+pictures are only kept in memory. For other cameras, it keeps Home Assistant's stream awake while the tile is on
+screen.
 
 **Music tab** (works with any Home Assistant media player: Sonos, WiiM/LinkPlay, Music Assistant,
 Bluesound, HEOS, Chromecast, ...): pick a room at the top; see album art, title and progress; use shuffle,
@@ -1332,6 +1336,7 @@ is `/etc/ha-kiosk/kiosk.env`, with the saved copy `ha-kiosk-setup` rebuilds it f
 | `CAMERA_LIVE_ON` | `1` | `0` = full-screen cameras show stills only |
 | `CAMERA_TALK` | `0` | `1` = a button to hold and talk on the full-screen view of cameras with two-way audio (section 3). Needs `SECURITY_ACCESS=control`, and never works with `ALLOW_MIC=0`. It uses `INTERCOM_MIC_DEVICE` and `INTERCOM_SPEAKER` |
 | `CAMERA_TALK_CAMERAS` | — | Cameras that can play sound although Home Assistant does not know it, `camera.x,camera.y` |
+| `CAMERA_VOLUME` | `50` | How loud the sound of a camera is, 0 to 100. `50` is as loud as the camera sends it |
 | `CAMERA_WIFI_FIRST` | `0` | i350 panels: `1` = listen for Bluetooth devices a tenth of the time instead of half while live camera video is open. Wi-Fi and Bluetooth share an antenna there, and this leaves the video more speed; Bluetooth switches and sensors can react a little later meanwhile. Does nothing on an i.MX6 panel |
 
 ### Display

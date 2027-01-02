@@ -141,6 +141,7 @@ Rectangle {
         return m ? m[1].trim() : dflt;
     }
     Component.onCompleted: {
+        Panel.liveUrl = liveUrl;
         enabled_ = env("DOORBELL", "1") !== "0";
         motion = env("DOORBELL_MOTION", "0") === "1";
         secs = Math.max(10, parseInt(env("DOORBELL_SECS", "45")) || 45);
@@ -531,6 +532,15 @@ Rectangle {
     Column {
         anchors { right: parent.right; bottom: parent.bottom; margins: 14 * Theme.u }
         spacing: 12 * Theme.u
+        Bar {                                        // how loud the camera is
+            visible: link.wantSound && link.st.volume !== undefined
+            anchors.right: parent.right
+            width: Math.min(280 * Theme.u, db.width - 28 * Theme.u)
+            fill: Theme.blue
+            value: (link.st.volume || 0) / 100
+            onDraggingChanged: closeTimer.restart()
+            onCommitted: function (v) { link.setVolume(v); }
+        }
         CameraButtons { anchors.right: parent.right; camera: link; onUsed: closeTimer.restart() }
         Repeater {
             id: lockButtons

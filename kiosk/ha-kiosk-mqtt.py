@@ -509,6 +509,10 @@ SETTINGS = (
     _switch("camera_talk", "CAMERA_TALK", "Talk through cameras", "mdi:account-voice", (), lock="ALLOW_MIC",
             says=("Shows a button to hold and talk on the full-screen view of a camera or doorbell that has "
                   "two-way audio. The microphone is on only while the button is held.")),
+    # Nothing to restart: the bridge passes it on to an open camera.
+    _number("camera_volume", "CAMERA_VOLUME", "Camera volume", "mdi:volume-high", 0, 100, 50, "%", (),
+            says=("How loud this panel plays the sound of a camera you open. 50 % is as loud as the camera sends "
+                  "it. You can also set it on the camera's full-screen view while its sound is on.")),
     _switch("slider_overlay", "SLIDER_OVERLAY", "Slider pop-up", "mdi:tune-vertical-variant", (SLIDERS_UNIT,),
             default="1",
             says=("While a touch slider is used, the screen briefly shows the name and level of every slider's "
@@ -1188,6 +1192,11 @@ class KioskMqtt:
             if label and ("on" in variables or not switchable):
                 names[int(m.group(1)) + 1] = label
         return names
+
+    def set_own(self, key, value):
+        """A setting changed on the panel's screen. It takes the way of a command from Home Assistant: only the
+        broker's thread writes settings."""
+        self.c.publish(f"{self.base}/{key}/set", str(value))
 
     def _write(self, values, restart):
         """Write settings that passed their checks, unless that is what the panel has already."""

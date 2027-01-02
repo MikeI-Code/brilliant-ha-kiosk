@@ -102,6 +102,14 @@ def denied(value):
     return str(value or "").strip().lower() not in ALLOW_WORDS
 
 
+def camera_volume(env):
+    """How loud a camera's sound is, 0 to 100 (CAMERA_VOLUME). 50 is as the camera sends it."""
+    try:
+        return max(0, min(100, int(float(env.get("CAMERA_VOLUME") or 50))))
+    except (ValueError, OverflowError):
+        return 50
+
+
 def may_talk_to_cameras(env):
     """Whether this panel may open its microphone to talk back through a camera (CAMERA_TALK)."""
     return (env.get("CAMERA_TALK", "0") == "1" and not denied(env.get("ALLOW_MIC"))

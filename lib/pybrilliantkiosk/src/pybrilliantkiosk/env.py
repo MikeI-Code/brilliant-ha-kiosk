@@ -163,6 +163,7 @@ KNOWN_KEYS = frozenset(
         "CAMERA_POPUP_PAUSE",
         "CAMERA_TALK",
         "CAMERA_TALK_CAMERAS",
+        "CAMERA_VOLUME",
         "CAMERA_WIFI_FIRST",
         "CLIMATE_CONTROLLER",
         "CLIMATE_THERMOSTATS",

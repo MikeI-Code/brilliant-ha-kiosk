@@ -137,6 +137,9 @@ Item {
         what.id = view;
         call("POST", "/view", what);
     }
+    function setVolume(v) {
+        order({ volume: Math.round(v * 100) });
+    }
     function listen(on) {
         wantSound = on;
         if (view) order({ sound: on }); else if (on) open();
