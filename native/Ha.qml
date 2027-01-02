@@ -43,8 +43,8 @@ Item {
     function readFile(path) { return readUrl("file://" + path); }
     // The settings of the panel as they are now: get(KEY) is null where it is not set, on(KEY) is for a switch that
     // is on unless a file says otherwise. From overrides.env (Home Assistant) before kiosk.env, the last line of
-    // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for;
-    // a caller that has read both files already gives their texts.
+    // a file, whole with its spaces, less one pair of quotes around it. Read once for all that are asked for.
+    // If the caller has already read both files, it can pass their contents.
     function settings(overText, envText) {
         function parse(text, off) {
             var re = /^([A-Z0-9_]+)=(.*)$/gm, m, found = {};

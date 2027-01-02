@@ -90,7 +90,7 @@ def read_env(path):
 
 KIOSK_ENV = "/etc/ha-kiosk/kiosk.env"
 OVERRIDES_ENV = "/var/lib/ha-kiosk/overrides.env"
-LAYOUT_CACHE = "/var/lib/ha-kiosk/layout-cache.json"     # the dashboard as the UI last read it (cachePath in main.qml)
+LAYOUT_CACHE = "/var/lib/ha-kiosk/layout-cache.json"     # the UI's saved copy of the dashboard (cachePath in main.qml)
 
 
 # ---------- privacy locks ----------
@@ -104,7 +104,7 @@ def denied(value):
 
 
 def switched_off(value):
-    """True for a setting that is on unless it says 0/off/false/no (SCREENSAVER_WEATHER, CAPTURE_TAB)."""
+    """True if the value is 0/off/false/no. For settings that are on by default (SCREENSAVER_WEATHER, CAPTURE_TAB)."""
     return bool(re.match(r"(0|off|false|no)\b", str(value or ""), re.I))
 
 
@@ -630,13 +630,13 @@ class DiscoveryTopics:
     """Records the discovery config topics one process publishes into the shared state file.
 
     Several services (bridge/mqtt, voice, intercom, capture) record into the same file, so every
-    change is a read-merge-write under a lock, and the file is replaced atomically. ``add`` only
-    writes for a topic that is not on record: the file is read once, at the first one.
+    change is a read-merge-write under a lock, and the file is replaced atomically. ``add``
+    reads the file once, on the first call, and writes only if the topic is not in it yet.
     """
 
     def __init__(self, path=None):
         self.path = path or DISCOVERY_TOPICS
-        self.seen = None                # the topics on record; None: not read yet
+        self.seen = None                # the topics in the file; None: not read yet
         self._lock = threading.Lock()
 
     def _update(self, add=(), drop=()):

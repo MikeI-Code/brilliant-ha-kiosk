@@ -359,7 +359,7 @@ class FileWatch:
 
     # folder: {file: kind}
     WATCHED = {os.path.dirname(common.DISPLAY_STATE): dict.fromkeys(("state", "page", "levels"), "display"),
-               # LAYOUT_CACHE: the pages of the dashboard are settings in MQTT.
+               # LAYOUT_CACHE: the MQTT service has a switch for each dashboard page in it.
                os.path.dirname(common.OVERRIDES_ENV): {os.path.basename(common.OVERRIDES_ENV): "settings",
                                                        os.path.basename(common.LAYOUT_CACHE): "settings"},
                os.path.dirname(common.KIOSK_ENV): {os.path.basename(common.KIOSK_ENV): "settings"}}

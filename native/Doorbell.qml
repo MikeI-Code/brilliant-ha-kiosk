@@ -34,7 +34,7 @@ Rectangle {
 
     property bool active: false
     onActiveChanged: Panel.cameraOpen = active
-    signal unattended()                  // closed by itself: nobody touched it for a while
+    signal unattended()                  // the camera closed automatically, after a time without a touch
     property string camera: ""
     property string title: ""
     property string subtitle: ""

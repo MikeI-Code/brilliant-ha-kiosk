@@ -122,28 +122,29 @@ function itemsOf(card) {
     return [it];
 }
 
-// Which of the tabs that a setting can hide a page is ("music", "camera", "security", "capture"), else "".
-// Music and Cameras go by the view's URL alone, so what is put on a page never hides it or brings it back.
+// The kind of a page: "music", "camera", "security", or "capture" if it has its own setting (MUSIC_TAB and so on),
+// else "". Music and Cameras are identified only by the view's URL, not by the cards on the page.
 function tabKind(page) {
     if (page.type === "music" || page.type === "sonos") return "music";
     if (page.type) return page.type;
     return page.path === "cameras" || page.path === "camera" ? "camera" : "";
 }
 
-// What TAB_ORDER, HIDDEN_PAGES, and a gesture's "page:" call a tab by: "Living room" is living-room, and
-// "Garden (back)" is garden-back. Everything in ASCII that is no letter or digit counts as a space.
+// Converts a URL or title to the tab name used in TAB_ORDER, START_TAB, HIDDEN_PAGES, and "page:" gestures.
+// "Living room" becomes living-room, and "Garden (back)" becomes garden-back: ASCII characters other than
+// letters and digits are replaced with a hyphen.
 function tabName(text) {
     return String(text || "").toLowerCase().replace(/[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g, "-").replace(/^-|-$/g, "");
 }
 function tabNames(list) { return String(list || "").split(",").map(tabName).filter(Boolean); }
 
-// The kiosk's own tabs, by their type, which is their name too. HIDDEN_PAGES is not for these: each has its switch.
+// Tabs that are not dashboard pages. The type is also the tab name. HIDDEN_PAGES does not apply to them, because
+// they have their own settings (SECURITY_TAB, CAPTURE_TAB).
 var OWN_TABS = ["security", "capture"];
 
-// Gives every page its name, as page.tab: the end of the view's URL, or its title where it has none.
-// And its kind, as page.kind (tabKind). The MQTT service reads both in the layout that main.qml keeps: a page
-// without a kind gets a switch of its own.
-// Two pages never have the same one: the second is lights-2. The names of OWN_TABS are taken.
+// Sets page.tab (the tab name, from the view's URL, or from its title if it has no URL) and page.kind (tabKind).
+// The MQTT service reads both from the layout file that main.qml saves, and adds a switch for each page without a kind.
+// Names are unique: a second page named lights becomes lights-2. Dashboard pages can't use the names in OWN_TABS.
 function nameTabs(pages) {
     var taken = OWN_TABS.slice();
     pages.forEach(function (page) {
@@ -156,18 +157,17 @@ function nameTabs(pages) {
     });
 }
 
-// The tabs of a panel. said: { kinds, pages, order }, the kinds (tabKind) and the names of pages that
-// are hidden, and the names in the order that is wanted. A tab that is not in it comes after those
-// that are, so a page that is new in the dashboard is the last one.
-function tabsOf(pages, said) {
+// Returns the tabs to show, in order. settings: { kinds, pages, order } = the hidden kinds (tabKind), the names of
+// the hidden pages, and the tab names in the wanted order. Tabs that are not in the order are placed last.
+function tabsOf(pages, settings) {
     nameTabs(pages);
-    function place(page) { return said.order.indexOf(page.tab); }
+    function place(page) { return settings.order.indexOf(page.tab); }
     var shown = pages.filter(function (page) {
-        return said.kinds.indexOf(page.kind) < 0
-            && (OWN_TABS.indexOf(page.type) >= 0 || said.pages.indexOf(page.tab) < 0);
+        return settings.kinds.indexOf(page.kind) < 0
+            && (OWN_TABS.indexOf(page.type) >= 0 || settings.pages.indexOf(page.tab) < 0);
     });
     return shown.filter(function (page) { return place(page) >= 0; })
-        .sort(function (a, b) { return place(a) - place(b); })          // no two have the same place
+        .sort(function (a, b) { return place(a) - place(b); })          // names are unique, so no two are equal
         .concat(shown.filter(function (page) { return place(page) < 0; }));
 }
 

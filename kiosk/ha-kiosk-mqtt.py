@@ -227,8 +227,8 @@ INTERCOM_UNIT, SLIDERS_UNIT = "ha-kiosk-intercom.service", "ha-kiosk-sliders.ser
 #   reader   "unless_off": on unless a deny word; "word": a switch for a setting that says "off"
 #            and otherwise what it was; "raw": shown as it is written; "nearest": the option
 #            nearest the number that is set; "stock_art": where it is not set, what the setting's
-#            old name STOCK_ART says (OLD_STOCK_ART); "page": the switch of the page whose name is in
-#            options; "tab": a select of tabs, by their names
+#            old name STOCK_ART says (OLD_STOCK_ART); "page": the switch for one dashboard page, whose name is
+#            in options; "tab": a select with tab names as options
 #   names    what Home Assistant calls the options of a select, one for each, where the words of the
 #            settings files do not say enough. The topics keep the words (setting_config)
 #   says     what the setting does, in a sentence or two. Home Assistant shows it as the entity's
@@ -263,27 +263,27 @@ SLIDER_ONLY = ("slider_overlay",)       # only offered on a panel that has touch
 # places in each. SaverForeground.qml reads them.
 SAVER_PLACES = tuple(f"{edge}_{row}_{side}" for edge in ("top", "bottom")
                      for row in ("outer", "middle", "inner") for side in ("left", "center", "right"))
-# The tabs that are no pages of the dashboard (OWN_TABS in LovelaceLayout.js), and what they are called.
+# Name and title of the tabs that are not dashboard pages (OWN_TABS in LovelaceLayout.js).
 OWN_TABS = {"security": "Security", "capture": "Capture"}
-FIRST_TAB = "first_tab"                 # "Start tab" while none is chosen. No tab has this name: see tab_name
+FIRST_TAB = "first_tab"                 # the "Start tab" option for an empty START_TAB. tab_name never returns it: it has a _
 PAGES = common.LAYOUT_CACHE
-PAGE_KEY = re.compile(r"page_.+")       # the entity keys of the other pages' switches (page_key)
+PAGE_KEY = re.compile(r"page_.+")       # the entity keys made by page_key
 
 
 def tab_name(text):
-    """What a tab is called by in TAB_ORDER, START_TAB, and HIDDEN_PAGES: tabName in LovelaceLayout.js."""
+    """The name of a tab in TAB_ORDER, START_TAB, and HIDDEN_PAGES. Same as tabName in LovelaceLayout.js."""
     return re.sub(r"[\s\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+", "-", str(text or "").lower()).strip("-")
 
 
 def page_key(name):
-    """The entity key of a page's switch. MQTT discovery takes ASCII only: another name gives a number."""
+    """The entity key of a page's switch. MQTT discovery topics must be ASCII, so other names are hashed."""
     return "page_" + (name if name.isascii() else hashlib.sha256(name.encode()).hexdigest()[:12])
 
 
 def _page(name, title):
-    """The switch of one page of the dashboard: off while its name is in HIDDEN_PAGES."""
+    """The switch for one dashboard page. It is off when the page's name is in HIDDEN_PAGES."""
     return Setting(page_key(name), "HIDDEN_PAGES", "switch", f"{title} tab", "mdi:tab", (), reader="page",
-                   options=(name,), says=f"Shows the page {title} of the dashboard on the panel's screen.")
+                   options=(name,), says=f"Shows the dashboard page {title} on the panel.")
 
 
 def _saver_place(widget, name, icon, default):
@@ -382,29 +382,29 @@ SETTINGS = (
     # auto hides the tab names (icons only) at TEXT_SCALE 1.25 and up.
     _select("tab_labels", "TAB_LABELS", "Tab names", "mdi:tab",
             ("auto", "on", "off"), "auto", (DISPLAY_UNIT,),
-            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when they do not fit.")),
-    # The tabs a panel may leave out. Nothing to restart: the UI reads these when the settings file is
-    # written (readTabs in main.qml).
+            says=("Shows the names under the tab icons. auto: hidden when Text size is 1.25 or more, or when a name does not fit.")),
+    # Show or hide a tab. No service restart is needed: the UI reads these again when a settings file
+    # changes (readTabs in main.qml).
     _switch("music_tab", "MUSIC_TAB", "Music tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Music tab on the panel's screen. Off: what plays still shows on Home, where the "
-                  "dashboard has a tile for it.")),
+            says=("Shows the Music tab on the panel. When off, media tiles on other tabs still work.")),
     _switch("camera_tab", "CAMERA_TAB", "Cameras tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Cameras tab on the panel's screen: the view of the dashboard with the URL "
-                  "cameras. Off: doorbell and camera pop-ups stay.")),
-    # Only the tab. What the panel may see and do is SECURITY_ACCESS, in kiosk.env alone.
+            says=("Shows the Cameras tab on the panel. This is the dashboard view with the URL cameras. "
+                  "When off, doorbell and camera pop-ups still work.")),
+    # This only shows or hides the tab. SECURITY_ACCESS controls what the panel is allowed to do, and can
+    # only be set in kiosk.env.
     _switch("security_tab", "SECURITY_TAB", "Security tab", "mdi:tab", (), default="1", reader="unless_off",
-            says=("Shows the Security tab on the panel's screen, where Brilliant has an alarm, locks, or doorbells. "
-                  "Off: no arming, disarming, or locks there. The status on Home and the doorbell pop-up stay.")),
-    # The capture service reads it too: without the tab it refuses recordings from Home Assistant.
+            says=("Shows the Security tab on the panel, if an alarm, locks, or doorbells are connected to Brilliant. "
+                  "When off, the security status on Home and the doorbell pop-up still work.")),
+    # The capture service also reads this, and refuses all recordings when the tab is hidden.
     _switch("capture_tab", "CAPTURE_TAB", "Capture tab", "mdi:tab", (CAPTURE_UNIT,), default="1", reader="unless_off",
-            says=("Shows the Capture tab on the panel's screen while Capture is on. Off: the panel records nothing, "
-                  "also not for Home Assistant, because nothing on the screen would show it.")),
-    # Every other page of the dashboard has a switch too, and is an option here (KioskMqtt.offered).
-    # TAB_ORDER is in kiosk.env alone: Home Assistant has nothing to put things in order with.
+            says=("Shows the Capture tab on the panel when Capture is on. When off, the panel refuses all recordings, "
+                  "including those started by Home Assistant, because the screen could not show that it is recording.")),
+    # KioskMqtt.offered adds the dashboard pages to these options, and adds a switch for each page.
+    # TAB_ORDER can only be set in kiosk.env: Home Assistant has no control for sorting a list.
     _select("start_tab", "START_TAB", "Start tab", "mdi:tab-search",
             (FIRST_TAB, *OWN_TABS), FIRST_TAB, (), reader="tab", names=("First tab", *OWN_TABS.values()),
-            says=("The tab that is open when the panel wakes, and after two minutes without a touch. If the panel "
-                  "does not show that tab, the first one opens.")),
+            says=("The tab that opens when the panel wakes, and after two minutes without a touch. If that tab "
+                  "is hidden or deleted, the first tab opens.")),
     _number("idle_dim_secs", "IDLE_DIM_SECS", "Close controls after", "mdi:timer-outline",
             10, 3600, 300, "s", (DISPLAY_UNIT,),
             says=("How long after the last touch the controls close. Night wake time is used instead at "
@@ -630,8 +630,8 @@ CHANGE_FRESH = 300                      # seconds such a result is still taken o
 CAPPED_BY_DAY = ("MIN_LEVEL", "DIM_LEVEL")
 # An empty state (a text that is not set) cannot be kept on the broker: an empty retained message
 # removes the one that is there. Home Assistant may not listen yet when it is published right after
-# a discovery, so such states are said once more this many seconds later. So is Start tab: Home Assistant
-# may have read its state by the options of before.
+# a discovery, so such states are said once more this many seconds later. The state of Start tab is
+# also sent again, because Home Assistant may have matched the first one against the old options.
 RESEND_SECS = 15
 # What Home Assistant's forms take for the texts (the panel checks again, more narrowly).
 SAFE_TEXT = "[^\"'`$\\\\]"
@@ -650,7 +650,7 @@ def setting_config(s, base):
         cfg["options"] = list(s.names or s.options)
         if s.names:
             pairs = list(zip(s.options, s.names))
-            # As it is, not in \u escapes: the templates do not put an emoji together again.
+            # ensure_ascii=False: Home Assistant's templates do not decode the \u escapes of an emoji correctly.
             words = functools.partial(json.dumps, ensure_ascii=False)
             cfg["value_template"] = "{{ %s.get(value, value) }}" % words(dict(pairs))
             cfg["command_template"] = "{{ %s.get(value, value) }}" % words({n: o for o, n in pairs})
@@ -719,7 +719,7 @@ def setting_state(s, cfg, base=None):
             return min(s.options, key=lambda option: abs(float(option) - number))
         if s.reader == "stock_art" and not raw:
             raw = OLD_STOCK_ART.get(cfg.get("STOCK_ART"))
-        if s.reader == "tab":           # readTabs in main.qml; the first tab opens where there is no such tab
+        if s.reader == "tab":           # as readTabs in main.qml. If no tab has this name, the first tab opens
             raw = tab_name(raw)
         return raw if raw in s.options else s.default
     if s.kind == "text":
@@ -751,7 +751,7 @@ def setting_value(s, payload, cfg):
     payload = payload.upper()           # a switch has always taken `on` and `off` as well
     if s.reader == "word" and payload in ("ON", "OFF"):
         return "off" if payload == "OFF" else s.default if setting_state(s, cfg) == "OFF" else cfg.get(s.var, s.default)
-    if s.reader == "page" and payload in ("ON", "OFF"):     # the other names stay, also of pages that are gone
+    if s.reader == "page" and payload in ("ON", "OFF"):     # keep the other names, even of deleted pages
         hidden, (name,) = cfg.get(s.var, ""), s.options
         if setting_state(s, cfg) == payload:
             return hidden
@@ -1103,7 +1103,7 @@ class KioskMqtt:
             offered = self.offered
             for s in offered.values():
                 self._cfg(s.kind, s.key, setting_config(s, b))
-            if self.pages is not None:      # those that went while this service was not running
+            if self.pages is not None:      # remove switches of pages deleted while this service was stopped
                 self._withdraw_recorded("switch", PAGE_KEY, offered)
         if not CAMERA_HERE:             # an i350 that was offered the camera's switch by an earlier build
             self._withdraw_recorded("switch", re.compile("|".join(NEEDS_CAMERA)), ())
@@ -1140,9 +1140,9 @@ class KioskMqtt:
     resend_at = 0.0                     # when the empty states are said once more (RESEND_SECS)
     on_written = None                   # the bridge's: called with the settings a command wrote
     night_decided_by = None             # the bridge's: the "Night decided by" sensor's state and attributes
-    pages = None                        # {name: (title, kind)} of the dashboard's pages; None: not known yet
-    paging = threading.Lock()           # held while the pages are looked for and said: two threads do that
-    pages_seen = None                   # the file they are from, as it was then (_look_for_pages)
+    pages = None                        # {name: (title, kind)} of the dashboard's pages; None: not read yet
+    paging = threading.Lock()           # held while the pages are read and published: two threads do this
+    pages_seen = None                   # modification time and size of the file they were read from (_look_for_pages)
     said = None                         # the settings the states were last worked out from (_poll_settings)
     change = ("none", "", "")           # the last command for a setting: outcome, entity, reason
     command_key = ""
@@ -1160,8 +1160,8 @@ class KioskMqtt:
 
     @property
     def offered(self):
-        """The lines of SETTINGS this panel has, by key, with this panel's defaults, and a switch for each
-        page of the dashboard. Start tab offers those pages."""
+        """The lines of SETTINGS this panel has, by key, with this panel's defaults. Also a switch for
+        each dashboard page, and those pages as options of Start tab."""
         without = () if common.slider_strips_present() else SLIDER_ONLY
         imx6 = common.is_imx6(BL)
         without += I350_ONLY if imx6 else IMX6_ONLY
@@ -1173,19 +1173,19 @@ class KioskMqtt:
         pages = self.pages or {}
         tabs = {FIRST_TAB: offered["start_tab"].names[0]}
         for name, title in {**{name: title for name, (title, _kind) in pages.items()}, **OWN_TABS}.items():
-            tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # such as a page called Security
+            tabs[name] = title if title not in tabs.values() else f"{title} ({name})"   # for example, a page with the title Security
         offered["start_tab"] = offered["start_tab"]._replace(options=tuple(tabs), names=tuple(tabs.values()))
-        # Not for a page with a kind: that is the Music or the Cameras tab, which has its switch.
+        # Pages with a kind are the Music and Cameras tabs, which already have a switch.
         offered.update({page_key(name): _page(name, title) for name, (title, kind) in pages.items() if not kind})
         return offered
 
     def _look_for_pages(self, base):
-        """Read the pages of the dashboard, if the screen wrote them again. True when they are others now.
-        What cannot be read changes nothing: no switch goes away on the strength of it."""
-        if not base:                    # no kiosk.env to read just now
+        """Read the dashboard's pages if the file has changed. Returns True if the pages are different.
+        If the file cannot be read, the known pages are kept, so that no switch is removed by mistake."""
+        if not base:                    # kiosk.env could not be read
             return False
         was = self.pages
-        if not base.get("LAYOUT_DASHBOARD"):    # no dashboard, whatever is in the file
+        if not base.get("LAYOUT_DASHBOARD"):    # this panel has no dashboard: ignore the file
             self.pages, self.pages_seen = {}, None
         else:
             try:
@@ -1197,17 +1197,17 @@ class KioskMqtt:
                     pages = {page["tab"]: (" ".join(page["title"].split()), page["kind"])
                              for page in json.load(f)["pages"]}
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                return False            # not there yet, written just now, or by an older version
+                return False            # missing, incomplete, or written by an older version
             self.pages, self.pages_seen = pages, seen
         return list(self.pages.items()) != list((was or {}).items())
 
     def _publish_pages(self):
-        """A switch for each page that is there, none for one that is gone, and the options of Start tab."""
+        """Publish a switch for each page and the options of Start tab. Remove the switches of deleted pages."""
         offered = self.offered
         for s in offered.values():
             if s.reader in ("page", "tab"):
                 self._cfg(s.kind, s.key, setting_config(s, self.base))
-                self.last.pop(s.key, None)      # say it again: Start tab may have another word for the same state
+                self.last.pop(s.key, None)      # send the state again: the title of the selected tab may have changed
         self._withdraw_recorded("switch", PAGE_KEY, offered)
         self.said = None
         self.resend_at = time.time() + RESEND_SECS
@@ -1553,7 +1553,7 @@ class KioskMqtt:
             for key in [key for key, value in self.last.items() if value == "" or key == "start_tab"]:
                 del self.last[key]
             self.said = None
-        if not self.paging.acquire(blocking=False):     # every entity is being said: after that
+        if not self.paging.acquire(blocking=False):     # the other thread is publishing: try again later
             self.look_again = time.time() + self.BLIND_SECS
         else:
             try:

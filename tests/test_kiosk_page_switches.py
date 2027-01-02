@@ -1,4 +1,4 @@
-"""A switch in Home Assistant for each page of the dashboard, and Start tab as a list of the tabs.
+"""The switch for each dashboard page in Home Assistant, and the options of Start tab.
 
 The screen writes the dashboard to layout-cache.json whenever it reads a new one, with the name of
 each page (nameTabs in native/LovelaceLayout.js). The MQTT service makes the switches from that file.
@@ -39,11 +39,11 @@ PAGES = {
     "küche": "Küche",
 }
 KINDS = {"music": "music", "cameras": "camera"}
-KITCHEN = "page_d4b04d033b0e"  # küche: a topic of MQTT discovery is ASCII
+KITCHEN = "page_d4b04d033b0e"  # küche, hashed because MQTT discovery topics must be ASCII
 
 
 class Dashboard:
-    """The file the screen writes. Each writing is a new one for the service, as on the panel."""
+    """The file that the screen writes. Each write gets a new modification time, as on the panel."""
 
     def __init__(self, path: Path) -> None:
         self.path, self.at = path, 1_000_000_000
@@ -82,7 +82,7 @@ def _switches(k: Any) -> set[str]:
 
 
 def _published(k: Any) -> dict[str, dict[str, Any]]:
-    """What was said of the page switches since the last call: {} for one that is withdrawn."""
+    """The page switches published since the last call. {} means that the switch was removed."""
     start, end = f"homeassistant/switch/{k.node}/", "/config"
     found = {
         topic[len(start) : -len(end)]: json.loads(payload) if payload else {}
@@ -93,7 +93,7 @@ def _published(k: Any) -> dict[str, dict[str, Any]]:
     return found
 
 
-def test_each_page_without_a_setting_of_its_own_has_a_switch_that_is_on(panel: Any) -> None:
+def test_each_page_has_a_switch_that_is_on_by_default(panel: Any) -> None:
     assert _switches(panel) == {"page_home", "page_garden", KITCHEN}
     assert {panel.last[key] for key in _switches(panel)} == {"ON"}
     panel.publish_discovery()
@@ -105,7 +105,7 @@ def test_each_page_without_a_setting_of_its_own_has_a_switch_that_is_on(panel: A
         assert key.isascii()
     panel._poll_settings()
     said = json.loads(panel.last["page_garden/attributes"])
-    assert said["explanation"] == "Shows the page Garden of the dashboard on the panel's screen."
+    assert said["explanation"] == "Shows the dashboard page Garden on the panel."
 
 
 @pytest.mark.parametrize(
@@ -113,12 +113,12 @@ def test_each_page_without_a_setting_of_its_own_has_a_switch_that_is_on(panel: A
     [
         ("", "page_garden", "OFF", "garden"),
         ("office", "page_garden", "off", "office,garden"),
-        ("Office, Garden ,,pool", "page_garden", "ON", "Office,pool"),  # typed by hand
+        ("Office, Garden ,,pool", "page_garden", "ON", "Office,pool"),  # extra spaces and commas
         ("garden", "page_garden", "ON", ""),
         ("garden", KITCHEN, "OFF", "garden,küche"),
     ],
 )
-def test_a_switch_changes_its_own_page_and_leaves_the_others(
+def test_a_switch_changes_only_its_own_page(
     panel: Any, before: str, key: str, payload: str, after: str
 ) -> None:
     panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nHIDDEN_PAGES='{before}'\n")
@@ -127,12 +127,12 @@ def test_a_switch_changes_its_own_page_and_leaves_the_others(
     assert _overrides(panel) == {"HIDDEN_PAGES": after}
     assert panel.last[key] == payload.upper()
     assert _change(panel) == ("applied", key, None)
-    assert panel.mod.restarts == []  # the screen reads the file by itself
+    assert panel.mod.restarts == []  # the screen reads the file again without a restart
     _send(panel, key, payload)
     assert _change(panel) == ("unchanged", key, None)
 
 
-def test_what_is_no_switch_command_or_no_page_changes_nothing(panel: Any) -> None:
+def test_invalid_commands_and_unknown_pages_are_ignored(panel: Any) -> None:
     _send(panel, "page_garden", "garden,home")
     assert _change(panel) == ("refused", "page_garden", "not_an_option")
     for key in ("page_attic", "page_music", "hidden_pages", "tab_order"):
@@ -141,30 +141,30 @@ def test_what_is_no_switch_command_or_no_page_changes_nothing(panel: Any) -> Non
     assert _overrides(panel) == {}
 
 
-def test_the_switches_follow_the_dashboard(panel: Any) -> None:
+def test_switches_are_added_and_removed_with_the_pages(panel: Any) -> None:
     panel._poll_settings()
-    assert _published(panel) == {}  # nothing new, nothing said
+    assert _published(panel) == {}  # no change, so nothing is published
     _send(panel, "page_garden", "OFF")
     panel.dashboard.write({"home": "Home", "garden": "Yard", "pool": "Pool"})
     panel._poll_settings()
     said = _published(panel)
-    assert said.pop(KITCHEN) == {}  # gone
+    assert said.pop(KITCHEN) == {}  # the page was deleted
     assert {key: config["name"] for key, config in said.items()} == {
         "page_home": "Home tab",
-        "page_garden": "Yard tab",  # another title, the same page
+        "page_garden": "Yard tab",  # the same page with a new title
         "page_pool": "Pool tab",
     }
     assert (panel.last["page_pool"], panel.last["page_garden"]) == ("ON", "OFF")
     panel.dashboard.write({"home": "Home"})
     panel._poll_settings()
     panel.dashboard.write({"home": "Home", "garden": "Garden"})
-    assert _state(panel, "page_garden") == "OFF"  # it is back, and as it was left
+    assert _state(panel, "page_garden") == "OFF"  # the page was added again, and keeps its setting
 
 
 @pytest.mark.parametrize(
     "trouble", ["", '{"pages": [{"tab"', '{"pages": [{"title": "Old"}]}', "[]", "gone"]
 )
-def test_no_switch_goes_away_because_the_pages_cannot_be_read(panel: Any, trouble: str) -> None:
+def test_switches_are_kept_when_the_page_file_cannot_be_read(panel: Any, trouble: str) -> None:
     before = _switches(panel)
     panel.c.published.clear()
     if trouble == "gone":
@@ -177,19 +177,19 @@ def test_no_switch_goes_away_because_the_pages_cannot_be_read(panel: Any, troubl
     assert _switches(panel) == before
 
 
-def test_no_switch_goes_away_while_the_settings_file_cannot_be_read(panel: Any) -> None:
+def test_switches_are_kept_when_kiosk_env_cannot_be_read(panel: Any) -> None:
     before = _switches(panel)
     panel.kiosk_env.unlink()
     panel._poll_settings()
     assert _switches(panel) == before
 
 
-def test_a_page_that_went_while_the_service_was_off_loses_its_switch(panel: Any) -> None:
+def test_the_switch_of_a_page_deleted_while_the_service_was_stopped_is_removed(panel: Any) -> None:
     panel.c.published.clear()
     panel.pages, panel.pages_seen = None, None  # as after a restart
     panel.dashboard.path.unlink()
     panel.publish_discovery()
-    assert _published(panel) == {}  # not known yet: nothing is taken away
+    assert _published(panel) == {}  # the pages are not read yet, so nothing is removed
     panel.dashboard.write({"home": "Home", "garden": "Garden"})
     panel.publish_discovery()
     said = _published(panel)
@@ -200,16 +200,16 @@ def test_a_page_that_went_while_the_service_was_off_loses_its_switch(panel: Any)
 
 @pytest.mark.parametrize(
     "during", ["music_tab", "photo_secs"]
-)  # before Start tab is said, and after
+)  # before Start tab is published, and after
 @pytest.mark.parametrize("before", [None, {"home": "Home", "pool": "Pool"}])
-def test_pages_that_come_while_everything_is_announced_get_their_switches(
+def test_pages_written_during_discovery_get_their_switches(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
     before: dict[str, str] | None,
     during: str,
 ) -> None:
-    """At the first start of a new version, the screen writes its pages while the connection to MQTT
-    is made, and that thread says every entity. The other one looks for pages once a second."""
+    """At the first start of a new version, the screen can write the page file while the MQTT thread is
+    publishing all entities. The polling thread checks the file at the same time."""
     k = _with_pages(mqtt_mod, tmp_path, before)
     k.c.published.clear()
     config = k._cfg
@@ -219,7 +219,7 @@ def test_pages_that_come_while_everything_is_announced_get_their_switches(
         if key == during:
             k.dashboard.write({"home": "Home", "garden": "Garden"})
             k._poll_settings()
-            assert 0 < k.look_again - time.time() <= 1  # soon, and not when something else happens
+            assert 0 < k.look_again - time.time() <= 1  # try again within a second
 
     k._cfg = cfg
     k.publish_discovery()
@@ -243,7 +243,7 @@ def test_a_panel_without_a_dashboard_has_no_page_switches(panel: Any) -> None:
     assert panel.offered["start_tab"].options == ("first_tab", "security", "capture")
 
 
-def test_start_tab_offers_every_tab_once(panel: Any) -> None:
+def test_start_tab_lists_every_tab_once(panel: Any) -> None:
     start = panel.offered["start_tab"]
     assert start.options == ("first_tab", *PAGES, "security", "capture")
     assert start.names == ("First tab", *PAGES.values(), "Security", "Capture")
@@ -267,17 +267,17 @@ def test_start_tab_offers_every_tab_once(panel: Any) -> None:
         ("garden", "garden"),
         (" Küche ", "küche"),
         ("Capture", "capture"),
-        ("attic", "first_tab"),  # no such tab: the first one opens
+        ("attic", "first_tab"),  # this tab does not exist, so the first tab opens
         ("", "first_tab"),
         ("first_tab", "first_tab"),
     ],
 )
-def test_start_tab_shows_what_opens(panel: Any, written: str, shown: str) -> None:
+def test_the_state_of_start_tab_is_the_tab_that_opens(panel: Any, written: str, shown: str) -> None:
     panel.kiosk_env.write_text(f"LAYOUT_DASHBOARD=panel-layout\nSTART_TAB='{written}'\n")
     assert _state(panel, "start_tab") == shown
 
 
-def test_start_tab_takes_a_page_that_is_there(panel: Any) -> None:
+def test_start_tab_accepts_only_existing_tabs(panel: Any) -> None:
     for payload, value in (("garden", "garden"), ("küche", "küche"), ("first_tab", "")):
         _send(panel, "start_tab", payload)
         assert _overrides(panel) == {"START_TAB": value}
@@ -286,11 +286,11 @@ def test_start_tab_takes_a_page_that_is_there(panel: Any) -> None:
     assert _change(panel) == ("refused", "start_tab", "not_an_option")
 
 
-def test_start_tab_is_said_again_when_a_page_has_another_title(
+def test_the_state_of_start_tab_is_sent_again_when_a_title_changes(
     panel: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its state stays the same word, and Home Assistant shows another title for it: once right away,
-    and once when Home Assistant has surely taken the new options."""
+    """The state is the same, but Home Assistant has to show the new title. It is sent immediately, and
+    again after RESEND_SECS, when Home Assistant has processed the new options."""
     now = [1000.0]
     monkeypatch.setattr(panel.mod.time, "time", lambda: now[0])
     _send(panel, "start_tab", "garden")
@@ -310,7 +310,7 @@ def test_start_tab_is_said_again_when_a_page_has_another_title(
     assert said() == []
 
 
-# ---------------------------------------------------------------- the screen and the service agree
+# ---------------------------------------------------------------- the screen and the MQTT service use the same names
 
 ODD = [
     "Garden (back)",
@@ -328,7 +328,7 @@ ODD = [
 
 
 @needs_node
-def test_both_make_the_same_name_of_a_text(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
+def test_the_screen_and_the_service_convert_names_the_same_way(mqtt_mod: types.ModuleType) -> None:  # noqa: F811
     script = LAYOUT_JS.replace(".pragma library", "") + (
         f"\nconsole.log(JSON.stringify([{json.dumps(ODD)}.map(tabName), OWN_TABS]));"
     )
@@ -339,20 +339,20 @@ def test_both_make_the_same_name_of_a_text(mqtt_mod: types.ModuleType) -> None: 
 
 
 @needs_node
-def test_a_switch_takes_the_page_it_says_off_the_screen(
+def test_each_switch_hides_the_page_in_its_name(
     mqtt_mod: types.ModuleType,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    """From the dashboard to the file, the switch, the setting, and back to the screen."""
+    """Goes through every step: dashboard, page file, switch, setting, and screen."""
     views = [
         {"title": "Home", "path": "home", "cards": []},
         {"title": "Lights", "cards": []},
         {"title": "Lights", "cards": []},
         {"title": "Security", "cards": []},
-        {"title": "Music", "cards": []},  # MUSIC_TAB goes by the URL, and this one has none
+        {"title": "Music", "cards": []},  # not the Music tab, because it has no URL
         {"title": "Küche & Bad", "cards": []},
     ]
-    own = [  # these have the switches Music tab and Cameras tab
+    own = [  # these use the Music tab and Cameras tab switches
         {"title": "Songs", "path": "sonos", "cards": []},
         {"title": "Doors", "path": "camera", "cards": []},
     ]
@@ -372,7 +372,7 @@ def test_a_switch_takes_the_page_it_says_off_the_screen(
         _send(k, s.key, "ON")
 
 
-# ---------------------------------------------------------------- in Home Assistant itself
+# ---------------------------------------------------------------- with Home Assistant's MQTT integration
 
 
 async def test_home_assistant_has_the_switches_and_the_list(
@@ -412,7 +412,7 @@ async def test_home_assistant_has_the_switches_and_the_list(
         assert hass.states.get(start).state == option
         assert _overrides(k)["START_TAB"] == written
 
-    # The page gets another title, and another page goes.
+    # Change the title of one page, and delete another page.
     k.dashboard.write({"home": "Home", "garden": "Yard"})
     k._poll_settings()
     await _deliver(hass, k)

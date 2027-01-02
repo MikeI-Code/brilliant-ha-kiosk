@@ -48,7 +48,7 @@ OFFICE = {
     "gangbox_peripheral_1": {**DIMMER, "display_name": "Office"},
 }
 # Never to be set from Home Assistant: connection, secrets, who may reach the panel, the locks.
-# (SECURITY_TAB may: it is about the tab alone. What a panel may see and do is SECURITY_ACCESS.)
+# (SECURITY_TAB is allowed: it only shows or hides the tab. SECURITY_ACCESS controls what the panel can do.)
 NEVER = re.compile(
     r"HA_URL|TOKEN|MQTT_.*|KIOSK_MQTT|TZ|TZ_LOCAL|ALLOW_.*|.*_ALLOW|.*_PORT|.*_BIND|PANEL_GROUP"
     r"|SECURITY_(?!TAB$).*|.*_DIRS?|TOUCH_DEVICE"
@@ -153,9 +153,7 @@ def _sample(s: Any) -> list[tuple[str, str]]:
         middle = (s.low + s.high) // 2
         return [(str(s.low), str(s.low)), (f"{middle}.0", str(middle)), (str(s.high), str(s.high))]
     if s.kind == "select":
-        if (
-            s.reader == "tab"
-        ):  # the first option is no tab's name: it is the setting with nothing in it
+        if s.reader == "tab":  # the first option is stored as an empty value
             return [(option, option) for option in s.options[1:]] + [(s.options[0], "")]
         return [(option, option) for option in s.options]
     if s.kind == "text":
@@ -310,7 +308,7 @@ RUNS = {
     "light_sensor": [],  # ha-kiosk-ambient.py reads the files at every look
     "text_scale": DISPLAY,
     "tab_labels": DISPLAY,
-    "music_tab": [],  # the UI reads these when the file is written
+    "music_tab": [],  # the UI reads these again when the file changes
     "camera_tab": [],
     "security_tab": [],
     "capture_tab": off("capture"),  # KIOSK_CAPTURE is not on
@@ -604,7 +602,7 @@ def test_an_empty_state_is_said_once_more_after_a_discovery(
         "night_entity",
         "slider_feed_1",
         "slider_target_1",
-        "start_tab",  # its options may have changed with the discovery
+        "start_tab",  # its options may have changed
     ]
     now[0] += 60
     assert said() == []  # once

@@ -30,54 +30,54 @@ Window {
     readonly property var captureTab: ({ type: "capture", title: "Capture", icon: "microphone" })
     readonly property var allPages: LovelaceLayout.tabsOf((layout.pages || [])
         .concat(securityEnabled ? [securityTab] : [])
-        .concat(captureEnabled ? [captureTab] : []), tabsSaid)
+        .concat(captureEnabled ? [captureTab] : []), tabSettings)
     readonly property int captureIndex: tabAt("capture")
     function tabAt(name) {
         return (allPages || []).findIndex(function (p) { return p.tab === name; });
     }
 
-    // The tab where the panel rests: START_TAB, else the first one.
-    // Not in tabsSaid, which makes all the pages anew.
+    // The start tab: START_TAB, or the first tab if that is empty or not shown.
+    // This is not part of tabSettings, because changing tabSettings creates all pages again.
     property string startTab: ""
     readonly property int startIndex: Math.max(0, tabAt(startTab))
-    // Back to it when nobody uses the panel. Not behind an open camera: whoever closes that one is still there,
-    // and finds the tab they came from.
-    function rest() {
+    // Opens the start tab. Does nothing while a camera is open, so that the previous tab is still there when
+    // the user closes the camera.
+    function openStartTab() {
         if (Panel.cameraOpen) return;
         current = startIndex;
         Panel.goHome();
     }
-    function restIfIdle() { if (displayState === "asleep" || displayState === "photos") rest(); }
+    function openStartTabIfAsleep() { if (displayState === "asleep" || displayState === "photos") openStartTab(); }
 
-    // What the settings say of the tabs: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = no such tab),
-    // HIDDEN_PAGES, and TAB_ORDER. The page of a hidden tab is not made. Read with TEXT_SCALE (readSettings
-    // below), so a change needs no restart.
-    property var tabsSaid: ({ kinds: [], pages: [], order: [] })
+    // The tab settings: MUSIC_TAB, CAMERA_TAB, SECURITY_TAB, CAPTURE_TAB (0 = hidden), HIDDEN_PAGES, and
+    // TAB_ORDER. The page of a hidden tab is not created. readSettings below reads them again when a settings
+    // file changes, so no restart is needed.
+    property var tabSettings: ({ kinds: [], pages: [], order: [] })
     readonly property bool allHidden: (allPages || []).length === 0 && (layout.pages || []).length > 0
-    function readTabs(set) {             // set: what Ha.settings() gives
-        var said = {
+    function readTabs(set) {             // set: the result of Ha.settings()
+        var wanted = {
             kinds: ["music", "camera", "security", "capture"].filter(function (kind) {
                 return /^(0|off|false|no)\b/i.test(set.get(kind.toUpperCase() + "_TAB")); }),
             pages: LovelaceLayout.tabNames(set.get("HIDDEN_PAGES")),
             order: LovelaceLayout.tabNames(set.get("TAB_ORDER"))
         };
-        if (JSON.stringify(said) !== JSON.stringify(tabsSaid)) changeTabs(function () { tabsSaid = said; });
-        var start = LovelaceLayout.tabName(set.get("START_TAB")), resting = current === startIndex;
+        if (JSON.stringify(wanted) !== JSON.stringify(tabSettings)) changeTabs(function () { tabSettings = wanted; });
+        var start = LovelaceLayout.tabName(set.get("START_TAB")), onStartTab = current === startIndex;
         if (start !== startTab) {
             startTab = start;
-            if (resting) current = startIndex;       // a panel at rest stays at rest
+            if (onStartTab) current = startIndex;    // switch to the new start tab
         }
     }
-    // The page that is open stays open, wherever its tab goes. Where it is the one that is gone, the start
-    // tab opens. So it does where that one was open: a panel at rest stays at rest. By name, because a
-    // dashboard that is read again brings new pages.
+    // Runs change(), which changes the list of tabs, and keeps the current tab open even if its position changes.
+    // If the current tab was removed, or was the start tab, the start tab opens. Tabs are compared by name,
+    // because reading the dashboard again creates new page objects.
     function changeTabs(change) {
         var open = current === startIndex ? "" : allPages[current].tab;
-        change();                        // makes allPages anew, and the list of pages goes to its first
+        change();                        // creates allPages again, which resets the page list to the first page
         var at = tabAt(open);
         current = at >= 0 ? at : startIndex;
     }
-    // A tab by its name, or by its number among those that are shown. The first where there is none.
+    // Opens a tab by name, or by its number among the tabs that are shown. If it does not exist, opens the first tab.
     function openTab(which) {
         var at = /^\s*\d+\s*$/.test(which) ? parseInt(which) : tabAt(LovelaceLayout.tabName(which));
         current = allPages[at] ? at : 0;
@@ -160,7 +160,7 @@ Window {
         Theme.u = Math.max(1, Math.min(width, height) / 360);
         var m = /^\s*LAYOUT_DASHBOARD\s*=\s*"?([A-Za-z0-9_-]+)/m.exec(Ha.readFile("/etc/ha-kiosk/kiosk.env"));
         layoutDashboard = m ? m[1] : "";
-        readSettings();                  // before the pages are made
+        readSettings();                  // before the pages are created
         if (!(layoutDashboard && setLayout(Ha.readFile(cachePath), "cache")))
             setLayout(Ha.readUrl(Qt.resolvedUrl("layout.json")), "layout.json");
         console.log("native: u=" + Theme.u + (layoutDashboard ? ", layout dashboard: " + layoutDashboard : ""));
@@ -290,14 +290,14 @@ Window {
         function onStatesLoaded() { win.beat(); }
         function onEntityUpdated(id) { if (id === win.nightEntity && win.nightState() !== win.nightSaid) win.beat(); }
     }
-    // TAB_LABELS: auto (names hidden, icons only, at TEXT_SCALE 1.25 and up or where they do not fit), on, off.
+    // TAB_LABELS: auto (names hidden, icons only, at TEXT_SCALE 1.25 and up or when a name does not fit), on, off.
     property string tabLabelsMode: "auto"
     readonly property bool tabLabels: tabLabelsMode === "on" || (tabLabelsMode === "auto" && Theme.textScale < 1.25 && tabNamesFit)
     FontMetrics { id: tabFont; font.family: Theme.font; font.pixelSize: 11 * Theme.u * Theme.textScale }
     readonly property real tabWidth: tabs.width / Math.max(1, allPages.length)
     readonly property real tabNameWidth: tabWidth - 4 * Theme.u
     readonly property bool tabNamesFit: {
-        var font = tabFont.font;         // again with another font
+        var font = tabFont.font;         // evaluate this again when the font changes
         return allPages.every(function (p) { return tabFont.advanceWidth(p.title) <= tabNameWidth; });
     }
     // TEXT_SCALE (kiosk.env, or overrides.env when set from HA's "Text size" select): 0.8 to 1.6.
@@ -384,11 +384,11 @@ Window {
         visible: (win.layout.pages || []).length === 0 || win.allHidden
         Icon { anchors.horizontalCenter: parent.horizontalCenter; size: 48; name: "view-dashboard-outline"; color: Theme.textDim }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; size: 18; font.weight: Font.DemiBold
-                text: win.allHidden ? "Every tab is hidden"
+                text: win.allHidden ? "All tabs are hidden"
                     : win.layoutDashboard ? "Dashboard \"" + win.layoutDashboard + "\" has nothing to show yet"
                                           : "No dashboard set up" }
         Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; size: 13; color: Theme.textDim
-                text: win.allHidden ? "Turn one back on with this panel's switches in Home Assistant, or in its kiosk.env."
+                text: win.allHidden ? "To show a tab, turn on its switch on this panel's device in Home Assistant, or change this panel's kiosk.env."
                     : win.layoutDashboard
                       ? (Ha.connected ? "Add cards to it in Home Assistant; this panel updates when you save."
                                       : "Waiting for Home Assistant at " + (Ha.baseUrl || "(no HA_URL)") + ".")
@@ -445,7 +445,7 @@ Window {
             if (s === "awake" && wakeLook.running) justWoken.restart();     // before `shut` goes
             win.displayState = s;
         }
-        // Remote tab switch for testing/automation: echo N, or a tab's name, > /run/ha-kiosk-display/page (only acted on
+        // Remote tab switch for testing/automation: echo N (or a tab name) > /run/ha-kiosk-display/page (only acted on
         // when it changes, so it can't keep pulling a swipe back).
         if (!page) return;
         var p = Ha.readFile("/run/ha-kiosk-display/page").trim();
@@ -588,7 +588,7 @@ Window {
     }
 
     // Doorbell / camera pop-up: above everything, including the screensaver and the touch shield.
-    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.restIfIdle() }
+    Doorbell { anchors.fill: parent; z: 120; onUnattended: win.openStartTabIfAsleep() }
     // Ring Alarm arm / disarm pad (opened from the alarm line on the Home header).
     AlarmPad { anchors.fill: parent; z: 115 }
     // The PIN for unlocking, over the camera pop-up too.
@@ -615,7 +615,7 @@ Window {
     onCurrentChanged: if (pages.currentIndex !== current) pages.currentIndex = current
     property string _prevDisplay: "awake"
     onDisplayStateChanged: {
-        restIfIdle();                    // so that it wakes on the start tab
+        openStartTabIfAsleep();          // so that the start tab is open when the panel wakes
         if (displayState === "awake" && _prevDisplay !== "awake") { wakeFx.restart(); Ha.checkNow(); }
         _prevDisplay = displayState;
     }
@@ -634,8 +634,8 @@ Window {
             function onGoHome() { weatherPage.active = false; } }
     }
 
-    // Idle: after 2 minutes without a touch, go back to the start tab and scroll pages to the top. They count
-    // from when a camera is closed.
-    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.rest() }
+    // Idle: after 2 minutes without a touch, go back to the start tab and scroll pages to the top.
+    // The 2 minutes start again when a camera is closed.
+    Timer { id: idleHome; interval: 120000; running: true; onTriggered: win.openStartTab() }
     Connections { target: Panel; function onCameraOpenChanged() { if (!Panel.cameraOpen) idleHome.restart(); } }
 }

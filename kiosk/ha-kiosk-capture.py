@@ -103,7 +103,7 @@ def log(msg):
 UPLOAD = ENV.get("CAPTURE_UPLOAD", "0") == "1"
 UPLOAD_DIR = ENV.get("CAPTURE_UPLOAD_DIR", "").strip("/")
 
-TAB_HIDDEN = common.switched_off(ENV.get("CAPTURE_TAB"))      # nothing on the screen shows a recording then
+TAB_HIDDEN = common.switched_off(ENV.get("CAPTURE_TAB"))      # the screen can't show that it is recording
 
 
 def upload_to_ha(path, kind, ext, clip_id):
