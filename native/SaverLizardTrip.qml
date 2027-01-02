@@ -1,7 +1,7 @@
 // Screensaver background: the lizard on a trip, seen from the side. It walks through a land that goes by, rides, and stops to do
 // things (LizardTrip.js). The land, what it does, and what it rides go with the weather (LizardScenes.js).
 // What a background is: see Screensaver.qml.
-// Nothing is painted while the land moves: each strip and each thing is a picture that was painted once. The lizard is one drawing
+// Nothing is painted on the panel: each strip and each thing is a picture (tools/paint_lizard_land.py). The lizard is one drawing
 // command, as in SaverLizard.qml: a GridMesh of one row, which the vertex shader folds into 12 ribbons.
 import QtQuick 2.15
 import "."
@@ -69,7 +69,7 @@ Item {
     }
     Timer { interval: 1000 / trip.rate; repeat: true; running: true; onTriggered: trip.step() }
 
-    // Another weather: it gets dark, the new place is painted, and a new trip begins.
+    // Another weather: it gets dark, the pictures of the new place are loaded, and a new trip begins.
     onMoodChanged: if (world) dark.restart()
     SequentialAnimation {
         id: dark
